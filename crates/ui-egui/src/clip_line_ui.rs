@@ -15,7 +15,7 @@
 //!   stacked above it (in one history step), and makes it the active layer;
 //! - the release cursor is the clip cursor struck through.
 
-use egui::{Pos2, Rangef, Rect, Sense, vec2};
+use egui::{Pos2, Rangef, Rect, Sense};
 use prism_doc::{Document, LayerContent, LayerId};
 use serde_json::{Value, json};
 
@@ -26,8 +26,6 @@ const ABOVE: f32 = 3.5;
 const BELOW: f32 = 5.0;
 /// The eye column, left of the band: ⌥-click there shows only that layer.
 const EYE_W: f32 = 30.0;
-/// Size of the clip cursors (points).
-const CURSOR_SIZE: f32 = 22.0;
 
 /// A line between two layers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +68,19 @@ fn release_chain(doc: &Document, upper: LayerId) -> Vec<LayerId> {
     out
 }
 
+/// `id` is the base of a clipping group: it isn't clipped itself and the layer directly above it
+/// is. Photoshop underlines the base's name in the Layers panel.
+pub fn is_clip_base(doc: &Document, id: LayerId) -> bool {
+    let Some(mut path) = doc.path_of(id) else { return false };
+    if doc.layer_at(&path).is_none_or(|l| l.clipped) {
+        return false;
+    }
+    let Some(last) = path.last_mut() else { return false };
+    let Some(above) = last.checked_add(1) else { return false };
+    *last = above;
+    doc.layer_at(&path).is_some_and(|l| l.clipped)
+}
+
 /// The line under `p` among the layer rows the panel drew (top to bottom), if two layers that
 /// can clip meet there.
 pub fn at(doc: &Document, rows: &[RowRects], p: Pos2) -> Option<ClipLine> {
@@ -108,10 +119,9 @@ pub fn show(ui: &mut egui::Ui, doc: &Document, actions: &mut Vec<(String, Value)
     let resp = ui.interact(line.rect, ui.id().with("clip-line"), Sense::click());
     let label = if line.release { "Release Clipping Mask" } else { "Create Clipping Mask" };
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    // Prism's own cursors: a hooked arrow onto the layer below, and the same arrow with a
-    // small "no" badge to release. The arrow's tip, (15, 16) of the 24-unit box, is the hot spot.
-    let icon = if line.release { "clip-release" } else { "clip-below" };
-    crate::icons::cursor(&ctx, icon, p, vec2(15.0, 16.0) / 24.0, CURSOR_SIZE);
+    // Photoshop's cursors: an arrow hooked down onto a layer square, struck through to release.
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("clip-line-cursor"));
+    crate::clip_glyphs::paint_cursor(&ctx.layer_painter(layer), p, line.release);
     ctx.set_cursor_icon(egui::CursorIcon::None);
     if resp.clicked() {
         let key = format!("clip-line:{}:{}", line.upper.0, ctx.cumulative_pass_nr());

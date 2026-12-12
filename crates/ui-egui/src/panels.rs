@@ -2115,15 +2115,15 @@ fn layer_row(
     let others = 6.0
         + 28.0
         + if l.is_group() { crate::layer_tree_ui::TRIANGLE_W } else { 0.0 }
-        + if l.clipped { 12.0 } else { 0.0 }
+        + if l.clipped { crate::clip_glyphs::MARK_W } else { 0.0 }
         + crate::layer_row_ui::reserved_width(l);
     let ts = crate::mask_thumbs_ui::thumb_size(l, if t.pro { 24.0 } else { 34.0 }, rect.width() - others);
     let fixed = others + ts + 6.0 + crate::mask_thumbs_ui::width(l, ts);
     x += 28.0 + crate::layer_row_ui::indent(depth, rect.width(), fixed);
     let toggled = crate::layer_tree_ui::disclosure(ui, rect, &mut x, l, actions);
     if l.clipped {
-        painter.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, "↳", egui::FontId::proportional(13.0), t.text_faint);
-        x += 12.0;
+        crate::clip_glyphs::paint_mark(&painter, x, rect.center().y, t.text_dim);
+        x += crate::clip_glyphs::MARK_W;
     }
     let thumb = Rect::from_min_size(pos2(x, rect.center().y - ts / 2.0), vec2(ts, ts));
     draw_layer_thumb(app, ctx, ui, doc, l, thumb, row.primary);
@@ -2164,6 +2164,9 @@ fn layer_row(
     let name_rect = crate::layer_row_ui::truncated(&painter, &l.name, font, name_color, italic, name_right - x).map(|galley| {
         let text_pos = pos2(x, rect.center().y - galley.size().y / 2.0 - if is_pixel { 0.0 } else { 7.0 });
         let r = Rect::from_min_size(text_pos, galley.size());
+        if crate::clip_line_ui::is_clip_base(doc, l.id) {
+            crate::clip_glyphs::paint_base_underline(&painter, text_pos, &galley, name_color);
+        }
         painter.galley(text_pos, galley, name_color);
         r
     });

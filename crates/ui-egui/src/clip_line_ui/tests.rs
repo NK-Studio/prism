@@ -5,7 +5,7 @@ use egui_kittest::Harness;
 use prism_doc::{Document, LayerContent, LayerId};
 use serde_json::json;
 
-use super::at;
+use super::{at, is_clip_base};
 use crate::PrismApp;
 use crate::layer_row_ui::{RowRects, recorded};
 
@@ -207,4 +207,22 @@ fn outside_the_band_an_alt_click_does_not_clip() {
         click(&mut h, p, Modifiers::ALT);
         assert!(!clipped(&h, cb), "{dy} px from the line");
     }
+}
+
+#[test]
+fn the_base_of_a_clipping_group_is_the_unclipped_layer_right_under_a_clipped_one() {
+    // Background, `a`, `b` and `c` above it; `c` and `b` clipped onto `a`.
+    let (mut s, a, b) = two_layers();
+    let c = LayerId(s.execute("layer.new.layer", json!({"name": "c"})).unwrap()["layer"].as_u64().unwrap());
+    let doc = |s: &prism_engine::Session| (*s.active().unwrap().doc).clone();
+    let bg = named(&doc(&s), "Background");
+    assert!([bg, a, b, c].iter().all(|&id| !is_clip_base(&doc(&s), id)), "nothing clipped: no base");
+    s.execute("layer.createClippingMask", json!({"layer": b.0})).unwrap();
+    s.execute("layer.createClippingMask", json!({"layer": c.0})).unwrap();
+    let d = doc(&s);
+    assert!(is_clip_base(&d, a));
+    assert!(!is_clip_base(&d, b), "a clipped layer is never a base");
+    assert!(!is_clip_base(&d, c), "the top layer has nothing above it");
+    assert!(!is_clip_base(&d, bg), "the layer under the base");
+    assert!(!is_clip_base(&d, LayerId(u64::MAX)), "an unknown layer");
 }
