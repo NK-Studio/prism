@@ -510,6 +510,57 @@ fn delete_with_the_mask_targeted_leaves_the_layer() {
     assert_eq!(names(&h), before, "the layer stays");
 }
 
+/// Ctrl/⌘+X cuts the targeted mask, not the layer's pixels, also where the content can't be cut.
+#[test]
+fn cut_with_the_mask_targeted_cuts_the_mask() {
+    for make in ["layer.new.layer", "layer.newAdjustmentLayer.invert", "layer.newFillLayer.solidColor"] {
+        let mut h = harness();
+        put_focus(&mut h, Place::Canvas);
+        for (cmd, p) in [
+            (make, json!({})),
+            ("select.deselect", json!({})),
+            ("layer.layerMask.revealAll", json!({})),
+            ("tools.setColors", json!({"background": "#000000"})),
+            ("select.rect", json!({"x": 4, "y": 4, "width": 8, "height": 8})),
+        ] {
+            let r = h.state_mut().session.execute(cmd, p);
+            assert!(r.is_ok() || cmd == "layer.layerMask.revealAll", "{make} {cmd}: {r:?}");
+        }
+        h.state_mut().ui.mask_target = true;
+        h.run_steps(2);
+        crate::shortcut_dispatch::dispatch(h.state_mut(), &egui::Context::default(), "edit.cut");
+        let st = h.state().session.active().unwrap();
+        let mask = st.doc.layer(st.active_layer.unwrap()).unwrap().mask.as_ref().unwrap();
+        assert_eq!((mask.value(6, 6), mask.value(20, 20)), (0.0, 1.0), "{make}");
+        assert_eq!(h.state().session.clipboard.as_ref().unwrap().surface.rgba(6, 6), [1.0; 4], "{make}");
+    }
+}
+
+/// Ctrl/⌘+C copies the targeted mask where there is a selection, else the layer (Photoshop).
+#[test]
+fn copy_with_the_mask_targeted_copies_the_mask() {
+    let mut h = harness();
+    put_focus(&mut h, Place::Canvas);
+    for (cmd, p) in [
+        ("layer.new.layer", json!({})),
+        ("select.deselect", json!({})),
+        ("edit.fill", json!({"color": "#00ff00"})),
+        ("layer.layerMask.revealAll", json!({})),
+        ("select.rect", json!({"x": 4, "y": 4, "width": 8, "height": 8})),
+    ] {
+        h.state_mut().session.execute(cmd, p).unwrap();
+    }
+    h.state_mut().ui.mask_target = true;
+    h.run_steps(2);
+    let copied = |h: &mut Harness<'static, PrismApp>| {
+        crate::shortcut_dispatch::dispatch(h.state_mut(), &egui::Context::default(), "edit.copy");
+        h.state().session.clipboard.as_ref().unwrap().surface.rgba(6, 6)
+    };
+    assert_eq!(copied(&mut h), [1.0; 4], "the mask");
+    h.state_mut().session.execute("select.deselect", json!({})).unwrap();
+    assert_eq!(copied(&mut h), [0.0, 1.0, 0.0, 1.0], "the layer");
+}
+
 /// A selection keeps Edit › Clear: the selected pixels go, the layer stays.
 #[test]
 fn delete_with_a_selection_clears_it() {

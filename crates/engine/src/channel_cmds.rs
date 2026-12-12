@@ -542,18 +542,32 @@ fn edits_mask(id: &str) -> bool {
 }
 
 /// The precondition of `id` when `p` targets the active layer's mask (`"target":"mask"`): the
-/// layer needs a mask. None when another precondition applies.
+/// layer needs a mask. Cut and Copy also take channels, whatever the layer, and an adjustment
+/// layer's mask even before it has one. None when another precondition applies.
 pub(crate) fn mask_target_enabled(s: &Session, id: &str, p: &Value) -> Option<std::result::Result<(), String>> {
+    if matches!(id, "edit.cut" | "edit.copy") {
+        return match target_of(p) {
+            Target::Pixels => None,
+            Target::Mask if s.active().is_some_and(|st| on_adjustment(st, &Value::Null)) => Some(Ok(())),
+            Target::Mask => Some(active_mask(s)),
+            Target::Alpha(_) | Target::QuickMask => Some(has_doc(s)),
+        };
+    }
     if target_of(p) != Target::Mask || !edits_mask(id) {
         return None;
     }
-    Some(crate::active_layer_of(s).and_then(|l| if l.mask.is_some() { Ok(()) } else { Err("the active layer has no layer mask".into()) }))
+    Some(active_mask(s))
+}
+
+fn active_mask(s: &Session) -> std::result::Result<(), String> {
+    crate::active_layer_of(s).and_then(|l| if l.mask.is_some() { Ok(()) } else { Err("the active layer has no layer mask".into()) })
 }
 
 /// Whether command `id` edits the targeted channel or mask when its params name no `"target"`
 /// (filters, adjustments, paint and fill commands); the shell adds its mask target to these.
-pub fn follows_target(id: &str) -> bool {
-    routed(id)
+pub fn follows_target(s: &Session, id: &str) -> bool {
+    // With nothing selected Copy takes the layer, whatever is targeted (Photoshop).
+    routed(id) && (id != "edit.copy" || s.active().is_some_and(|st| st.doc.selection.is_some()))
 }
 
 /// Commands whose target follows the Channels panel.
@@ -561,7 +575,7 @@ fn routed(id: &str) -> bool {
     id.starts_with("filter.")
         || id == "plugin.run"
         || id.starts_with("image.adjustments.")
-        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.fill" | "edit.clear" | "image.applyImage")
+        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.fill" | "edit.clear" | "edit.cut" | "edit.copy" | "image.applyImage")
         || crate::fill_key_cmds::IDS.contains(&id)
         // Pasting into a targeted mask or channel (#1035).
         || matches!(id, "edit.paste" | "edit.pasteSpecial.pasteInPlace" | "edit.pasteSpecial.pasteInto" | "edit.pasteSpecial.pasteOutside")
@@ -590,7 +604,7 @@ fn on_adjustment(st: &crate::DocState, params: &Value) -> bool {
 
 /// Fill in `"target"` from the targeted channel (or Quick Mask mode) when the caller gave none.
 pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
-    if !routed(id) || params.get("target").is_some() {
+    if !follows_target(s, id) || params.get("target").is_some() {
         return params;
     }
     let Some(st) = s.active() else { return params };
@@ -599,8 +613,9 @@ pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
         ChannelTarget::Composite if st.doc.quick_mask.is_some() => json!("quickMask"),
         // Viewing the active layer's mask (⌥-click): pixel commands edit the mask.
         ChannelTarget::Composite if crate::mask_view_cmds::current(st).is_some() => json!("mask"),
-        // An adjustment layer has only its mask to clear.
+        // An adjustment layer has only its mask to clear, cut or copy. Only Clear takes a `"layer"`.
         _ if id == "edit.clear" && on_adjustment(st, &params) => json!("mask"),
+        _ if matches!(id, "edit.cut" | "edit.copy") && on_adjustment(st, &Value::Null) => json!("mask"),
         _ => return params,
     };
     match params {
@@ -614,7 +629,7 @@ pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
 
 /// The colour channel pixel commands are limited to, if a single colour channel is targeted.
 pub(crate) fn color_restriction(s: &Session, id: &str, params: &Value) -> Option<usize> {
-    if !routed(id) || is_channel_target(params) || crate::commands::is_mask_target(params) {
+    if !follows_target(s, id) || is_channel_target(params) || crate::commands::is_mask_target(params) {
         return None;
     }
     match s.active()?.channel_view.target {

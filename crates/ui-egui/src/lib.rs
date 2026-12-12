@@ -1495,7 +1495,7 @@ impl PrismApp {
     /// ⌘I then inverts the mask, as in Photoshop (#780). A targeted alpha channel or Quick Mask
     /// mode wins, as the engine routes those itself.
     pub fn with_mask_target(&self, id: &str, params: Value) -> Value {
-        if !self.ui.mask_target || !prism_engine::channel_cmds::follows_target(id) || params.get("target").is_some() {
+        if !self.ui.mask_target || !prism_engine::channel_cmds::follows_target(&self.session, id) || params.get("target").is_some() {
             return params;
         }
         let Some(st) = self.session.active() else { return params };

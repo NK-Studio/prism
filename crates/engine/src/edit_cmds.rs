@@ -66,12 +66,14 @@ fn active_id(s: &Session) -> Result<LayerId> {
 
 /// The pixels of `src` inside the selection (or all of them), as a straight-alpha surface.
 fn lift(src: &Surface, sel: Option<&Surface>, canvas: Rect) -> Clip {
+    let area = sel.map_or_else(|| src.content_bounds(), Surface::content_bounds).intersect(&canvas);
+    lift_area(src, sel, area)
+}
+
+/// [`lift`] over `area`, which the selection's bounds lie in.
+fn lift_area(src: &Surface, sel: Option<&Surface>, area: Rect) -> Clip {
     let fmt = src.format();
     let with_alpha = PixelFormat::new(fmt.mode, fmt.sample, true);
-    let area = match sel {
-        Some(m) => m.content_bounds().intersect(&canvas),
-        None => src.content_bounds().intersect(&canvas),
-    };
     let mut out = Surface::new(with_alpha);
     if area.is_empty() {
         return Clip { surface: out, bounds: Rect::EMPTY };
@@ -121,8 +123,16 @@ fn copy(s: &mut Session, merged: bool) -> Result<Value> {
         lift(surf, d.doc.selection.as_ref(), canvas)
     };
     if clip.bounds.is_empty() {
-        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::EMPTY_AREA));
+        return Err(nothing_selected());
     }
+    to_clipboard(s, clip)
+}
+
+fn nothing_selected() -> EngineError {
+    crate::refusal::error(crate::refusal::COMMAND, crate::refusal::EMPTY_AREA)
+}
+
+fn to_clipboard(s: &mut Session, clip: Clip) -> Result<Value> {
     let b = clip.bounds;
     s.clipboard = Some(clip);
     Ok(json!({"bounds": [b.x0, b.y0, b.width(), b.height()]}))
@@ -140,11 +150,18 @@ fn clear_selected(doc: &mut Document, id: LayerId, background: [f32; 4]) -> Resu
 /// channel, is filled with the background colour (Photoshop).
 pub(crate) fn clear(s: &mut Session, p: &Value) -> Result<Value> {
     let id = if crate::channel_cmds::is_channel_target(p) { None } else { Some(crate::commands::layer_param(s, p)?) };
+    clear_target(s, id, p, false)?;
+    Ok(Value::Null)
+}
+
+/// [`clear`] on the target `p` names, of layer `id` unless that is a channel. `cut` makes it the
+/// second half of Cut, which drops the selection in the same step (Photoshop).
+fn clear_target(s: &mut Session, id: Option<LayerId>, p: &Value, cut: bool) -> Result<()> {
     let pixels = crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels;
     let one_channel = s.color_restrict.is_some();
     let bg = s.tools.background;
-    s.edit("Clear", |doc, _| {
-        let sel = doc.selection.clone();
+    s.edit(if cut { "Cut Pixels" } else { "Clear" }, |doc, _| {
+        let sel = if cut { doc.selection.take() } else { doc.selection.clone() };
         let area = sel.as_ref().map(|m| m.content_bounds()).unwrap_or(doc.bounds());
         if let (true, false, Some(id)) = (pixels, one_channel, id) {
             return clear_area(doc, id, area, sel.as_ref(), bg);
@@ -159,8 +176,82 @@ pub(crate) fn clear(s: &mut Session, p: &Value) -> Result<Value> {
         crate::pixels::fill_surface(surf, area, bg, sel.as_ref(), true);
         surf.prune();
         Ok(())
-    })?;
-    Ok(Value::Null)
+    })
+}
+
+/// Whether `p` targets something Cut and Copy take as a grey image: a mask, an alpha channel, the
+/// Quick Mask or a single colour channel.
+fn takes_grey(s: &Session, p: &Value) -> bool {
+    crate::channel_cmds::target_of(p) != crate::channel_cmds::Target::Pixels || s.color_restrict.is_some()
+}
+
+/// Edit › Copy: what is targeted goes to the clipboard, a mask or channel as an opaque grey image
+/// (Photoshop).
+fn copy_targeted(s: &mut Session, p: &Value) -> Result<Value> {
+    if !takes_grey(s, p) {
+        return copy(s, false);
+    }
+    let (_, clip) = lift_grey(s, p)?;
+    to_clipboard(s, clip)
+}
+
+/// Edit › Cut: what [`copy_targeted`] takes is cleared as [`clear`] clears it, and the selection
+/// dropped.
+fn cut(s: &mut Session, p: &Value) -> Result<Value> {
+    if !takes_grey(s, p) {
+        // Refuse a locked layer before copying, so a refused Cut leaves the clipboard alone.
+        let id = active_id(s)?;
+        crate::commands::check_pixels_unlocked(&s.active().ok_or(EngineError::NoDocument)?.doc, id)?;
+        let r = copy(s, false)?;
+        clear_target(s, Some(id), p, true)?;
+        return Ok(r);
+    }
+    let (id, clip) = lift_grey(s, p)?;
+    clear_target(s, id, p, true)?;
+    to_clipboard(s, clip)
+}
+
+/// The selected part (or all) of the mask or channel `p` targets as a grey image, and the layer it
+/// belongs to. With the layer's pixels as the target it is the colour channel edits are limited to,
+/// as opaque as the layer. An error when that is empty.
+fn lift_grey(s: &Session, p: &Value) -> Result<(Option<LayerId>, Clip)> {
+    use crate::channel_cmds::Target;
+    let id = if crate::channel_cmds::is_channel_target(p) { None } else { Some(active_id(s)?) };
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    let sel = doc.selection.as_ref();
+    let area = sel.map_or(doc.bounds(), |m| m.content_bounds().intersect(&doc.bounds()));
+    let layer = || id.and_then(|id| doc.layer(id)).ok_or(EngineError::Other("no active layer".into()));
+    let clip = match crate::channel_cmds::target_of(p) {
+        Target::Alpha(i) => {
+            let ch = doc.channels.get(i).ok_or_else(|| EngineError::Other(format!("no alpha channel {i} (document has {})", doc.channels.len())))?;
+            lift_area(&ch.surface, sel, area)
+        }
+        Target::QuickMask => {
+            let q = doc.quick_mask.as_ref().ok_or_else(|| EngineError::Other("not in Quick Mask mode".into()))?;
+            lift_area(&q.surface, sel, area)
+        }
+        Target::Mask => match layer()? {
+            Layer { mask: Some(m), .. } => lift_area(&m.surface, sel, area),
+            // Photoshop would have given the layer a mask (clearing it makes one).
+            Layer { content: LayerContent::Adjustment(_), .. } => lift_area(&prism_doc::LayerMask::reveal_all().surface, sel, area),
+            _ => return Err(EngineError::Other("layer has no mask".into())),
+        },
+        Target::Pixels => {
+            let src = layer()?.surface().ok_or(EngineError::Other("the active layer has no pixels".into()))?;
+            let k = s.color_restrict.ok_or(EngineError::Other("no colour channel is targeted".into()))?;
+            let fmt = src.format();
+            let n = fmt.channels();
+            let mut grey = Vec::new();
+            for p in src.read_region(area).chunks_exact(n.max(1)) {
+                grey.push(p.get(k).copied().unwrap_or(0.0));
+                grey.push(if fmt.alpha { p.last().copied().unwrap_or(1.0) } else { 1.0 });
+            }
+            let mut one = Surface::new(PixelFormat::new(prism_color::ColorMode::Grayscale, fmt.sample, true));
+            one.write_region(area, &grey);
+            lift_area(&one, sel, area)
+        }
+    };
+    if clip.bounds.is_empty() { Err(nothing_selected()) } else { Ok((id, clip)) }
 }
 
 /// Cut / Clear on a layer: makes the selected pixels transparent. The Background can't hold
@@ -561,16 +652,24 @@ pub fn specs() -> Vec<CommandSpec> {
         };
     }
     vec![
-        spec!("edit.cut", "Cut", &["Edit"], Some("Cmd+X"), "{}", has_pixels, |s, _| {
-            // Refuse a locked layer before copying, so a refused Cut leaves the clipboard alone.
-            let id = active_id(s)?;
-            crate::commands::check_pixels_unlocked(&s.active().ok_or(EngineError::NoDocument)?.doc, id)?;
-            let r = copy(s, false)?;
-            let bg = s.tools.background;
-            s.edit("Cut Pixels", |doc, _| clear_selected(doc, id, bg))?;
-            Ok(r)
-        }),
-        spec!("edit.copy", "Copy", &["Edit"], Some("Cmd+C"), "{}", has_layer_pixels, |s, _| copy(s, false)),
+        spec!(
+            "edit.cut",
+            "Cut",
+            &["Edit"],
+            Some("Cmd+X"),
+            r#"{"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (a mask or channel is cut as a grey image and filled with the background colour; an adjustment layer cuts its mask; the selection is dropped)"#,
+            has_pixels,
+            cut
+        ),
+        spec!(
+            "edit.copy",
+            "Copy",
+            &["Edit"],
+            Some("Cmd+C"),
+            r#"{"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (a mask or channel is copied as a grey image; without "target", a selection copies what is targeted, else the layer)"#,
+            has_layer_pixels,
+            copy_targeted
+        ),
         spec!("edit.copyMerged", "Copy Merged", &["Edit"], Some("Cmd+Shift+C"), "{}", has_doc, |s, _| copy(s, true)),
         spec!(
             "edit.paste",

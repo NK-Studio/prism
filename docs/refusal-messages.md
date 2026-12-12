@@ -54,7 +54,7 @@ text and buttons were read. This is observation of behaviour; no code was looked
 - **"Warning: No pixels are more than 50% selected. The selection edges will not be visible."** when
   the result is fainter than the marching ants show.
 
-## What Clear clears
+## What Clear, Cut and Copy act on
 
 Clear acts on what is targeted. Measured with a selection on a white document:
 
@@ -68,6 +68,12 @@ Clear acts on what is targeted. Measured with a selection on a white document:
 
 With no selection the command is greyed, and the Delete key deletes the targeted layer mask, or the
 layer when its content is targeted.
+
+Cut follows the same targets: the selected part goes to the clipboard as a grey image (a single
+colour channel too), opaque where the selection is, and its place is filled as Clear fills it. It is
+greyed where Clear is, and the selection is dropped afterwards. Copy takes the same grey image, also
+from the mask of a hidden or locked layer, and keeps the selection. With no selection Copy takes the
+whole layer, whatever is targeted.
 
 ## In Prism
 
@@ -92,7 +98,13 @@ layer when its content is targeted.
   with a mask, Prism only when something is selected.
 - Delete with no selection deletes an adjustment layer unless its mask thumbnail is the target;
   Photoshop targets that mask by itself, so its first press deletes the mask.
-- Edit › Clear with no selection clears the whole target.
+- Edit › Clear and Cut with no selection take the whole target.
+- A cut or copied mask pasted as a layer keeps its values. Photoshop converts them from its Gray
+  working space: with the default settings 128 pasted as 150.
+- Copy with no selection takes the layer's pixels. Photoshop copies the layer itself, so there it
+  also works on an adjustment layer.
+- Copy Merged always copies the composite. Photoshop copies a targeted colour channel alone, and
+  greys the command for an alpha channel.
 - The Move tool and arrow keys refuse a hidden layer (#571); Photoshop nudges it.
 - Layer via Copy with a selection works on type and on locked layers; Photoshop refuses both.
 - The engine runs a filter or adjustment on an empty layer as a no-op, so actions and scripts don't
