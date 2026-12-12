@@ -51,9 +51,9 @@ impl Kind {
     pub fn message(self) -> &'static str {
         match self {
             Kind::Type => "This type layer must be rasterized before proceeding. Its text will no longer be editable. Rasterize the type?",
-            Kind::Shape => "This shape layer must be rasterized before proceeding. It will no longer be editable as a shape. Rasterize the shape?",
-            Kind::SmartObject => "This Smart Object must be rasterized before proceeding. Its contents will no longer be editable. Rasterize the Smart Object?",
-            Kind::Fill => "This fill layer must be rasterized before proceeding. Its fill content will no longer be editable. Rasterize the layer?",
+            Kind::Shape => "This shape layer must be rasterized before proceeding. Rasterize the shape?",
+            Kind::SmartObject => "This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?",
+            Kind::Fill => "The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?",
         }
     }
 
@@ -133,7 +133,7 @@ pub fn body(ui: &mut egui::Ui, f: &Map<String, Value>) {
         ui.spacing_mut().item_spacing.x = 12.0;
         let (r, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
         crate::icons::paint(ui, r, "triangle-alert", 30.0, t.warning);
-        ui.add(egui::Label::new(egui::RichText::new(text).color(t.text).size(13.0)).wrap());
+        ui.add(egui::Label::new(egui::RichText::new(tl!(text)).color(t.text).size(13.0)).wrap());
     });
 }
 

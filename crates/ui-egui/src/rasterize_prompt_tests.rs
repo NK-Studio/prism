@@ -104,6 +104,8 @@ fn only_pixel_painting_asks() {
         assert!(prompt(&app).is_none(), "{tool:?} must not ask");
         app.ui.text_edit = None;
     }
+    // The Clone Stamp asks for its source first.
+    app.ui.clone_source = Some([4.0, 4.0]);
     for tool in [Tool::Eraser, Tool::CloneStamp, Tool::PaintBucket, Tool::Smudge] {
         app.ui.tool = tool;
         click(&mut app, 30.0, 20.0);

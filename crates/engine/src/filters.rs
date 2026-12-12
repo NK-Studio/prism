@@ -251,7 +251,7 @@ pub(crate) fn run_filter(s: &mut Session, id: &str, p: &Value) -> Result<Value> 
             let locks = doc.effective_locks(layer);
             let l = doc.layer_mut(layer).ok_or(EngineError::NoLayer(layer))?;
             if locks.pixels || locks.all {
-                return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+                return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
             }
             let mut fp = fp.clone();
             crate::filters_ext::resolve_in_layer(&mut fp, l, bounds);

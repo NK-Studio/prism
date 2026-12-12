@@ -137,7 +137,20 @@ pub fn invoke(app: &mut PrismApp, ctx: &egui::Context, id: &str, params: Value) 
     if crate::discard_ui::intercept(app, id, &params) {
         return Ok(Value::Null);
     }
-    invoke_unguarded(app, ctx, id, params)
+    // An adjustment or filter over nothing says so instead of opening its dialog.
+    let plain = params.as_object().is_none_or(|o| o.is_empty());
+    let r = match crate::alert_ui::nothing_to_edit(app, id) {
+        Some(why) if plain && is_enabled(app, id) => {
+            app.ui.status = why.clone();
+            app.ui.status_error = true;
+            Err(why)
+        }
+        _ => invoke_unguarded(app, ctx, id, params),
+    };
+    if let Err(e) = &r {
+        crate::alert_ui::report(app, e);
+    }
+    r
 }
 
 /// [`invoke`] without the unsaved-changes prompt, for once the user has already answered it.

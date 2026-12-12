@@ -458,7 +458,7 @@ fn layer_based(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let rect = layer_bounds(l);
     if rect.is_empty() {
-        return Err(EngineError::Other("Could not create a layer based slice because the layer is empty".into()));
+        return Err(EngineError::Other("Could not create a layer based slice because the active layer is empty.".into()));
     }
     let id = s.edit("New Layer Based Slice", |doc, _| {
         let id = doc.slices.next_id().ok_or_else(exhausted_id)?;

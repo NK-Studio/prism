@@ -121,7 +121,7 @@ fn copy(s: &mut Session, merged: bool) -> Result<Value> {
         lift(surf, d.doc.selection.as_ref(), canvas)
     };
     if clip.bounds.is_empty() {
-        return Err(EngineError::Other("Could not copy: the selected area is empty".into()));
+        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::EMPTY_AREA));
     }
     let b = clip.bounds;
     s.clipboard = Some(clip);
@@ -256,7 +256,7 @@ fn layer_via(s: &mut Session, cut: bool) -> Result<Value> {
     let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::Other("the active layer has no pixels".into()))?;
     let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds());
     if clip.bounds.is_empty() {
-        return Err(EngineError::Other("Could not complete the command: the selected area is empty".into()));
+        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::EMPTY_AREA));
     }
     let bg = s.tools.background;
     let label = if cut { "Layer Via Cut" } else { "Layer Via Copy" };

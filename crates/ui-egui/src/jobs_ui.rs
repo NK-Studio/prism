@@ -139,6 +139,7 @@ fn on_event(app: &mut PrismApp, e: JobEvent) {
         JobOutcome::Failed(err) => json!({"ok": false, "error": err}),
         JobOutcome::Cancelled => json!({"ok": false, "error": "cancelled"}),
     };
+    let waiting = app.jobs.waiters.len();
     app.jobs.waiters.retain(|(job, tx)| {
         if *job == e.id {
             let _ = tx.send(reply.clone());
@@ -147,6 +148,7 @@ fn on_event(app: &mut PrismApp, e: JobEvent) {
             true
         }
     });
+    let automated = app.jobs.waiters.len() != waiting;
     // Camera Raw's open-time re-develop and its final step.
     if crate::camera_raw_ui::on_redevelop_event(app, &e) {
         return;
@@ -194,7 +196,11 @@ fn on_event(app: &mut PrismApp, e: JobEvent) {
         }
         JobOutcome::Failed(err) => {
             app.sync_views();
-            notices::error(app, format!("{}: {err}", e.label));
+            if !automated && prism_engine::refusal::split(&err).is_some() {
+                crate::alert_ui::refuse(app, err);
+            } else {
+                notices::error(app, format!("{}: {err}", e.label));
+            }
         }
         JobOutcome::Cancelled => {
             app.ui.status = crate::i18n::fmt(tl!("Cancelled {label}"), &[("label", &e.label)]);

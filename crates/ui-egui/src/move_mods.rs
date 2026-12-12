@@ -206,8 +206,12 @@ pub fn nudge(app: &mut PrismApp, dx: f64, dy: f64, duplicate_first: bool) {
         return;
     }
     let from = if duplicate_first { duplicate(app) } else { None };
-    if let Err(e) = app.run("layer.translate", json!({"dx": dx, "dy": dy})) {
-        app.ui.status = e;
+    // Photoshop words a refused nudge its own way.
+    if let Err(e) = crate::alert_ui::quietly(app, |app| app.run("layer.translate", json!({"dx": dx, "dy": dy}))) {
+        let why = crate::alert_ui::reworded(&e, "nudge the data");
+        crate::alert_ui::report(app, &why);
+        app.ui.status = why;
+        app.ui.status_error = true;
     }
     if let Some(from) = from {
         fold_history(app, from);

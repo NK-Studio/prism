@@ -43,7 +43,7 @@ fn has_clip_and_selection(s: &Session) -> std::result::Result<(), String> {
     d.doc.selection.as_ref().map(|_| ()).ok_or_else(|| "Paste Into needs a selection".into())
 }
 
-pub(crate) fn is_background(l: &Layer) -> bool {
+pub fn is_background(l: &Layer) -> bool {
     l.name == "Background" && l.locks.transparency && l.locks.position && matches!(l.content, LayerContent::Raster(_))
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn map_pixels_with(
             let locks = doc.effective_locks(id);
             let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
             if locks.pixels || locks.all {
-                return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+                return Err(EngineError::Other(crate::refusal::text(crate::refusal::COMMAND, crate::refusal::LOCKED)));
             }
             (l.surface_mut().ok_or_else(|| EngineError::Other("not a pixel layer".into()))?, locks.transparency)
         };

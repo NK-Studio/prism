@@ -289,6 +289,11 @@ pub fn dispatch(app: &mut PrismApp, ctx: &egui::Context, id: &str) {
         let why = disabled_reason(app, command_id);
         app.ui.status = format!("{} is not available: {why}", label(id));
         app.ui.status_error = true;
+        // Not merely unavailable: the target layer can't take the edit, as the alert explains.
+        let refused = prism_engine::refusal::refusal(&app.session, command_id, &app.with_mask_target(command_id, serde_json::Value::Null));
+        if let Some(why) = refused.or_else(|| prism_engine::refusal::split(&why).map(|_| why.clone())) {
+            crate::alert_ui::refuse(app, why);
+        }
         Outcome::Disabled(why)
     } else if ctx.data(|d| d.get_temp::<bool>(dry_run_id())).unwrap_or(false) {
         Outcome::Ran
@@ -300,7 +305,7 @@ pub fn dispatch(app: &mut PrismApp, ctx: &egui::Context, id: &str) {
                 crate::actions::report_play(app, &v);
                 if v.get("failed").is_some_and(|f| f.is_object()) { Err(app.ui.status.clone()) } else { Ok(v) }
             })
-        } else if crate::adjust_dialog::has_dialog(id) {
+        } else if crate::adjust_dialog::has_dialog(id) && crate::alert_ui::nothing_to_edit(app, id).is_none() {
             crate::adjust_dialog::open(app, id);
             Ok(serde_json::Value::Null)
         } else {

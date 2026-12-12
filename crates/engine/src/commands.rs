@@ -89,7 +89,7 @@ pub(crate) fn check_pixels_unlocked(doc: &Document, id: LayerId) -> Result<()> {
         )));
     }
     if locks.pixels || locks.all {
-        return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
     }
     Ok(())
 }
@@ -448,7 +448,8 @@ fn build() -> Vec<CommandSpec> {
             has_pixel_or_channel,
             crate::fill_cmds::fill
         ),
-        cmd!("edit.clear", "Clear", ["Edit"], Some("Delete"), "{}", has_pixel_layer, |s, p| {
+        // Offered on any layer: one without pixels answers why it can't be cleared (`refusal`).
+        cmd!("edit.clear", "Clear", ["Edit"], Some("Delete"), "{}", has_layer, |s, p| {
             let id = layer_param(s, p)?;
             let bg = s.tools.background;
             s.edit("Clear", |doc, _| {

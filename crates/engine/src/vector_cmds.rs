@@ -1172,7 +1172,7 @@ fn path_fill(s: &mut Session, p: &Value) -> Result<Value> {
         let locks = doc.effective_locks(id);
         let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
         if locks.pixels || locks.all {
-            return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+            return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
         }
         let lock = locks.transparency;
         let surf = l.surface_mut().ok_or_else(|| EngineError::Other("Fill Path needs a pixel layer".into()))?;

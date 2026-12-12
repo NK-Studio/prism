@@ -228,7 +228,8 @@ pub(crate) fn move_layers(doc: &mut Document, moves: &[(LayerId, i32, i32)]) -> 
         let locks = doc.effective_locks(id);
         let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
         if locks.position || locks.all {
-            return Err(EngineError::Other(format!("layer \"{}\" is position-locked", l.name)));
+            let why = if moves.len() > 1 { crate::refusal::locked_by_name(&l.name) } else { crate::refusal::LOCKED.into() };
+            return Err(crate::refusal::error("use the move tool", &why));
         }
         crate::commands::translate_layer(&snapshot, l, dx, dy);
         crate::vector_cmds::translate_vectors(&snapshot, l, dx as f64, dy as f64);
@@ -284,7 +285,8 @@ pub fn moved(doc: &Document, ids: &[LayerId], dx: i32, dy: i32) -> Result<Docume
         let locks = doc.effective_locks(id);
         let l = out.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
         if locks.position || locks.all {
-            return Err(EngineError::Other(format!("layer \"{}\" is position-locked", l.name)));
+            let why = if ids.len() > 1 { crate::refusal::locked_by_name(&l.name) } else { crate::refusal::LOCKED.into() };
+            return Err(crate::refusal::error("use the move tool", &why));
         }
         shift_shown(doc, l, dx, dy);
     }
@@ -1084,7 +1086,7 @@ fn delete_unlocked(layers: &[Layer], ids: &[LayerId], inherited: prism_doc::Lock
         let locks = inherited.union(layer.locks);
         let removing = removing || ids.contains(&layer.id);
         if removing && (locks.all || locks.transparency || locks.pixels || locks.position || locks.artboard) {
-            return Err(format!("Could not complete your request because the layer \"{}\" is locked", layer.name));
+            return Err(crate::refusal::text(crate::refusal::COMMAND, &crate::refusal::locked_by_name(&layer.name)));
         }
         if let Some(children) = layer.children() {
             delete_unlocked(children, ids, locks, removing, depth + 1)?;

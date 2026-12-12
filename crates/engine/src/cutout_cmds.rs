@@ -25,7 +25,7 @@ fn check(doc: &Document, l: &Layer) -> std::result::Result<(), String> {
     }
     let locks = doc.effective_locks(l.id);
     if locks.pixels || locks.all {
-        return Err(format!("Could not complete your request because the layer \"{}\" is locked", l.name));
+        return Err(crate::refusal::text(crate::refusal::COMMAND, crate::refusal::LOCKED));
     }
     Ok(())
 }

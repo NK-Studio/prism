@@ -70,6 +70,8 @@ fn painting_a_hidden_layer_is_refused_at_the_press() {
         // The live Gradient makes a new Gradient Fill layer; the classic one paints the target.
         app.ui.tool_options.gradient_classic = true;
         let n = steps(&app);
+        // The Clone Stamp asks for its source before it looks at the layer.
+        app.ui.clone_source = Some([4.0, 4.0]);
         tool_event(&mut app, ToolEvent::Down { x: 30.0, y: 30.0, pressure: 1.0 }, egui::Modifiers::NONE);
         assert!(app.drag.is_none() && app.live_stroke.is_none(), "{tool:?}: no stroke started");
         assert!(app.ui.status.contains("target layer is hidden"), "{tool:?}: {}", app.ui.status);

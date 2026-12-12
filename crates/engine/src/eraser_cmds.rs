@@ -74,7 +74,7 @@ fn unlock_background(l: &mut Layer) {
 
 fn pixels_locked(doc: &Document, l: &Layer) -> Option<EngineError> {
     let locks = doc.effective_locks(l.id);
-    (locks.pixels || locks.all).then(|| EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)))
+    (locks.pixels || locks.all).then(|| crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED))
 }
 
 fn damage(s: &mut Session, dmg: Rect, erased: bool) -> Value {
@@ -150,7 +150,7 @@ fn background_eraser(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(e);
         }
         if d.doc.effective_locks(id).transparency && !is_background(l) {
-            return Err(EngineError::Other(format!("Could not use the Background Eraser because the transparency of layer \"{}\" is locked", l.name)));
+            return Err(crate::refusal::error("use the background eraser", "the transparency of the layer is locked"));
         }
     }
     let stroke = Stroke { brush, points: pts };

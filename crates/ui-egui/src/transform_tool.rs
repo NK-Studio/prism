@@ -173,7 +173,7 @@ pub fn begin(app: &mut PrismApp, ctx: &egui::Context) -> Result<(), String> {
     }
     let b = prism_engine::transform_cmds::transform_bounds(&doc, layer);
     if b.is_empty() {
-        return Err("Could not transform: the layer is empty".into());
+        return Err(prism_engine::refusal::text(prism_engine::refusal::COMMAND, prism_engine::refusal::EMPTY_BOUNDS));
     }
     crate::type_tool::commit(app);
     let rect = [b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64];
@@ -299,7 +299,7 @@ fn begin_lone(app: &mut PrismApp, ctx: &egui::Context, doc: Arc<Document>, surf:
     use prism_engine::transform_cmds as tc;
     let b = tc::target_bounds(&doc, &surf);
     if b.is_empty() {
-        return Err("Could not transform: nothing is selected".into());
+        return Err(prism_engine::refusal::text(prism_engine::refusal::COMMAND, prism_engine::refusal::EMPTY_BOUNDS));
     }
     let whole;
     let sel = match &doc.selection {

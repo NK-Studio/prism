@@ -504,7 +504,7 @@ pub fn write_result(doc: &mut Document, active: &mut Option<LayerId>, output: Ou
     let locks = doc.effective_locks(target);
     let l = doc.layer_mut(target).ok_or(EngineError::NoLayer(target))?;
     if locks.all || locks.pixels {
-        return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
     }
     let surf = l.surface_mut().ok_or_else(|| EngineError::Other("not a pixel layer".into()))?;
     // With Sample All Layers the fill came from the composite; the rest of the layer stays.

@@ -348,9 +348,13 @@ fn dispatch(app: &mut PrismApp, ctx: &egui::Context, req: &ControlRequest) -> Ou
             // params and never open a dialog (an agent would otherwise get a modal instead of a
             // result). `ui.menu.invoke` behaves like a menu click, so it may open the dialog.
             if req.method == "engine.execute" && prism_engine::commands::find(id).is_some() {
-                return run_waiting(app, wait, |app| app.run(id, params));
+                return run_waiting(app, wait, |app| crate::alert_ui::quietly(app, |app| app.run(id, params)));
             }
-            run_waiting(app, wait, |app| crate::menus::invoke(app, ctx, id, params))
+            let quiet = req.method == "engine.execute";
+            run_waiting(app, wait, |app| {
+                let run = |app: &mut PrismApp| crate::menus::invoke(app, ctx, id, params);
+                if quiet { crate::alert_ui::quietly(app, run) } else { run(app) }
+            })
         }
         "engine.commands" => wrap(app.run("command.list", json!({}))),
         // Background jobs (#210): running ones with progress, then the last few that ended.

@@ -348,6 +348,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 DialogKind::Command if crate::new_layer_ui::owns(&fields) => outcome = crate::new_layer_ui::body(ui, &mut fields),
                 DialogKind::Command if crate::fill_ui::owns(&fields) => crate::fill_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::rasterize_prompt::owns(&fields) => crate::rasterize_prompt::body(ui, &fields),
+                DialogKind::Command if crate::alert_ui::owns(&fields) => crate::alert_ui::body(ui, &mut fields),
                 DialogKind::Command if crate::variables_ui::owns(&fields) => crate::variables_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::file_ui::owns(&fields) => crate::file_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::save_ui::owns(&fields) => crate::save_ui::body(app, ui, &mut fields),
@@ -412,6 +413,17 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                     } else if matches!(d.kind, DialogKind::About | DialogKind::Error) {
                         if dialog_buttons(ui, &[DialogButton::new(ButtonRole::Default, tl!("OK"), 84.0)]).is_some() {
                             outcome = Some(false);
+                        }
+                    } else if crate::alert_ui::owns(&fields) {
+                        let (ok, cancel) = crate::alert_ui::buttons(&fields);
+                        let mut row = vec![DialogButton::new(ButtonRole::Default, ok, 84.0)];
+                        row.extend(cancel.map(|label| DialogButton::new(ButtonRole::Cancel, label, 84.0)));
+                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        match dialog_buttons(ui, &row) {
+                            Some(ButtonRole::Cancel) => outcome = Some(false),
+                            Some(_) => outcome = Some(true),
+                            None if enter => outcome = Some(true),
+                            None => {}
                         }
                     } else if crate::update_ui::owns(&fields) {
                         let b = crate::update_ui::buttons(&fields);
@@ -646,6 +658,7 @@ fn confirm_inner(app: &mut PrismApp, id: u64) -> Result<Value, String> {
         DialogKind::Command if crate::new_layer_ui::owns(&d.fields) => crate::new_layer_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::fill_ui::owns(&d.fields) => crate::fill_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::rasterize_prompt::owns(&d.fields) => crate::rasterize_prompt::confirm(app, &d.fields),
+        DialogKind::Command if crate::alert_ui::owns(&d.fields) => crate::alert_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::variables_ui::owns(&d.fields) => crate::variables_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::file_ui::owns(&d.fields) => crate::file_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::save_ui::owns(&d.fields) => crate::save_ui::confirm(app, &d.fields),

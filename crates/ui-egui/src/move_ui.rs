@@ -226,7 +226,7 @@ pub(crate) fn finish(app: &mut PrismApp, dx: f64, dy: f64) {
     if dx == 0.0 && dy == 0.0 {
         return;
     }
-    if app.run("layer.translate", json!({"dx": dx, "dy": dy})).is_err() {
+    if crate::alert_ui::background(app) || app.run("layer.translate", json!({"dx": dx, "dy": dy})).is_err() {
         return;
     }
     let Some(p) = shown else { return };

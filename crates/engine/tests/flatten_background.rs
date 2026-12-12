@@ -91,7 +91,7 @@ fn flattened_background_refuses_movement_until_converted_to_a_layer() {
         let history = history_len(&s);
 
         let error = s.execute("layer.translate", json!({"dx": 3, "dy": 2})).unwrap_err();
-        assert!(error.to_string().contains("position-locked"), "{depth}: {error}");
+        assert!(error.to_string().contains("the layer is locked"), "{depth}: {error}");
         assert_eq!(history_len(&s), history, "{depth}: a rejected move adds no history");
         assert_eq!(active(&s).id, id);
         assert_eq!(active(&s).surface().unwrap().content_bounds(), bounds);

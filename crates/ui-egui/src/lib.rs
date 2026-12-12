@@ -23,6 +23,7 @@ pub mod adjust_presets;
 pub mod adjust_ps_more;
 pub mod adjust_ps_ui;
 pub mod adjust_ui;
+pub mod alert_ui;
 pub mod analysis_ui;
 pub mod arrow_handles_ui;
 pub mod artboard_ui;
@@ -489,6 +490,8 @@ pub struct PrismApp {
     /// makes shortcut- and dialog-triggered commands pass the same policy as
     /// direct control calls.
     pub(crate) automation_input: bool,
+    /// Commands report refusals without opening an alert (`alert_ui::quietly`).
+    pub(crate) alerts_muted: bool,
     /// The native menu added key equivalents to this frame's input (see `native_menu`).
     menu_keys: bool,
     /// Levels/Curves histogram cache: (document, adjustment layer, revision it is valid for).
@@ -658,6 +661,7 @@ impl PrismApp {
             synthetic_window: None,
             synthetic_dialog: None,
             automation_input: false,
+            alerts_muted: false,
             menu_keys: false,
             channel_thumbs: None,
             channel_views: HashMap::new(),
@@ -863,10 +867,12 @@ impl PrismApp {
                     self.ui.status.clear();
                     self.ui.status_error = false;
                 }
+                alert_ui::after_command(self, id);
             }
             Err(e) => {
                 self.ui.status = e.clone();
                 self.ui.status_error = true;
+                alert_ui::report(self, e);
             }
         }
         if suppress_events {

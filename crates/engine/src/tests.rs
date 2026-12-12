@@ -1225,10 +1225,6 @@ fn adjustment_layer_disabled_diagnostics_use_grammatical_article() {
     let err_equalize = s.execute("image.adjustments.equalize", json!({})).unwrap_err().to_string();
     assert!(err_equalize.contains("an Adjustment layer"), "expected 'an Adjustment layer', got: {err_equalize}");
     assert!(!err_equalize.contains("a Adjustment layer"), "found 'a Adjustment layer': {err_equalize}");
-
-    let err_clear = s.execute("edit.clear", json!({})).unwrap_err().to_string();
-    assert!(err_clear.contains("an Adjustment layer"), "expected 'an Adjustment layer', got: {err_clear}");
-    assert!(!err_clear.contains("a Adjustment layer"), "found 'a Adjustment layer': {err_clear}");
 }
 
 #[test]

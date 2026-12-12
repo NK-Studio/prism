@@ -82,14 +82,7 @@ pub fn finish_stroke(app: &mut PrismApp, tool: Tool, points: &[[f64; 3]], mods: 
         }
         Tool::Healing | Tool::CloneStamp => {
             let Some(p) = clone_params(app) else {
-                // Option-click on the Mac, Alt-click on Windows.
-                app.ui.status = if cfg!(target_os = "macos") {
-                    tl!("Option-click to define a source point to clone from")
-                } else {
-                    tl!("Alt-click to define a source point to clone from")
-                }
-                .into();
-                app.ui.status_error = true;
+                crate::alert_ui::refuse(app, crate::alert_ui::no_source(tool).into());
                 return true;
             };
             (if tool == Tool::Healing { "paint.healingBrush" } else { "paint.cloneStamp" }, p)
@@ -461,7 +454,7 @@ mod tests {
             assert!(finish_stroke(&mut app, tool, &[[10.0, 30.0, 1.0], [50.0, 30.0, 1.0]], egui::Modifiers::NONE));
             assert!(app.ui.status_error, "{tool:?}");
             let want = if cfg!(target_os = "macos") { "Option-click" } else { "Alt-click" };
-            assert!(app.ui.status.starts_with(want), "{tool:?}: {}", app.ui.status);
+            assert!(app.ui.status.contains(want), "{tool:?}: {}", app.ui.status);
         }
     }
 

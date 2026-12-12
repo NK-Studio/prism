@@ -138,7 +138,7 @@ pub fn begin(app: &mut PrismApp, ctx: &egui::Context, command: &str) -> Result<(
     let l = st.doc.layer(layer).ok_or("no layer")?;
     let bounds = surface.content_bounds();
     if bounds.is_empty() {
-        return Err("Could not use Puppet Warp: the layer is empty".into());
+        return Err("Could not use Puppet Warp because the active layer is empty.".into());
     }
     let opacity = l.opacity * l.fill_opacity;
     let preview_doc = crate::distort_ui::without_layer(&st.doc, layer);

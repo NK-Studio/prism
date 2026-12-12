@@ -125,7 +125,7 @@ fn writable_surface(doc: &mut Document, id: LayerId) -> Result<&mut Surface> {
     let locks = doc.effective_locks(id);
     let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
     if locks.all || locks.pixels {
-        return Err(EngineError::Other(format!("Could not complete your request because the layer \"{}\" is locked", l.name)));
+        return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
     }
     l.surface_mut().ok_or_else(|| EngineError::Other("not a pixel layer".into()))
 }

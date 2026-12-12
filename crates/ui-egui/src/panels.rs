@@ -1283,7 +1283,7 @@ pub fn status_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                 if !app.ui.status.is_empty() {
                     widgets::vline(ui, 16.0);
                     let is_err = app.ui.status_error || app.ui.status.starts_with("Couldn");
-                    ui.label(RichText::new(&app.ui.status).color(if is_err { t.warning } else { t.text_faint }));
+                    ui.label(RichText::new(crate::alert_ui::shown(&app.ui.status)).color(if is_err { t.warning } else { t.text_faint }));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if app.session.active().is_some()
