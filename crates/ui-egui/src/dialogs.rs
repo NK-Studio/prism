@@ -10,7 +10,7 @@ use crate::widgets::{ButtonRole, DialogButton, dialog_buttons};
 /// Where this frame's dialogs are on screen (the canvas reads last frame's: it draws first).
 const RECTS: &str = "pc-dialog-rects";
 
-fn rects(ctx: &egui::Context) -> Vec<egui::Rect> {
+pub(crate) fn rects(ctx: &egui::Context) -> Vec<egui::Rect> {
     ctx.data(|m| m.get_temp(egui::Id::new(RECTS))).unwrap_or_default()
 }
 
@@ -236,7 +236,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
             } else if about_overview {
                 crate::about_ui::width(ctx)
             } else if d.kind == DialogKind::LayerStyle {
-                crate::layer_style::WIDTH
+                crate::layer_style::width(ctx)
             } else if classic_filter {
                 crate::filter_ps_ui::WIDTH
             } else if classic_adjust {
@@ -297,7 +297,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 // Its title centred on its own band, as in Photoshop; in its own window on macOS
                 // the band is the system's title bar height, under the system's window buttons.
                 let corner = if own_window { egui::CornerRadius::ZERO } else { ctx.global_style().visuals.menu_corner_radius };
-                let height = if crate::floating_window::system_buttons(own_window) { crate::floating_window::BUTTONS_BAR_H } else { crate::layer_style::TITLE_H };
+                let height = if crate::floating_window::system_buttons(own_window) { crate::floating_window::BUTTONS_BAR_H } else { crate::layer_style::title_h(ctx) };
                 let (r, close) = crate::layer_style::title_bar(ui, &title, id, corner, height);
                 drag = r.drag_delta();
                 drag_started |= r.drag_started_by(egui::PointerButton::Primary);
@@ -838,7 +838,7 @@ mod tests {
                 h.run_steps(3);
                 let frame = rects(&h.ctx)[0];
                 let content = crate::layer_style::page_content_height(&h.ctx).unwrap();
-                if content > crate::layer_style::PAGE_H + 0.5 {
+                if content > crate::layer_style::page_h(&h.ctx) + 0.5 {
                     too_tall.push(format!("{code} {page}: {content}"));
                 }
                 let first = *first.get_or_insert(frame);
@@ -846,7 +846,7 @@ mod tests {
                 assert!((frame.width() - first.width()).abs() < 0.5, "{code}: page {page} resized the dialog: {frame:?} vs {first:?}");
                 assert_eq!(frame.min, first.min, "{code}: page {page} moved the dialog");
             }
-            assert!(too_tall.is_empty(), "pages taller than {} scroll: {too_tall:?}", crate::layer_style::PAGE_H);
+            assert!(too_tall.is_empty(), "pages taller than {} scroll: {too_tall:?}", crate::layer_style::page_h(&h.ctx));
         }
     }
 

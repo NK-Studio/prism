@@ -754,8 +754,10 @@ fn save_new_style(app: &mut PrismApp, f: &Map<String, Value>) {
 
 /// The dialog's layout in points, measured on Photoshop 2026's dialog (macOS, at 2×): a title
 /// band, then the Name row over the effect list and the selected page, and the column of OK /
-/// Cancel / New Style… / Preview with the style swatch; 770 × 531 pt in all.
-pub(crate) const TITLE_H: f32 = 27.0;
+/// Cancel / New Style… / Preview with the style swatch; 770 × 531 pt in all (14 pt taller here, so
+/// Blending Options fits whatever the fonts and the display scale round to). These are the
+/// measures at the Small UI font size: draw with them through [`Dims`], which scales them.
+const TITLE_H: f32 = 27.0;
 /// The body's margins under the title band (left, right, top, bottom).
 const PAD: (f32, f32, f32, f32) = (12.0, 10.0, 10.0, 11.0);
 /// The effect list's width, its scroll gutter included.
@@ -774,14 +776,21 @@ const NAME_GAP: f32 = 11.0;
 /// The list's and the page's fixed height. Photoshop's dialog keeps one size whichever page is
 /// shown: this fits the tallest page (Blending Options with Blend If) and shorter pages leave the
 /// rest blank, so picking another effect never resizes the window. A page that would still not
-/// fit (a larger UI font) scrolls instead of growing the dialog.
-pub(crate) const PAGE_H: f32 = 454.0;
+/// fit (on a short screen, see [`page_h`]) scrolls instead of growing the dialog.
+const PAGE_H: f32 = 468.0;
 const ROW_H: f32 = 26.0;
-/// The right-aligned label column of a page row ("Blend Mode:"), then the gap before its controls.
+/// The right-aligned label column of a page row ("Blend Mode:") and the gap before its controls.
+/// A page with a longer label has a wider column, up to [`LABEL_MAX_W`] ([`Dims::with_labels`]).
 const LABEL_W: f32 = 74.0;
-/// A page row's height and the space between rows.
+const LABEL_MAX_W: f32 = 120.0;
+const COL_GAP: f32 = 8.0;
+/// A page row's height, the same whatever control it holds, and the space between rows.
+const ROW_FIELD_H: f32 = 20.0;
+const ROW_GAP: f32 = 2.0;
+/// The tighter rows of Advanced Blending's check boxes: Photoshop stacks them 17 pt apart.
+const CHECK_ROW_H: f32 = 15.0;
+/// The number fields' box.
 const FIELD_H: f32 = 18.0;
-const ROW_GAP: f32 = 3.0;
 /// A titled box's inner padding at the sides, where its title starts, and the space between
 /// two boxes stacked on a page.
 const BOX_PAD: f32 = 10.0;
@@ -796,15 +805,76 @@ fn label_font() -> egui::FontId {
     egui::FontId::proportional(12.5)
 }
 /// Number fields on the pages: Photoshop's short box with proportional digits.
-fn field_look() -> widgets::FieldLook {
-    widgets::FieldLook { height: 18.0, font: egui::FontId::proportional(12.5), lift: 0.5, fixed2: false, format: None }
+fn field_look(d: Dims) -> widgets::FieldLook {
+    widgets::FieldLook { height: d.px(FIELD_H), font: egui::FontId::proportional(12.5), lift: 0.5, fixed2: false, format: None }
 }
+
+/// The layout's measures as drawn. The fonts follow Interface › UI Font Size, so the layout does
+/// too: at every size the dialog keeps its proportions and its text keeps its room.
+#[derive(Clone, Copy)]
+struct Dims {
+    scale: f32,
+    ppp: f32,
+    /// The page's label column.
+    label_w: f32,
+}
+
+impl Dims {
+    fn get(ctx: &egui::Context) -> Self {
+        let mut d = Self { scale: crate::theme::ui_font_scale(ctx), ppp: ctx.pixels_per_point().max(0.1), label_w: 0.0 };
+        d.label_w = d.px(LABEL_W);
+        d
+    }
+
+    /// A measure at the UI font size, on whole pixels so equal rows and gaps look equal.
+    fn px(self, v: f32) -> f32 {
+        (v * self.scale * self.ppp).round() / self.ppp
+    }
+
+    /// With a label column wide enough for `labels` (as drawn, colon included): a translation can
+    /// be longer than Photoshop's English column ("부드럽게 하기:" for Soften).
+    fn with_labels(mut self, ui: &egui::Ui, labels: impl IntoIterator<Item = String>) -> Self {
+        for label in labels {
+            let w = ui.painter().layout_no_wrap(label, label_font(), Color32::WHITE).size().x;
+            self.label_w = self.label_w.max((w * self.ppp).ceil() / self.ppp);
+        }
+        self.label_w = self.label_w.min(self.px(LABEL_MAX_W));
+        self
+    }
+}
+
+/// A row's label as drawn: translated, with Photoshop's colon.
+fn row_label(label: &str) -> String {
+    if label.is_empty() { String::new() } else { format!("{}:", tl!(label)) }
+}
+
+/// The title band's height.
+pub(crate) fn title_h(ctx: &egui::Context) -> f32 {
+    Dims::get(ctx).px(TITLE_H)
+}
+
+/// The list's and the page's height: [`PAGE_H`], or less on a screen too short for the dialog (the
+/// list and the page then scroll, and OK stays in reach).
+pub(crate) fn page_h(ctx: &egui::Context) -> f32 {
+    let d = Dims::get(ctx);
+    let room = if ctx.embed_viewports() {
+        Some(ctx.content_rect().height())
+    } else {
+        // In a window of its own: the screen, less a task bar or menu bar.
+        ctx.input(|i| i.viewport().monitor_size).map(|m| m.y - 56.0)
+    };
+    let around: f32 = [TITLE_H, PAD.2, NAME_H, NAME_GAP, PAD.3].into_iter().map(|v| d.px(v)).sum::<f32>() + 4.0;
+    // Never shorter than the button column beside it.
+    let least = d.px(300.0);
+    room.filter(|r| r.is_finite()).map_or(d.px(PAGE_H), |r| d.px(PAGE_H).min((r - around).max(least)))
+}
+
 /// Where the dialog keeps how tall the selected page's content is (view state, egui memory).
 fn page_content_id() -> egui::Id {
     egui::Id::new("layer-style-page-content-h")
 }
 
-/// How tall the last drawn page's content was; above [`PAGE_H`] it scrolls.
+/// How tall the last drawn page's content was; above [`page_h`] it scrolls.
 #[cfg(test)]
 pub(crate) fn page_content_height(ctx: &egui::Context) -> Option<f32> {
     ctx.data(|d| d.get_temp(page_content_id()))
@@ -829,7 +899,10 @@ pub(crate) fn add_every_page(f: &mut Map<String, Value>) -> Vec<String> {
 }
 
 /// The dialog's width, edge to edge: the margins, the three columns and the gaps between them.
-pub const WIDTH: f32 = PAD.0 + LIST_W + LIST_GAP + PAGE_W + SIDE_GAP + SIDE_W + PAD.1;
+pub fn width(ctx: &egui::Context) -> f32 {
+    let d = Dims::get(ctx);
+    [PAD.0, LIST_W, LIST_GAP, PAGE_W, SIDE_GAP, SIDE_W, PAD.1].into_iter().map(|v| d.px(v)).sum()
+}
 
 /// Photoshop's title band across the dialog's top, `height` tall: its name centred on a darker
 /// band with a dark line under it, and a close button at its right end off macOS (on macOS the
@@ -840,7 +913,7 @@ pub fn title_bar(ui: &mut egui::Ui, title: &str, id: egui::Id, corner: egui::Cor
     let t = Tokens::get(ui.ctx());
     let spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
-    let (bar, _) = ui.allocate_exact_size(vec2(WIDTH, height), Sense::hover());
+    let (bar, _) = ui.allocate_exact_size(vec2(width(ui.ctx()), height), Sense::hover());
     ui.spacing_mut().item_spacing.y = spacing;
     let p = ui.painter();
     p.rect_filled(bar, egui::CornerRadius { sw: 0, se: 0, ..corner }, t.dock);
@@ -868,8 +941,9 @@ pub fn title_bar(ui: &mut egui::Ui, title: &str, id: egui::Id, corner: egui::Cor
 }
 
 /// The enable checkbox of an effect row.
-fn fx_checkbox_rect(row: egui::Rect) -> egui::Rect {
-    egui::Rect::from_min_size(egui::pos2(row.left() + 5.0, row.center().y - CHECK / 2.0), vec2(CHECK, CHECK))
+fn fx_checkbox_rect(row: egui::Rect, d: Dims) -> egui::Rect {
+    let side = d.px(CHECK);
+    egui::Rect::from_min_size(egui::pos2(row.left() + d.px(5.0), row.center().y - side / 2.0), vec2(side, side))
 }
 
 /// Photoshop's check box: a light box with a dark tick when on, a dark box with a light edge when
@@ -888,16 +962,16 @@ fn paint_check(p: &egui::Painter, cb: egui::Rect, on: bool, hovered: bool, t: &T
 }
 
 /// A page's check box and its label; a click on either toggles it.
-fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
-    check_box_sized(ui, on, label, CHECK, label_font())
+fn check_box(ui: &mut egui::Ui, d: Dims, on: &mut bool, label: &str) -> egui::Response {
+    check_box_sized(ui, d, on, label, CHECK, label_font())
 }
 
-fn check_box_sized(ui: &mut egui::Ui, on: &mut bool, label: &str, size: f32, font: egui::FontId) -> egui::Response {
+fn check_box_sized(ui: &mut egui::Ui, d: Dims, on: &mut bool, label: &str, size: f32, font: egui::FontId) -> egui::Response {
     let t = Tokens::get(ui.ctx());
     let text = tl!(label);
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, t.text_dim);
-    let gap = 8.0;
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(size + gap + galley.size().x, size + 3.0), Sense::click());
+    let (size, gap) = (d.px(size), d.px(8.0));
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(size + gap + galley.size().x, size + d.px(3.0)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, text));
     if resp.clicked() {
         *on = !*on;
@@ -912,12 +986,17 @@ fn check_box_sized(ui: &mut egui::Ui, on: &mut bool, label: &str, size: f32, fon
     resp
 }
 
-/// Photoshop's dialog button: a pill with a thin edge, brighter on the default button (OK).
-fn pill_button(ui: &mut egui::Ui, label: &str, width: f32, default: bool) -> egui::Response {
+/// A [`pill_button`]'s text.
+fn pill_text(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), Tokens::get(ui.ctx()).text)
+}
+
+/// Photoshop's dialog button: a pill `width` wide with a thin edge, brighter on the default
+/// button (OK).
+fn pill_button(ui: &mut egui::Ui, d: Dims, label: &str, width: f32, default: bool) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), t.text);
-    let size = vec2(width.max(galley.size().x + 28.0), BUTTON_H);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let galley = pill_text(ui, label);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, d.px(BUTTON_H)), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     // Painted text: name the button for accessibility (and so tests and agents can find it).
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label));
@@ -954,8 +1033,10 @@ struct RowClicks {
 /// `indent` shifts the box and label right (Bevel & Emboss's Contour and Texture).
 fn list_row(ui: &mut egui::Ui, id: egui::Id, label: &str, indent: f32, check: Option<bool>, selected: bool, plus: bool) -> RowClicks {
     let t = Tokens::get(ui.ctx());
+    let d = Dims::get(ui.ctx());
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, d.px(ROW_H)), Sense::click());
+    let indent = d.px(indent);
     if selected {
         ui.painter().rect_filled(rect, 0.0, selected_fill(&t));
     } else if resp.hovered() {
@@ -965,19 +1046,19 @@ fn list_row(ui: &mut egui::Ui, id: egui::Id, label: &str, indent: f32, check: Op
     let mut out = RowClicks::default();
     let text_x = match check {
         Some(on) => {
-            let cb = fx_checkbox_rect(rect).translate(vec2(indent, 0.0));
+            let cb = fx_checkbox_rect(rect, d).translate(vec2(indent, 0.0));
             let cresp = ui.interact(cb.expand(4.0), id.with("check"), Sense::click());
             paint_check(ui.painter(), cb, on, cresp.hovered(), &t);
             out.check = cresp.clicked();
-            25.0
+            d.px(25.0)
         }
-        None => 5.0,
+        None => d.px(5.0),
     };
     // Photoshop draws every name alike, on or off; the box says which.
     ui.painter().text(rect.left_center() + vec2(text_x + indent, 0.0), egui::Align2::LEFT_CENTER, tl!(label), egui::FontId::proportional(13.0), t.text_dim);
     if plus {
         // A boxed plus at the row's right end, as in Photoshop.
-        let r = egui::Rect::from_center_size(rect.right_center() - vec2(11.0, 0.0), vec2(13.0, 13.0));
+        let r = egui::Rect::from_center_size(rect.right_center() - vec2(d.px(11.0), 0.0), egui::Vec2::splat(d.px(13.0)));
         let presp = ui.interact(r.expand(3.0), id.with("plus"), Sense::click()).on_hover_text(tl!("Add a new instance of this effect"));
         let ink = Stroke::new(1.0, if presp.hovered() { t.accent } else { t.text });
         ui.painter().rect_stroke(r, 1.0, ink, StrokeKind::Inside);
@@ -1074,9 +1155,11 @@ fn move_instance(f: &mut Map<String, Value>, id: &str, up: bool) {
 /// along the frame's bottom. As tall as the page beside it.
 fn effect_list(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str) {
     let t = Tokens::get(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(LIST_W, PAGE_H), Sense::hover());
-    let rows = egui::Rect::from_min_max(rect.min + vec2(1.0, 1.0), egui::pos2(rect.right() - 1.0, rect.bottom() - 2.0 - TOOLBAR_H));
-    let gutter = egui::Rect::from_min_max(egui::pos2(rows.right() - GUTTER_W, rows.top()), rows.max);
+    let d = Dims::get(ui.ctx());
+    let gutter_w = d.px(GUTTER_W);
+    let (rect, _) = ui.allocate_exact_size(vec2(d.px(LIST_W), page_h(ui.ctx())), Sense::hover());
+    let rows = egui::Rect::from_min_max(rect.min + vec2(1.0, 1.0), egui::pos2(rect.right() - 1.0, rect.bottom() - 2.0 - d.px(TOOLBAR_H)));
+    let gutter = egui::Rect::from_min_max(egui::pos2(rows.right() - gutter_w, rows.top()), rows.max);
     let p = ui.painter();
     p.rect_filled(gutter, 0.0, t.field.lerp_to_gamma(t.card, 0.5));
     p.rect_stroke(rect, 0.0, Stroke::new(1.0, t.card_border), StrokeKind::Inside);
@@ -1085,7 +1168,7 @@ fn effect_list(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str) {
     // The scroll bar, when the rows overflow, runs in the gutter.
     egui::ScrollArea::vertical().id_salt("layer-style-list").max_height(rows.height()).auto_shrink([false, false]).show(&mut list, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.set_width(rows.width() - GUTTER_W);
+        ui.set_width(rows.width() - gutter_w);
         effect_rows(ui, f, selected);
     });
     let bar = egui::Rect::from_min_max(egui::pos2(rect.left() + 6.0, rows.bottom() + 1.0), rect.max - vec2(6.0, 1.0));
@@ -1171,9 +1254,10 @@ fn list_toolbar(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str) {
     // Contour or Texture selected: the arrows and the trash act on its bevel.
     let selected = split_part(selected).0;
     let instance = entry(f, selected).is_some();
+    let d = Dims::get(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 24.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(d.px(34.0), d.px(24.0)), Sense::click());
         let resp = resp.on_hover_text(tl!("Add a layer style"));
         let tint = crate::icons::button_chrome(ui, rect, false, resp.hovered());
         ui.painter().text(rect.center() - vec2(4.0, 1.0), egui::Align2::CENTER_CENTER, "fx", crate::theme::semibold(14.0), tint);
@@ -1203,7 +1287,7 @@ fn list_toolbar(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str) {
             move_instance(f, selected, false);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add_enabled_ui(instance, |ui| crate::icons::button(ui, "trash", 24.0, false, tl!("Delete Effect"))).inner.clicked() {
+            if ui.add_enabled_ui(instance, |ui| crate::icons::button(ui, "trash", d.px(24.0), false, tl!("Delete Effect"))).inner.clicked() {
                 remove_instance(f, selected);
             }
         });
@@ -1214,7 +1298,8 @@ fn list_toolbar(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str) {
 /// nothing to move past.
 fn arrow_button(ui: &mut egui::Ui, up: bool, tooltip: &str) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), Sense::click());
+    let d = Dims::get(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(vec2(d.px(24.0), d.px(22.0)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tl!(tooltip)));
     let resp = resp.on_hover_text(tl!(tooltip));
     let ink = if !ui.is_enabled() {
@@ -1226,10 +1311,11 @@ fn arrow_button(ui: &mut egui::Ui, up: bool, tooltip: &str) -> egui::Response {
     };
     // The head (a triangle) and the stem (a bar), pointing up or down from the centre.
     let c = rect.center();
-    let s = if up { 1.0 } else { -1.0 };
-    let head = vec![c + vec2(0.0, -5.5 * s), c + vec2(5.5, 0.0), c + vec2(-5.5, 0.0)];
+    let k = d.scale;
+    let s = if up { k } else { -k };
+    let head = vec![c + vec2(0.0, -5.5 * s), c + vec2(5.5 * k, 0.0), c + vec2(-5.5 * k, 0.0)];
     ui.painter().add(egui::Shape::convex_polygon(head, ink, Stroke::NONE));
-    let stem = egui::Rect::from_two_pos(c + vec2(-2.25, -0.5 * s), c + vec2(2.25, 5.5 * s));
+    let stem = egui::Rect::from_two_pos(c + vec2(-2.25 * k, -0.5 * s), c + vec2(2.25 * k, 5.5 * s));
     ui.painter().rect_filled(stem, 0.0, ink);
     resp
 }
@@ -1241,7 +1327,7 @@ fn group_box<R>(ui: &mut egui::Ui, title: &str, min_h: f32, add: impl FnOnce(&mu
     if title.is_empty() {
         return ui
             .horizontal_top(|ui| {
-                ui.add_space(BOX_PAD);
+                ui.add_space(box_pad(ui));
                 ui.vertical(add).inner
             })
             .inner;
@@ -1257,16 +1343,22 @@ fn group_box<R>(ui: &mut egui::Ui, title: &str, min_h: f32, add: impl FnOnce(&mu
     )
 }
 
+/// A titled box's side padding: whole points, as egui's margins are.
+fn box_pad(ui: &egui::Ui) -> f32 {
+    Dims::get(ui.ctx()).px(BOX_PAD).round()
+}
+
 /// A [`group_box`] whose title is `header`'s widgets (Blend If's channel dropdown sits in the
 /// title, as in Photoshop), set into a gap of the frame's top edge.
 fn titled_box<R>(ui: &mut egui::Ui, min_h: f32, header: impl FnOnce(&mut egui::Ui), add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let t = Tokens::get(ui.ctx());
+    let (d, pad) = (Dims::get(ui.ctx()), box_pad(ui));
     let avail = ui.available_rect_before_wrap();
     let top = avail.top();
     let head = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            ui.add_space(TITLE_INSET);
+            ui.add_space(d.px(TITLE_INSET));
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 header(ui);
@@ -1275,12 +1367,12 @@ fn titled_box<R>(ui: &mut egui::Ui, min_h: f32, header: impl FnOnce(&mut egui::U
             .rect
         })
         .inner;
-    let (pad_top, pad_bottom) = (5.0, 10.0);
+    let (pad_top, pad_bottom) = (d.px(5.0).round(), d.px(10.0).round());
     let content_min = (min_h - (ui.cursor().top() - top) - pad_top - pad_bottom).max(0.0);
     let inner = egui::Frame::NONE
-        .inner_margin(egui::Margin { left: BOX_PAD as i8, right: BOX_PAD as i8, top: pad_top as i8, bottom: pad_bottom as i8 })
+        .inner_margin(egui::Margin { left: pad as i8, right: pad as i8, top: pad_top as i8, bottom: pad_bottom as i8 })
         .show(ui, |ui| {
-            ui.set_width((avail.width() - 2.0 * BOX_PAD).max(40.0));
+            ui.set_width((avail.width() - 2.0 * pad).max(40.0));
             ui.set_min_height(content_min);
             add(ui)
         });
@@ -1298,77 +1390,75 @@ fn titled_box<R>(ui: &mut egui::Ui, min_h: f32, header: impl FnOnce(&mut egui::U
 
 /// The space between two boxes stacked on a page.
 fn box_gap(ui: &mut egui::Ui) {
-    ui.add_space((BOX_GAP - ui.spacing().item_spacing.y).max(0.0));
+    let gap = Dims::get(ui.ctx()).px(BOX_GAP);
+    ui.add_space((gap - ui.spacing().item_spacing.y).max(0.0));
 }
 
-/// A page row: the label right-aligned in a fixed column ("Blend Mode:"), then its controls.
-fn field_row<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    field_row_h(ui, label, FIELD_H, add)
+/// A page row: the label right-aligned in the label column ("Blend Mode:"), then its controls.
+fn field_row<R>(ui: &mut egui::Ui, d: Dims, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    field_row_h(ui, d, label, ROW_FIELD_H, add)
 }
 
-/// A [`field_row`] `height` tall, its label centred on it (the Angle dial's row).
-fn field_row_h<R>(ui: &mut egui::Ui, label: &str, height: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+/// A [`field_row`] `height` tall (the Angle dial's row), its label and controls centred on it. The
+/// row is that tall whatever its controls measure, so rows keep one pitch down the page.
+fn field_row_h<R>(ui: &mut egui::Ui, d: Dims, label: &str, height: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let t = Tokens::get(ui.ctx());
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(LABEL_W, height), Sense::hover());
-        if !label.is_empty() {
-            ui.painter().text(r.right_center(), egui::Align2::RIGHT_CENTER, format!("{}:", tl!(label)), label_font(), t.text_dim);
-        }
-        add(ui)
-    })
-    .inner
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), d.px(height)), Sense::hover());
+    if !label.is_empty() {
+        ui.painter().text(egui::pos2(row.left() + d.label_w, row.center().y), egui::Align2::RIGHT_CENTER, row_label(label), label_font(), t.text_dim);
+    }
+    let controls = row.with_min_x((row.left() + d.label_w + d.px(COL_GAP)).min(row.right()));
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(controls).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    add(&mut ui)
 }
 
-/// A check box in the controls' column (no label of its own), Photoshop's tighter row.
-fn check_row(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
-    // As tall as the box (not a full control row): Photoshop stacks these 17 pt apart.
-    let layout = egui::Layout::left_to_right(egui::Align::Center);
-    ui.allocate_ui_with_layout(vec2(ui.available_width(), CHECK), layout, |ui| {
-        ui.add_space(LABEL_W);
-        check_box(ui, on, label).changed()
-    })
-    .inner
+/// A check box in the controls' column (no label of its own), in a row `height` tall.
+fn check_row(ui: &mut egui::Ui, d: Dims, on: &mut bool, label: &str, height: f32) -> bool {
+    field_row_h(ui, d, "", height, |ui| check_box(ui, d, on, label).changed())
+}
+
+/// The unit after a number field, closer to it than the next control would be.
+fn unit_label(ui: &mut egui::Ui, d: Dims, unit: &str) {
+    let t = Tokens::get(ui.ctx());
+    ui.add_space(-d.px(4.0));
+    ui.add(egui::Label::new(RichText::new(unit).font(label_font()).color(t.text_dim)).selectable(false));
 }
 
 /// Slider, number field and unit after the label, as Photoshop lays out Opacity, Size, ….
-fn slider_field(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str) -> bool {
-    let t = Tokens::get(ui.ctx());
-    field_row(ui, label, |ui| {
-        let s = page_slider(ui, v, range.clone());
-        let n = widgets::value_field_look(ui, v, range, "", 42.0, &field_look());
-        ui.add_space(-4.0);
-        ui.label(RichText::new(unit).font(label_font()).color(t.text_dim));
+fn slider_field(ui: &mut egui::Ui, d: Dims, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str) -> bool {
+    field_row(ui, d, label, |ui| {
+        let s = page_slider(ui, d, v, range.clone());
+        let n = widgets::value_field_look(ui, v, range, "", d.px(42.0), &field_look(d));
+        unit_label(ui, d, unit);
         s.changed() || n.changed()
     })
 }
 
 /// Photoshop's dialog slider: a thin track with a light pointer under it, its tip on the value.
-fn page_slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {
+fn page_slider(ui: &mut egui::Ui, d: Dims, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(108.0, FIELD_H), Sense::click_and_drag());
+    let k = d.scale;
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(d.px(108.0), d.px(FIELD_H)), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), ""));
     let (lo, hi) = (*range.start(), *range.end());
     let c = rect.center().y;
-    let track = egui::Rect::from_min_max(egui::pos2(rect.left() + 7.0, c - 6.0), egui::pos2(rect.right() - 7.0, c - 3.25));
+    // Inset by the pointer's half width: at either end it stays in the row's columns.
+    let half = 5.0 * k;
+    let track = egui::Rect::from_min_max(egui::pos2(rect.left() + half + 0.5, c - 6.0 * k), egui::pos2(rect.right() - half - 0.5, c - 3.25 * k));
     if hi > lo {
         // Follows the pointer from the press (not egui's 6-point drag decision); the pointer
         // shape grabs where it was hit.
         let knob_x = track.left() + ((*value - lo) / (hi - lo)).clamp(0.0, 1.0) * track.width();
-        widgets::slider_pointer(ui, &mut resp, track, knob_x, 5.0, value, lo, hi);
+        widgets::slider_pointer(ui, &mut resp, track, knob_x, half, value, lo, hi);
     }
     let f = if hi > lo { ((*value - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
     let x = track.left() + f * track.width();
     let p = ui.painter();
     p.rect_filled(track, 1.0, t.field_border);
     // The pointer: a house shape whose tip touches the track.
-    let tip = c - 5.0;
-    let pts = vec![
-        egui::pos2(x, tip),
-        egui::pos2(x + 5.0, tip + 5.5),
-        egui::pos2(x + 5.0, c + 6.5),
-        egui::pos2(x - 5.0, c + 6.5),
-        egui::pos2(x - 5.0, tip + 5.5),
-    ];
+    let (tip, foot) = (c - 5.0 * k, c + 6.5 * k);
+    let shoulder = tip + 5.5 * k;
+    let pts = vec![egui::pos2(x, tip), egui::pos2(x + half, shoulder), egui::pos2(x + half, foot), egui::pos2(x - half, foot), egui::pos2(x - half, shoulder)];
     let edge = if resp.hovered() || resp.dragged() { t.accent } else { t.canvas };
     p.add(egui::Shape::convex_polygon(pts, t.text, Stroke::new(1.0, edge)));
     resp
@@ -1377,7 +1467,8 @@ fn page_slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusi
 /// A blend mode dropdown.
 fn blend_dropdown(ui: &mut egui::Ui, id: &str, cur: &mut String) -> bool {
     let opts: Vec<(String, &str)> = prism_color::BlendMode::LAYER_MODES.iter().map(|m| (m.label().to_string(), m.label())).collect();
-    widgets::dropdown(ui, id, cur, &opts, 104.0)
+    let w = Dims::get(ui.ctx()).px(104.0);
+    widgets::dropdown(ui, id, cur, &opts, w)
 }
 
 /// A colour swatch editing `#rrggbb` text; returns the new value when it changed.
@@ -1395,40 +1486,47 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) -
     let mut new_style = false;
     let mut outcome = None;
     let invalid = validate_params(f).err();
-    let margin = egui::Margin { left: PAD.0 as i8, right: PAD.1 as i8, top: PAD.2 as i8, bottom: PAD.3 as i8 };
-    egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-        // Every gap below is spelled out, as measured on Photoshop's dialog.
+    let d = Dims::get(ui.ctx());
+    let page_h = page_h(ui.ctx());
+    // Every gap below is spelled out, as measured on Photoshop's dialog.
+    ui.scope(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        ui.add_space(d.px(PAD.2));
         ui.horizontal_top(|ui| {
+            ui.add_space(d.px(PAD.0));
             ui.vertical(|ui| {
                 name_row(ui, f);
-                ui.add_space(NAME_GAP);
+                ui.add_space(d.px(NAME_GAP));
                 // Both columns have fixed sizes: the list and the page end on one line and the
                 // dialog keeps its size whichever page is selected.
                 ui.horizontal_top(|ui| {
                     effect_list(ui, f, &selected);
-                    ui.add_space(LIST_GAP);
-                    ui.vertical(|ui| {
-                        ui.set_width(PAGE_W);
-                        ui.set_height(PAGE_H);
-                        // Photoshop's compact page rows: 20 pt controls, 3 pt apart.
-                        let s = ui.spacing_mut();
-                        s.item_spacing = vec2(8.0, ROW_GAP);
-                        s.interact_size.y = FIELD_H;
-                        s.button_padding.y = 2.0;
-                        let out = egui::ScrollArea::vertical().id_salt("layer-style-page").max_height(PAGE_H).auto_shrink([false, false]).show(ui, |ui| {
-                            page(app, ui, f, &selected, invalid.as_deref(), &mut style_click);
-                        });
-                        ui.data_mut(|d| d.insert_temp(page_content_id(), out.content_size.y));
+                    ui.add_space(d.px(LIST_GAP));
+                    // A rect of its own, not a column that grows with its content: nothing on a
+                    // page can push the buttons aside and widen the dialog.
+                    let (rect, _) = ui.allocate_exact_size(vec2(d.px(PAGE_W), page_h), Sense::hover());
+                    let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("layer-style-page").max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+                    let s = ui.spacing_mut();
+                    s.item_spacing = vec2(d.px(COL_GAP), d.px(ROW_GAP));
+                    // A dropdown is exactly a row tall: its text fits with room to spare.
+                    s.interact_size = vec2(d.px(24.0), d.px(ROW_FIELD_H));
+                    s.button_padding.y = 1.0;
+                    s.icon_width = d.px(13.0);
+                    s.icon_width_inner = d.px(6.0);
+                    let out = egui::ScrollArea::vertical().id_salt("layer-style-page").max_height(page_h).auto_shrink([false, false]).show(&mut ui, |ui| {
+                        page(app, ui, f, &selected, invalid.as_deref(), &mut style_click);
                     });
+                    ui.data_mut(|m| m.insert_temp(page_content_id(), out.content_size.y));
                 });
             });
-            ui.add_space(SIDE_GAP);
+            ui.add_space(d.px(SIDE_GAP));
             ui.vertical(|ui| {
-                ui.set_width(SIDE_W);
+                ui.set_width(d.px(SIDE_W));
                 side_column(app, ui, f, &mut outcome, &mut new_style);
             });
+            ui.add_space(d.px(PAD.1));
         });
+        ui.add_space(d.px(PAD.3));
     });
     // Style swatch clicks load the style into the dialog (OK applies it, Cancel drops it);
     // New Style… saves the dialog's pending state as a preset.
@@ -1445,16 +1543,17 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) -
 /// The row keeps its height without a name, so the list and the page never move.
 fn name_row(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
     let t = Tokens::get(ui.ctx());
+    let d = Dims::get(ui.ctx());
     let name = f.get("name").and_then(Value::as_str).map(str::to_string);
     ui.horizontal(|ui| {
-        ui.set_height(NAME_H);
+        ui.set_height(d.px(NAME_H));
         // The label right-aligned before the field, which lines up over the list's checkboxes.
-        let (r, _) = ui.allocate_exact_size(vec2(45.0, NAME_H), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(d.px(45.0), d.px(NAME_H)), Sense::hover());
         ui.painter().text(r.right_center(), egui::Align2::RIGHT_CENTER, format!("{}:", tl!("Name")), label_font(), t.text_dim);
-        ui.add_space(5.0);
+        ui.add_space(d.px(5.0));
         if let Some(mut name) = name {
             let edit = egui::TextEdit::singleline(&mut name).font(label_font()).margin(vec2(4.0, 1.0)).vertical_align(egui::Align::Center);
-            if ui.add_sized(vec2(LIST_W, NAME_H), edit).changed() {
+            if ui.add_sized(vec2(d.px(LIST_W), d.px(NAME_H)), edit).changed() {
                 f.insert("name".into(), json!(name));
             }
         }
@@ -1463,26 +1562,28 @@ fn name_row(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
 
 /// OK, Cancel, New Style…, Preview and the swatch of the pending style, spaced as in Photoshop.
 fn side_column(app: &PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, outcome: &mut Option<bool>, new_style: &mut bool) {
-    if pill_button(ui, tl!("OK"), SIDE_W, true).clicked() {
+    let d = Dims::get(ui.ctx());
+    let w = d.px(SIDE_W);
+    if pill_button(ui, d, tl!("OK"), w, true).clicked() {
         *outcome = Some(true);
     }
-    ui.add_space(10.0);
-    if pill_button(ui, tl!("Cancel"), SIDE_W, false).clicked() {
+    ui.add_space(d.px(10.0));
+    if pill_button(ui, d, tl!("Cancel"), w, false).clicked() {
         *outcome = Some(false);
     }
-    ui.add_space(10.0);
-    if pill_button(ui, tl!("New Style…"), SIDE_W, false).clicked() {
+    ui.add_space(d.px(10.0));
+    if pill_button(ui, d, tl!("New Style…"), w, false).clicked() {
         *new_style = true;
     }
-    ui.add_space(11.0);
+    ui.add_space(d.px(11.0));
     let mut preview = f.get("preview").and_then(Value::as_bool).unwrap_or(true);
     ui.horizontal(|ui| {
-        ui.add_space(14.0);
-        if check_box_sized(ui, &mut preview, "Preview", 12.5, egui::FontId::proportional(13.5)).changed() {
+        ui.add_space(d.px(14.0));
+        if check_box_sized(ui, d, &mut preview, "Preview", 12.5, egui::FontId::proportional(13.5)).changed() {
             f.insert("preview".into(), json!(preview));
         }
     });
-    ui.add_space(11.5);
+    ui.add_space(d.px(11.5));
     preview_swatch(app, ui, f);
 }
 
@@ -1524,7 +1625,7 @@ fn pending_style(f: &Map<String, Value>) -> prism_engine::presets::styles::Style
 /// it changes.
 fn preview_swatch(app: &PrismApp, ui: &mut egui::Ui, f: &Map<String, Value>) {
     let t = Tokens::get(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(SIDE_W, SIDE_W + 1.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(Dims::get(ui.ctx()).px(SIDE_W)), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, t.canvas);
     ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, t.separator), StrokeKind::Inside);
     let inner = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(rect.width().min(rect.height()) - 2.0));
@@ -1555,7 +1656,7 @@ fn preview_swatch(app: &PrismApp, ui: &mut egui::Ui, f: &Map<String, Value>) {
 fn page(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, invalid: Option<&str>, style_click: &mut Option<String>) {
     let t = Tokens::get(ui.ctx());
     // The page's box fills the fixed page height, whatever the page shows.
-    let min_h = PAGE_H;
+    let min_h = page_h(ui.ctx());
     if selected == STYLES_PAGE {
         group_box(ui, "Styles", min_h, |ui| styles_gallery(app, ui, style_click));
         return;
@@ -1600,21 +1701,27 @@ fn page(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, selec
         // Make Default stores this page as the user default; Reset to Default restores it (or
         // the factory defaults before the first Make). Centred under the page, as in Photoshop.
         box_gap(ui);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            let w = 112.0 + 132.0 + ui.spacing().item_spacing.x;
-            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
-            if pill_button(ui, tl!("Make Default"), 112.0, false).clicked() {
-                let disp = page_values(f, selected, &sel_kind);
-                let _ = app.run("layer.layerStyle.makeDefault", json!({"kind": sel_kind, "params": disp}));
-            }
-            if pill_button(ui, tl!("Reset to Default"), 132.0, false).clicked()
-                && let Ok(v) = app.run("layer.layerStyle.defaultFor", json!({"kind": sel_kind}))
-                && let Some(e) = entry_mut(f, selected)
-            {
-                e["params"] = v["params"].clone();
-            }
-        });
+        let d = Dims::get(ui.ctx());
+        let (make, reset, gap) = (tl!("Make Default"), tl!("Reset to Default"), d.px(10.0));
+        // As wide as Photoshop's, or as their text needs; never past the page's frame.
+        let wide = |ui: &egui::Ui, label: &str, least: f32| d.px(least).max(pill_text(ui, label).size().x + d.px(28.0));
+        let (make_w, reset_w) = (wide(ui, make, 112.0), wide(ui, reset, 132.0));
+        let spare = ui.available_width() - make_w - reset_w - gap;
+        let cut = (-spare / 2.0).max(0.0);
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), d.px(BUTTON_H)), Sense::hover());
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.add_space((spare / 2.0).max(0.0));
+        if pill_button(&mut ui, d, make, make_w - cut, false).clicked() {
+            let disp = page_values(f, selected, &sel_kind);
+            let _ = app.run("layer.layerStyle.makeDefault", json!({"kind": sel_kind, "params": disp}));
+        }
+        if pill_button(&mut ui, d, reset, reset_w - cut, false).clicked()
+            && let Ok(v) = app.run("layer.layerStyle.defaultFor", json!({"kind": sel_kind}))
+            && let Some(e) = entry_mut(f, selected)
+        {
+            e["params"] = v["params"].clone();
+        }
     });
 }
 
@@ -1661,6 +1768,7 @@ fn page_values(f: &Map<String, Value>, id: &str, kind: &str) -> Value {
 
 /// An effect's page: its rows in Photoshop's titled boxes (Structure, Quality, …).
 fn effect_page(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel_kind: &str, rows: &[(&str, &str, P)]) {
+    let d = Dims::get(ui.ctx()).with_labels(ui, rows.iter().filter(|r| !matches!(r.2, P::Group | P::Check)).map(|r| row_label(r.1)));
     // Split the rows at each group marker; each run of rows is drawn in its box.
     let mut start = 0;
     while start < rows.len() {
@@ -1674,7 +1782,7 @@ fn effect_page(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, se
         }
         group_box(ui, title, 0.0, |ui| {
             for &(key, label, kind_p) in rows.get(from..end).unwrap_or(&[]) {
-                effect_row(ui, f, selected, sel_kind, key, label, kind_p);
+                effect_row(ui, d, f, selected, sel_kind, key, label, kind_p);
             }
         });
         start = end.max(start + 1);
@@ -1682,7 +1790,8 @@ fn effect_page(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, se
 }
 
 /// One row of an effect page; edits go to the instance's params.
-fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel_kind: &str, key: &str, label: &str, kind_p: P) {
+#[allow(clippy::too_many_arguments)]
+fn effect_row(ui: &mut egui::Ui, d: Dims, f: &mut Map<String, Value>, selected: &str, sel_kind: &str, key: &str, label: &str, kind_p: P) {
     let disp = page_values(f, selected, sel_kind);
     let mut edits: Vec<(&str, Value)> = Vec::new();
     match kind_p {
@@ -1690,7 +1799,7 @@ fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel
         P::Angle(check) => {
             let mut v = disp.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
             let mut on = check.and_then(|(k, _)| disp.get(k)).and_then(Value::as_bool).unwrap_or(false);
-            let (resp, toggled) = angle_row(ui, label, &mut v, check.map(|(_, l)| (l, &mut on)));
+            let (resp, toggled) = angle_row(ui, d, label, &mut v, check.map(|(_, l)| (l, &mut on)));
             if resp.changed() {
                 edits.push((key, json!(v)));
             }
@@ -1700,20 +1809,20 @@ fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel
         }
         P::Slider(min, max, unit) => {
             let mut v = disp.get(key).and_then(Value::as_f64).unwrap_or(min as f64) as f32;
-            if slider_field(ui, label, &mut v, min..=max, unit) {
+            if slider_field(ui, d, label, &mut v, min..=max, unit) {
                 edits.push((key, json!(v.round())));
             }
         }
         P::Color => {
             let hex = disp.get(key).and_then(Value::as_str).unwrap_or("#000000").to_string();
-            if let Some(v) = field_row(ui, label, |ui| hex_swatch(ui, &hex)) {
+            if let Some(v) = field_row(ui, d, label, |ui| hex_swatch(ui, &hex)) {
                 edits.push((key, v));
             }
         }
         P::Blend(color) => {
             let mut cur = disp.get(key).and_then(Value::as_str).unwrap_or("Normal").to_string();
             let swatch = color.map(|k| (k, disp.get(k).and_then(Value::as_str).unwrap_or("#000000").to_string()));
-            field_row(ui, label, |ui| {
+            field_row(ui, d, label, |ui| {
                 if blend_dropdown(ui, &format!("fx-blend-{sel_kind}"), &mut cur) {
                     edits.push((key, json!(cur)));
                 }
@@ -1728,15 +1837,15 @@ fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel
             let first = options.first().map_or("", |o| o.0);
             let mut cur = disp.get(key).and_then(Value::as_str).unwrap_or(first).to_string();
             let opts: Vec<(String, &str)> = options.iter().map(|(v, l)| (v.to_string(), *l)).collect();
-            if field_row(ui, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, 132.0)) {
+            if field_row(ui, d, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, d.px(132.0))) {
                 edits.push((key, json!(cur)));
             }
         }
         P::Radio(options) => {
             let cur = disp.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-            field_row(ui, label, |ui| {
+            field_row(ui, d, label, |ui| {
                 for (v, l) in options {
-                    if ui.radio(cur == *v, tl!(l)).clicked() && cur != *v {
+                    if ui.radio(cur == *v, RichText::new(tl!(l)).font(label_font())).clicked() && cur != *v {
                         edits.push((key, json!(v)));
                     }
                 }
@@ -1759,18 +1868,18 @@ fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel
             let off = disp.get(key) == Some(&Value::Bool(false));
             let mut cur = stored.clone().or_else(|| list.first().map(|l| l.0.clone())).unwrap_or_default();
             let opts: Vec<(String, &str)> = list.iter().map(|(id, n)| (id.clone(), n.as_str())).collect();
-            if field_row(ui, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, 160.0)) || (stored.is_none() && !off) {
+            if field_row(ui, d, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, d.px(160.0))) || (stored.is_none() && !off) {
                 edits.push((key, json!(cur)));
             }
         }
         P::Gradient => {
             let from = disp.get("from").and_then(Value::as_str).unwrap_or("#000000").to_string();
             let to = disp.get("to").and_then(Value::as_str).unwrap_or("#ffffff").to_string();
-            field_row(ui, label, |ui| {
+            field_row(ui, d, label, |ui| {
                 if let Some(v) = hex_swatch(ui, &from) {
                     edits.push(("from", v));
                 }
-                let (r, _) = ui.allocate_exact_size(vec2(110.0, 20.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(d.px(110.0), d.px(ROW_FIELD_H)), Sense::hover());
                 let (a, b) = (parse_hex(&from), parse_hex(&to));
                 let mut mesh = egui::Mesh::default();
                 mesh.colored_vertex(r.left_top(), a);
@@ -1788,7 +1897,7 @@ fn effect_row(ui: &mut egui::Ui, f: &mut Map<String, Value>, selected: &str, sel
         }
         P::Check => {
             let mut b = disp.get(key).and_then(Value::as_bool).unwrap_or(false);
-            if check_row(ui, &mut b, label) {
+            if check_row(ui, d, &mut b, label, ROW_FIELD_H) {
                 edits.push((key, json!(b)));
             }
         }
@@ -1868,20 +1977,21 @@ fn channel_names_of(f: &Map<String, Value>) -> Vec<String> {
 fn blending_page(ui: &mut egui::Ui, p: &mut Value, names: &[String]) {
     let t = Tokens::get(ui.ctx());
     let num = |p: &Value, k: &str, d: f64| p.get(k).and_then(Value::as_f64).unwrap_or(d) as f32;
+    let d = Dims::get(ui.ctx()).with_labels(ui, ["Blend Mode", "Opacity", "Fill Opacity", "Channels", "Knockout"].map(row_label));
     group_box(ui, "General Blending", 0.0, |ui| {
         let mut cur = p.get("blend").and_then(Value::as_str).unwrap_or("Normal").to_string();
-        if field_row(ui, "Blend Mode", |ui| blend_dropdown(ui, "fx-blend-blendingOptions", &mut cur)) {
+        if field_row(ui, d, "Blend Mode", |ui| blend_dropdown(ui, "fx-blend-blendingOptions", &mut cur)) {
             p["blend"] = json!(cur);
         }
         let mut v = num(p, "opacity", 100.0);
-        if slider_field(ui, "Opacity", &mut v, 0.0..=100.0, "%") {
+        if slider_field(ui, d, "Opacity", &mut v, 0.0..=100.0, "%") {
             p["opacity"] = json!(v.round());
         }
     });
     box_gap(ui);
     group_box(ui, "Advanced Blending", 0.0, |ui| {
         let mut v = num(p, "fillOpacity", 100.0);
-        if slider_field(ui, "Fill Opacity", &mut v, 0.0..=100.0, "%") {
+        if slider_field(ui, d, "Fill Opacity", &mut v, 0.0..=100.0, "%") {
             p["fillOpacity"] = json!(v.round());
         }
         // Channels: one check box per colour channel (checked = blends), spread across the row
@@ -1889,15 +1999,15 @@ fn blending_page(ui: &mut egui::Ui, p: &mut Value, names: &[String]) {
         let mut ch: Vec<bool> =
             p.get("channels").and_then(Value::as_array).map(|a| a.iter().map(|v| v.as_bool().unwrap_or(true)).collect()).unwrap_or_default();
         ch.resize(names.len(), true);
-        let changed = field_row(ui, "Channels", |ui| {
+        let changed = field_row(ui, d, "Channels", |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let pitch = (ui.available_width() / names.len().max(1) as f32).min(63.0);
+            let pitch = (ui.available_width() / names.len().max(1) as f32).min(d.px(63.0));
             let mut changed = false;
             for (i, name) in names.iter().enumerate() {
                 if let Some(c) = ch.get_mut(i) {
-                    let r = check_box(ui, c, name);
+                    let r = check_box(ui, d, c, name);
                     changed |= r.changed();
-                    ui.add_space((pitch - r.rect.width()).max(6.0));
+                    ui.add_space((pitch - r.rect.width()).max(d.px(6.0)));
                 }
             }
             changed
@@ -1907,13 +2017,13 @@ fn blending_page(ui: &mut egui::Ui, p: &mut Value, names: &[String]) {
         }
         let mut cur = p.get("knockout").and_then(Value::as_str).unwrap_or("none").to_string();
         let opts: Vec<(String, &str)> = KNOCKOUT.iter().map(|(v, l)| (v.to_string(), *l)).collect();
-        if field_row(ui, "Knockout", |ui| widgets::dropdown(ui, "fx-blendingOptions-knockout", &mut cur, &opts, 72.0)) {
+        if field_row(ui, d, "Knockout", |ui| widgets::dropdown(ui, "fx-blendingOptions-knockout", &mut cur, &opts, d.px(72.0))) {
             p["knockout"] = json!(cur);
         }
         for &(key, label) in ADVANCED_CHECKS {
             let default = matches!(key, "blendClippedLayersAsGroup" | "transparencyShapesLayer");
             let mut b = p.get(key).and_then(Value::as_bool).unwrap_or(default);
-            if check_row(ui, &mut b, label) {
+            if check_row(ui, d, &mut b, label, CHECK_ROW_H) {
                 p[key] = json!(b);
             }
         }
@@ -1945,22 +2055,23 @@ fn blending_page(ui: &mut egui::Ui, p: &mut Value, names: &[String]) {
         0.0,
         |ui| {
             ui.add(egui::Label::new(RichText::new(format!("{}:", tl!("Blend If"))).font(label_font()).color(t.text)).selectable(false));
-            picked = widgets::dropdown(ui, "fx-blendingOptions-blendIf", &mut cur, &opts, 64.0);
+            picked = widgets::dropdown(ui, "fx-blendingOptions-blendIf", &mut cur, &opts, d.px(64.0));
         },
         |ui| {
+            let d = Dims::get(ui.ctx()).with_labels(ui, ["This Layer:", "Underlying Layer:"].map(|l| tl!(l).to_string()));
             for (i, (key, label)) in [("thisLayer", "This Layer:"), ("underlying", "Underlying Layer:")].into_iter().enumerate() {
                 if i > 0 {
-                    ui.add_space(4.0);
+                    ui.add_space(d.px(4.0));
                 }
                 let mut q = blend_quad(p.get("blendIf").and_then(|a| a.get(sel)).and_then(|e| e.get(key)));
                 // The label in the label column, then the black and the white point at fixed
                 // places, as Photoshop prints them ("0", or "0 / 20" once split).
-                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD_H), Sense::hover());
+                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), d.px(FIELD_H)), Sense::hover());
                 let side = |lo: u8, hi: u8| if lo == hi { lo.to_string() } else { format!("{lo} / {hi}") };
                 let painter = ui.painter();
-                painter.text(egui::pos2(row.left() + LABEL_W, row.center().y), egui::Align2::RIGHT_CENTER, tl!(label), label_font(), t.text_dim);
-                painter.text(egui::pos2(row.left() + LABEL_W + 27.0, row.center().y), egui::Align2::LEFT_CENTER, side(q[0], q[1]), label_font(), t.text);
-                painter.text(egui::pos2(row.left() + LABEL_W + 92.0, row.center().y), egui::Align2::LEFT_CENTER, side(q[2], q[3]), label_font(), t.text);
+                painter.text(egui::pos2(row.left() + d.label_w, row.center().y), egui::Align2::RIGHT_CENTER, tl!(label), label_font(), t.text_dim);
+                painter.text(egui::pos2(row.left() + d.label_w + d.px(27.0), row.center().y), egui::Align2::LEFT_CENTER, side(q[0], q[1]), label_font(), t.text);
+                painter.text(egui::pos2(row.left() + d.label_w + d.px(92.0), row.center().y), egui::Align2::LEFT_CENTER, side(q[2], q[3]), label_font(), t.text);
                 if blend_if_bar(ui, ui.id().with(("blendIf", key)), &mut q)
                     && let Some(e) = p.get_mut("blendIf").and_then(|a| a.get_mut(sel))
                 {
@@ -1994,9 +2105,11 @@ fn blend_quad(v: Option<&Value>) -> [u8; 4] {
 /// changed.
 fn blend_if_bar(ui: &mut egui::Ui, id: egui::Id, q: &mut [u8; 4]) -> bool {
     let t = Tokens::get(ui.ctx());
-    let w = ui.available_width().clamp(120.0, 264.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click_and_drag());
-    let ramp = egui::Rect::from_min_size(rect.min + vec2(6.0, 0.0), vec2(w - 12.0, 12.0));
+    let d = Dims::get(ui.ctx());
+    let half = d.px(6.0);
+    let w = ui.available_width().min(d.px(264.0)).max(4.0 * half);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, d.px(24.0)), Sense::click_and_drag());
+    let ramp = egui::Rect::from_min_size(rect.min + vec2(half, 0.0), vec2(w - 2.0 * half, d.px(12.0)));
     let x_of = |v: u8| ramp.left() + ramp.width() * f32::from(v) / 255.0;
     let v_of = |x: f32| (((x - ramp.left()) / ramp.width().max(1.0)) * 255.0).round().clamp(0.0, 255.0) as u8;
     // The ramp: one smooth mesh, grey levels set every 1/16 so it reads evenly.
@@ -2064,16 +2177,17 @@ fn blend_if_bar(ui: &mut egui::Ui, id: egui::Id, q: &mut [u8; 4]) -> bool {
     }
     // Pointers: Photoshop's house shapes under the ramp, the tip on the value, with a groove down
     // the middle; a split pointer shows its two halves apart.
-    let (top, shoulder, bottom) = (ramp.bottom(), ramp.bottom() + 6.0, ramp.bottom() + 11.5);
+    let (top, shoulder, bottom) = (ramp.bottom(), ramp.bottom() + half, ramp.bottom() + d.px(11.5));
     let edge = Stroke::new(1.0, t.canvas);
-    let house = |x: f32, half: i8, fill: Color32| {
-        let pts = match half {
-            -1 => vec![egui::pos2(x, top), egui::pos2(x, bottom), egui::pos2(x - 6.0, bottom), egui::pos2(x - 6.0, shoulder)],
-            1 => vec![egui::pos2(x, top), egui::pos2(x + 6.0, shoulder), egui::pos2(x + 6.0, bottom), egui::pos2(x, bottom)],
-            _ => vec![egui::pos2(x, top), egui::pos2(x + 6.0, shoulder), egui::pos2(x + 6.0, bottom), egui::pos2(x - 6.0, bottom), egui::pos2(x - 6.0, shoulder)],
+    // `part`: the left half (-1), the right half (1) or the whole pointer (0).
+    let house = |x: f32, part: i8, fill: Color32| {
+        let pts = match part {
+            -1 => vec![egui::pos2(x, top), egui::pos2(x, bottom), egui::pos2(x - half, bottom), egui::pos2(x - half, shoulder)],
+            1 => vec![egui::pos2(x, top), egui::pos2(x + half, shoulder), egui::pos2(x + half, bottom), egui::pos2(x, bottom)],
+            _ => vec![egui::pos2(x, top), egui::pos2(x + half, shoulder), egui::pos2(x + half, bottom), egui::pos2(x - half, bottom), egui::pos2(x - half, shoulder)],
         };
         ui.painter().add(egui::Shape::convex_polygon(pts, fill, edge));
-        if half == 0 {
+        if part == 0 {
             ui.painter().vline(x, (shoulder - 1.0)..=(bottom - 2.5), Stroke::new(1.0, t.text_faint));
         }
     };
@@ -2092,10 +2206,10 @@ fn blend_if_bar(ui: &mut egui::Ui, id: egui::Id, q: &mut [u8; 4]) -> bool {
 /// Light direction uses document angles: counter-clockwise from three o'clock. The dial, its
 /// number field and, with `check`, a check box beside them (Use Global Light), as in Photoshop.
 /// Returns the angle's response and whether the check box toggled.
-fn angle_row(ui: &mut egui::Ui, label: &str, angle: &mut f32, check: Option<(&str, &mut bool)>) -> (egui::Response, bool) {
+fn angle_row(ui: &mut egui::Ui, d: Dims, label: &str, angle: &mut f32, check: Option<(&str, &mut bool)>) -> (egui::Response, bool) {
     let t = Tokens::get(ui.ctx());
-    field_row_h(ui, label, 30.0, |ui| {
-        let (rect, mut dial) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click_and_drag());
+    field_row_h(ui, d, label, 30.0, |ui| {
+        let (rect, mut dial) = ui.allocate_exact_size(egui::Vec2::splat(d.px(30.0)), Sense::click_and_drag());
         dial.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, ui.is_enabled(), tl!(label)));
         if (dial.clicked() || dial.dragged())
             && let Some(pos) = dial.interact_pointer_pos()
@@ -2126,15 +2240,14 @@ fn angle_row(ui: &mut egui::Ui, label: &str, angle: &mut f32, check: Option<(&st
                 dial.mark_changed();
             }
         }
-        let field = widgets::value_field_look(ui, angle, -180.0..=180.0, "", 42.0, &field_look());
-        ui.add_space(-4.0);
-        ui.label(RichText::new("°").font(label_font()).color(t.text_dim));
+        let field = widgets::value_field_look(ui, angle, -180.0..=180.0, "", d.px(42.0), &field_look(d));
+        unit_label(ui, d, "°");
         if field.changed() {
             dial.mark_changed();
         }
         let toggled = check.is_some_and(|(label, on)| {
-            ui.add_space(4.0);
-            check_box(ui, on, label).changed()
+            ui.add_space(d.px(4.0));
+            check_box(ui, d, on, label).changed()
         });
         (dial | field, toggled)
     })
@@ -2156,6 +2269,9 @@ impl MaxAlpha for Color32 {
         if self.a() == 0 { other } else { self }
     }
 }
+
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2697,7 +2813,8 @@ mod tests {
         use egui_kittest::kittest::Queryable;
         let mut h = egui_kittest::Harness::builder().with_size(vec2(300.0, 100.0)).build_ui_state(
             |ui, angle| {
-                angle_row(ui, "Angle", angle, None);
+                let d = Dims::get(ui.ctx());
+                angle_row(ui, d, "Angle", angle, None);
             },
             120.0_f32,
         );

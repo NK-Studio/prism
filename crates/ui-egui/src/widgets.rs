@@ -143,8 +143,8 @@ pub fn pill_tab(ui: &mut Ui, label: &str, selected: bool) -> Response {
 }
 
 /// How far a [`value_field`]'s number is raised to sit centred in its box: the monospace font's
-/// line puts the digits about this much below the middle (measured at 6× on the field's render).
-const FIELD_LIFT: f32 = 1.75;
+/// line puts the digits a touch above the middle (measured at 6× on the field's render).
+const FIELD_LIFT: f32 = -0.25;
 
 /// Space between a [`value_field`]'s box and its number, on the left.
 const FIELD_PAD: f32 = 3.0;
@@ -202,8 +202,13 @@ fn value_field_in(
         ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
     }
     let suffix_w = if suffix.is_empty() { 0.0 } else { 16.0 };
-    // Raised by the look's lift: the monospace digits otherwise sit low in the box, under the suffix.
-    let field = Rect::from_min_max(rect.min + vec2(4.0, 2.0), rect.max - vec2(4.0 + suffix_w + trailing, 2.0)).translate(vec2(0.0, -look.lift));
+    // The number's line is centred on the box whatever the caller's spacing and the UI font size:
+    // a line taller than the box overhangs it evenly instead of growing down out of it. Then it is
+    // raised by the look's lift, as a font's digits aren't quite in the middle of its line.
+    let line = ui.fonts_mut(|f| f.row_height(&look.font));
+    let field_h = line.max(rect.height());
+    let field = Rect::from_min_max(rect.min + vec2(4.0, 0.0), rect.max - vec2(4.0 + suffix_w + trailing, 0.0));
+    let field = Rect::from_center_size(field.center() - vec2(0.0, look.lift), vec2(field.width(), field_h));
     // Small ranges (gamma 0.01–9.99, 0–1 centres) need two decimals and a finer drag, like Photoshop.
     let fine = range.end() - range.start() <= 10.0;
     let (lo, hi) = (*range.start(), *range.end());
@@ -225,7 +230,9 @@ fn value_field_in(
             // Only the width: the colour is also the selected text's.
             style.visuals.selection.stroke.width = 0.0;
             style.visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
-            style.spacing.button_padding.x = FIELD_PAD;
+            // Exactly as tall as the field in both states: a taller one would push the number down.
+            style.spacing.button_padding = vec2(FIELD_PAD, (field_h - line) / 2.0);
+            style.spacing.interact_size.y = field_h;
             style.override_font_id = Some(look.font.clone());
             // The same font while typing: the edit box takes the drag value style, not the override.
             style.text_styles.insert(egui::TextStyle::Monospace, look.font.clone());
@@ -1231,6 +1238,54 @@ mod tests {
         h
     }
 
+    /// The number sits in the middle of its box whatever the row's control height (dialogs set
+    /// their own) and the UI font size, shown or being typed: an 18 pt Layer Style field in a page
+    /// of 18 pt rows used to push it out through the bottom edge.
+    #[test]
+    fn a_field_s_number_is_centred_in_its_box() {
+        use prism_engine::prefs::UiFontSize;
+        let dialog = || super::FieldLook { height: 18.0, font: egui::FontId::proportional(12.5), lift: 0.5, fixed2: false, format: None };
+        let mut bad = Vec::new();
+        for (name, look) in [("compact", super::FieldLook::compact()), ("large", super::FieldLook::large()), ("dialog", dialog())] {
+            for interact in [14.0, 18.0, 24.0, 30.0] {
+                for size in [UiFontSize::Tiny, UiFontSize::Small, UiFontSize::Medium, UiFontSize::Large] {
+                    for typing in [false, true] {
+                        let look = look.clone();
+                        let mut h = Harness::builder().with_size(egui::vec2(300.0, 100.0)).with_pixels_per_point(2.0).build_ui_state(
+                            move |ui, v: &mut f32| {
+                                ui.spacing_mut().interact_size.y = interact;
+                                super::value_field_look(ui, v, 0.0..=300.0, "", 60.0, &look);
+                            },
+                            75.0_f32,
+                        );
+                        crate::PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ProMedium);
+                        crate::theme::set_ui_font_size(&h.ctx, size);
+                        h.run_steps(6);
+                        if typing {
+                            h.get_by_role(egui::accesskit::Role::SpinButton).click();
+                            h.run_steps(4);
+                        }
+                        let (mut number, mut boxed) = (None, None);
+                        for s in &h.output().shapes {
+                            match &s.shape {
+                                // The digits' own outline, without the glyphs' anti-aliasing margin.
+                                egui::Shape::Text(t) if t.galley.text() == "75" => number = Some(t.visual_bounding_rect()),
+                                egui::Shape::Rect(r) if (r.rect.width() - 60.0).abs() < 0.1 => boxed = Some(r.rect),
+                                _ => {}
+                            }
+                        }
+                        let (number, boxed) = (number.expect("the number"), boxed.expect("the box"));
+                        let off = number.center().y - boxed.center().y;
+                        if off.abs() > 1.0 || !boxed.contains_rect(number) {
+                            bad.push(format!("{name}, rows {interact}, {size:?}, typing {typing}: off by {off:.2}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} of 96:\n{}", bad.len(), bad.join("\n"));
+    }
+
     fn press(h: &mut Harness<'static, (f32, u32)>, mods: Modifiers, key: Key) -> f32 {
         h.key_press_modifiers(mods, key);
         h.run();
@@ -1478,8 +1533,12 @@ fn color_swatch(ui: &mut Ui, color: Color32) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(ui.spacing().interact_size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ColorButton));
-    checker(ui.painter(), rect, 4.0);
-    ui.painter().rect_filled(rect.shrink(1.0), t.radius_sm, color);
+    // The checker only under a colour it can show through: its square corners would stick out,
+    // white, past an opaque colour's rounded ones.
+    if color.a() < 255 {
+        checker(ui.painter(), rect, 4.0);
+    }
+    ui.painter().rect_filled(rect, t.radius_sm, color);
     ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
     response
 }
