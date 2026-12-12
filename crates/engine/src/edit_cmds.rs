@@ -112,20 +112,49 @@ fn merged_surface(doc: &Document) -> Surface {
     prism_compose::flatten_to_surface(doc, PixelFormat::new(fmt.mode, fmt.sample, true), None)
 }
 
-fn copy(s: &mut Session, merged: bool) -> Result<Value> {
+fn copy(s: &mut Session) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
-    let canvas = d.doc.bounds();
-    let clip = if merged {
-        lift(&merged_surface(&d.doc), d.doc.selection.as_ref(), canvas)
-    } else {
-        let id = d.active_layer.ok_or(EngineError::Other("no active layer".into()))?;
-        let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::Other("the active layer has no pixels".into()))?;
-        lift(surf, d.doc.selection.as_ref(), canvas)
-    };
-    if clip.bounds.is_empty() {
-        return Err(nothing_selected());
-    }
+    let id = d.active_layer.ok_or(EngineError::Other("no active layer".into()))?;
+    let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::Other("the active layer has no pixels".into()))?;
+    let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds());
     to_clipboard(s, clip)
+}
+
+/// Copy Merged needs a selection, and the composite or one of its channels as the target
+/// (Photoshop greys it on an alpha channel and in Quick Mask mode).
+fn can_copy_merged(s: &Session) -> std::result::Result<(), String> {
+    let d = s.active().ok_or("no document open")?;
+    if crate::channel_cmds::edits_channel(s) {
+        return Err("an alpha channel or the Quick Mask is targeted".into());
+    }
+    d.doc.selection.as_ref().map(|_| ()).ok_or_else(|| "no selection".into())
+}
+
+/// Edit › Copy Merged: the selected part of the composite, or of its one targeted colour channel
+/// as a grey image (Photoshop).
+fn copy_merged(s: &mut Session) -> Result<Value> {
+    let d = s.active().ok_or(EngineError::NoDocument)?;
+    let sel = d.doc.selection.as_ref();
+    let canvas = d.doc.bounds();
+    let mut surf = merged_surface(&d.doc);
+    if let crate::channel_cmds::ChannelTarget::Color(k) = d.channel_view.target {
+        surf = one_channel(&surf, k, sel.map_or(canvas, |m| m.content_bounds().intersect(&canvas)));
+    }
+    let clip = lift(&surf, sel, canvas);
+    to_clipboard(s, clip)
+}
+
+/// Channel `k` of `src` over `area` as a grey surface with the transparency of `src`.
+fn one_channel(src: &Surface, k: usize, area: Rect) -> Surface {
+    let fmt = src.format();
+    let mut grey = Vec::new();
+    for p in src.read_region(area).chunks_exact(fmt.channels().max(1)) {
+        grey.push(p.get(k).copied().unwrap_or(0.0));
+        grey.push(if fmt.alpha { p.last().copied().unwrap_or(1.0) } else { 1.0 });
+    }
+    let mut out = Surface::new(PixelFormat::new(prism_color::ColorMode::Grayscale, fmt.sample, true));
+    out.write_region(area, &grey);
+    out
 }
 
 fn nothing_selected() -> EngineError {
@@ -134,6 +163,9 @@ fn nothing_selected() -> EngineError {
 
 fn to_clipboard(s: &mut Session, clip: Clip) -> Result<Value> {
     let b = clip.bounds;
+    if b.is_empty() {
+        return Err(nothing_selected());
+    }
     s.clipboard = Some(clip);
     Ok(json!({"bounds": [b.x0, b.y0, b.width(), b.height()]}))
 }
@@ -189,7 +221,7 @@ fn takes_grey(s: &Session, p: &Value) -> bool {
 /// (Photoshop).
 fn copy_targeted(s: &mut Session, p: &Value) -> Result<Value> {
     if !takes_grey(s, p) {
-        return copy(s, false);
+        return copy(s);
     }
     let (_, clip) = lift_grey(s, p)?;
     to_clipboard(s, clip)
@@ -202,7 +234,7 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
         // Refuse a locked layer before copying, so a refused Cut leaves the clipboard alone.
         let id = active_id(s)?;
         crate::commands::check_pixels_unlocked(&s.active().ok_or(EngineError::NoDocument)?.doc, id)?;
-        let r = copy(s, false)?;
+        let r = copy(s)?;
         clear_target(s, Some(id), p, true)?;
         return Ok(r);
     }
@@ -239,16 +271,7 @@ fn lift_grey(s: &Session, p: &Value) -> Result<(Option<LayerId>, Clip)> {
         Target::Pixels => {
             let src = layer()?.surface().ok_or(EngineError::Other("the active layer has no pixels".into()))?;
             let k = s.color_restrict.ok_or(EngineError::Other("no colour channel is targeted".into()))?;
-            let fmt = src.format();
-            let n = fmt.channels();
-            let mut grey = Vec::new();
-            for p in src.read_region(area).chunks_exact(n.max(1)) {
-                grey.push(p.get(k).copied().unwrap_or(0.0));
-                grey.push(if fmt.alpha { p.last().copied().unwrap_or(1.0) } else { 1.0 });
-            }
-            let mut one = Surface::new(PixelFormat::new(prism_color::ColorMode::Grayscale, fmt.sample, true));
-            one.write_region(area, &grey);
-            lift_area(&one, sel, area)
+            lift_area(&one_channel(src, k, area), sel, area)
         }
     };
     if clip.bounds.is_empty() { Err(nothing_selected()) } else { Ok((id, clip)) }
@@ -670,7 +693,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_layer_pixels,
             copy_targeted
         ),
-        spec!("edit.copyMerged", "Copy Merged", &["Edit"], Some("Cmd+Shift+C"), "{}", has_doc, |s, _| copy(s, true)),
+        spec!("edit.copyMerged", "Copy Merged", &["Edit"], Some("Cmd+Shift+C"), "{}", can_copy_merged, |s, _| copy_merged(s)),
         spec!(
             "edit.paste",
             "Paste",

@@ -75,6 +75,10 @@ greyed where Clear is, and the selection is dropped afterwards. Copy takes the s
 from the mask of a hidden or locked layer, and keeps the selection. With no selection Copy takes the
 whole layer, whatever is targeted.
 
+Copy Merged takes the composite, or that channel of it as a grey image when a single colour channel
+is targeted; a targeted mask makes no difference. It is greyed without a selection, on an alpha
+channel and in Quick Mask mode.
+
 ## In Prism
 
 - `crates/engine/src/refusal.rs` decides and words refusals. They run before a command's own
@@ -103,8 +107,6 @@ whole layer, whatever is targeted.
   working space: with the default settings 128 pasted as 150.
 - Copy with no selection takes the layer's pixels. Photoshop copies the layer itself, so there it
   also works on an adjustment layer.
-- Copy Merged always copies the composite. Photoshop copies a targeted colour channel alone, and
-  greys the command for an alpha channel.
 - The Move tool and arrow keys refuse a hidden layer (#571); Photoshop nudges it.
 - Layer via Copy with a selection works on type and on locked layers; Photoshop refuses both.
 - The engine runs a filter or adjustment on an empty layer as a no-op, so actions and scripts don't

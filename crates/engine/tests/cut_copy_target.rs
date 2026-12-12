@@ -420,3 +420,82 @@ fn copying_a_missing_target_is_an_error() {
     assert!(s.clipboard.is_none());
     assert!(Session::new().execute("edit.copy", json!({"target": "mask"})).is_err());
 }
+
+/// Orange (#c83c14) everywhere, with #ff8040 over it left of x = 20 on the active layer.
+fn two_layers(s: &mut Session) {
+    add(s, "layer.new.layer", json!({}));
+    s.execute("edit.fill", json!({"color": "#c83c14"})).unwrap();
+    add(s, "layer.new.layer", json!({}));
+    select(s, 0, 0, 20, 64);
+    s.execute("edit.fill", json!({"color": "#ff8040"})).unwrap();
+    select(s, 10, 10, 20, 20);
+}
+
+/// With a colour channel targeted, Copy Merged takes that channel of the composite, not the layer's.
+#[test]
+fn copy_merged_takes_the_targeted_colour_channel() {
+    for depth in [8, 16, 32] {
+        let mut s = session(depth);
+        two_layers(&mut s);
+        s.execute("edit.copyMerged", json!({})).unwrap();
+        let whole = [clip(&s, 15, 15), clip(&s, 25, 15)];
+        for (k, name) in ["red", "green", "blue"].into_iter().enumerate() {
+            s.execute("channel.target", json!({"channel": name})).unwrap();
+            let n = steps(&s);
+            let r = s.execute("edit.copyMerged", json!({})).unwrap();
+            assert_eq!(r["bounds"], json!([10, 10, 20, 20]), "{depth} {name}");
+            for (x, all) in [(15, whole[0]), (25, whole[1])] {
+                near(clip(&s, x, 15), [all[k], all[k], all[k], 1.0]);
+            }
+            assert_eq!((steps(&s), selected(&s)), (n, true));
+        }
+        assert!(whole[0][1] - whole[1][1] > 0.1, "{depth}: the layers differ: {whole:?}");
+    }
+}
+
+/// Where the composite is transparent, so is its channel.
+#[test]
+fn a_merged_colour_channel_keeps_the_transparency() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 64, "height": 64, "background": "transparent"})).unwrap();
+    select(&mut s, 0, 0, 20, 64);
+    s.execute("edit.fill", json!({"color": "#ff8040"})).unwrap();
+    select(&mut s, 10, 10, 20, 20);
+    s.execute("channel.target", json!({"channel": "green"})).unwrap();
+    assert_eq!(s.execute("edit.copyMerged", json!({})).unwrap()["bounds"], json!([10, 10, 10, 20]));
+    near(clip(&s, 15, 15), [GREY, GREY, GREY, 1.0]);
+    assert_eq!(clip(&s, 25, 15)[3], 0.0);
+}
+
+/// A targeted mask doesn't matter: the composite is copied, masked as it shows.
+#[test]
+fn copy_merged_ignores_a_targeted_mask() {
+    let mut s = session(8);
+    let id = add(&mut s, "layer.newAdjustmentLayer.invert", json!({}));
+    select(&mut s, 10, 10, 20, 20);
+    s.execute("edit.copyMerged", json!({"target": "mask"})).unwrap();
+    assert_eq!(clip(&s, 15, 15), [0.0, 0.0, 0.0, 1.0], "white, inverted");
+    assert!(layer(&s, id).mask.is_none());
+}
+
+/// Photoshop greys Copy Merged without a selection, and on an alpha channel or the Quick Mask.
+#[test]
+fn copy_merged_is_unavailable_where_photoshop_greys_it() {
+    let mut s = session(8);
+    masked(&mut s);
+    assert!(!s.is_enabled("edit.copyMerged"), "no selection");
+    assert!(s.execute("edit.copyMerged", json!({})).is_err());
+    select(&mut s, 10, 10, 20, 20);
+    assert!(s.is_enabled("edit.copyMerged"));
+    s.execute("channel.new", json!({})).unwrap();
+    s.execute("channel.target", json!({"channel": 0})).unwrap();
+    select(&mut s, 10, 10, 20, 20);
+    assert!(!s.is_enabled("edit.copyMerged"), "an alpha channel");
+    assert!(s.execute("edit.copyMerged", json!({})).is_err());
+    s.execute("channel.target", json!({"channel": "composite"})).unwrap();
+    assert!(s.is_enabled("edit.copyMerged"));
+    s.execute("select.editInQuickMaskMode", json!({})).unwrap();
+    assert!(!s.is_enabled("edit.copyMerged"), "Quick Mask");
+    assert!(s.clipboard.is_none());
+    assert!(Session::new().execute("edit.copyMerged", json!({})).is_err());
+}
