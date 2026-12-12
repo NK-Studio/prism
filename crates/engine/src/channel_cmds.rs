@@ -561,7 +561,7 @@ fn routed(id: &str) -> bool {
     id.starts_with("filter.")
         || id == "plugin.run"
         || id.starts_with("image.adjustments.")
-        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.fill" | "image.applyImage")
+        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.fill" | "edit.clear" | "image.applyImage")
         || crate::fill_key_cmds::IDS.contains(&id)
         // Pasting into a targeted mask or channel (#1035).
         || matches!(id, "edit.paste" | "edit.pasteSpecial.pasteInPlace" | "edit.pasteSpecial.pasteInto" | "edit.pasteSpecial.pasteOutside")
@@ -582,6 +582,12 @@ fn routed(id: &str) -> bool {
         )
 }
 
+/// The layer a command works on (its `"layer"` param, else the active one) is an adjustment.
+fn on_adjustment(st: &crate::DocState, params: &Value) -> bool {
+    let id = params.get("layer").and_then(Value::as_u64).map(LayerId).or(st.active_layer);
+    id.and_then(|id| st.doc.layer(id)).is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_)))
+}
+
 /// Fill in `"target"` from the targeted channel (or Quick Mask mode) when the caller gave none.
 pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
     if !routed(id) || params.get("target").is_some() {
@@ -593,6 +599,8 @@ pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
         ChannelTarget::Composite if st.doc.quick_mask.is_some() => json!("quickMask"),
         // Viewing the active layer's mask (⌥-click): pixel commands edit the mask.
         ChannelTarget::Composite if crate::mask_view_cmds::current(st).is_some() => json!("mask"),
+        // An adjustment layer has only its mask to clear.
+        _ if id == "edit.clear" && on_adjustment(st, &params) => json!("mask"),
         _ => return params,
     };
     match params {

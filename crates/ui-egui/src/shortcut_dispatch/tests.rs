@@ -477,6 +477,39 @@ fn delete_without_a_selection_deletes_every_selected_layer() {
     assert_eq!(names(&h).len(), n - 2);
 }
 
+/// With the layer mask targeted the key means the mask: a selection clears that much of it,
+/// without one the mask is deleted (Photoshop). The layer and its pixels stay.
+#[test]
+fn delete_with_the_mask_targeted_leaves_the_layer() {
+    let mut h = harness();
+    put_focus(&mut h, Place::Canvas);
+    let id = h.state().session.active().unwrap().active_layer.unwrap();
+    for (cmd, p) in [
+        ("select.deselect", json!({})),
+        ("layer.layerMask.revealAll", json!({})),
+        ("tools.setColors", json!({"background": "#000000"})),
+        ("select.rect", json!({"x": 4, "y": 4, "width": 8, "height": 8})),
+    ] {
+        h.state_mut().session.execute(cmd, p).unwrap();
+    }
+    h.state_mut().ui.mask_target = true;
+    h.run_steps(2);
+    let before = names(&h);
+    let layer = |h: &Harness<'static, PrismApp>| h.state().session.active().unwrap().doc.layer(id).unwrap().clone();
+    let pixels = layer(&h).surface().unwrap().rgba(6, 6);
+    press(&mut h, "Delete");
+    assert_eq!(logged(&h), ["edit.clear"]);
+    let mask = layer(&h).mask.unwrap();
+    assert_eq!((mask.value(6, 6), mask.value(20, 20)), (0.0, 1.0));
+    assert_eq!(layer(&h).surface().unwrap().rgba(6, 6), pixels);
+    h.state_mut().session.execute("select.deselect", json!({})).unwrap();
+    h.run_steps(2);
+    press(&mut h, "Delete");
+    assert_eq!(logged(&h), ["layer.layerMask.delete"]);
+    assert!(layer(&h).mask.is_none(), "the mask is gone");
+    assert_eq!(names(&h), before, "the layer stays");
+}
+
 /// A selection keeps Edit › Clear: the selected pixels go, the layer stays.
 #[test]
 fn delete_with_a_selection_clears_it() {

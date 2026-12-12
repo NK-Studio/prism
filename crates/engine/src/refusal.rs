@@ -155,6 +155,8 @@ pub fn refusal(s: &Session, id: &str, params: &Value) -> Option<String> {
         return reason.map(|why| text(action, why));
     }
     match id {
+        // A mask is cleared like pixels, but Photoshop keeps that of a locked layer.
+        "edit.clear" if crate::commands::is_mask_target(&params) => hidden().or_else(locked).map(|why| text("clear", why)),
         // Position locks are checked for every layer the move takes along (`layer_multi_cmds`).
         "layer.translate" => hidden().map(|why| text("use the move tool", why)),
         "edit.clear" => content(l).map(|why| text(clearing(l), why)).or_else(|| hidden().or_else(locked).map(|why| text("clear", why))),

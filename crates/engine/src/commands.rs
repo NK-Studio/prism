@@ -37,6 +37,10 @@ fn has_layer(s: &Session) -> std::result::Result<(), String> {
     let d = s.active().ok_or("no document open")?;
     d.active_layer.filter(|id| d.doc.layer(*id).is_some()).map(|_| ()).ok_or_else(|| "no active layer".into())
 }
+/// Any layer, or a targeted alpha channel / Quick Mask.
+fn has_layer_or_channel(s: &Session) -> std::result::Result<(), String> {
+    if crate::channel_cmds::edits_channel(s) { Ok(()) } else { has_layer(s) }
+}
 fn has_pixel_layer(s: &Session) -> std::result::Result<(), String> {
     let l = crate::active_layer_of(s)?;
     if matches!(l.content, LayerContent::Raster(_)) {
@@ -449,16 +453,15 @@ fn build() -> Vec<CommandSpec> {
             crate::fill_cmds::fill
         ),
         // Offered on any layer: one without pixels answers why it can't be cleared (`refusal`).
-        cmd!("edit.clear", "Clear", ["Edit"], Some("Delete"), "{}", has_layer, |s, p| {
-            let id = layer_param(s, p)?;
-            let bg = s.tools.background;
-            s.edit("Clear", |doc, _| {
-                let sel = doc.selection.clone();
-                let area = sel.as_ref().map(|m| m.content_bounds()).unwrap_or(doc.bounds());
-                crate::edit_cmds::clear_area(doc, id, area, sel.as_ref(), bg)
-            })?;
-            Ok(Value::Null)
-        }),
+        cmd!(
+            "edit.clear",
+            "Clear",
+            ["Edit"],
+            Some("Delete"),
+            r##"{"layer":id?,"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (a mask or channel is filled with the background colour; an adjustment layer clears its mask)"##,
+            has_layer_or_channel,
+            crate::edit_cmds::clear
+        ),
         // Select
         cmd!("select.all", "All", ["Select"], Some("Cmd+A"), "{}", has_doc, |s, _| {
             s.edit("Select All", |doc, _| {

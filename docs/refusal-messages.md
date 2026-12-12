@@ -54,6 +54,21 @@ text and buttons were read. This is observation of behaviour; no code was looked
 - **"Warning: No pixels are more than 50% selected. The selection edges will not be visible."** when
   the result is fainter than the marching ants show.
 
+## What Clear clears
+
+Clear acts on what is targeted. Measured with a selection on a white document:
+
+| Target | Clear |
+|---|---|
+| layer pixels | transparent (the Background: the background colour) |
+| an adjustment layer | its layer mask, which it targets by itself |
+| the layer mask of any layer or group | filled with the background colour's grey: black hides, white reveals |
+| an alpha channel, the Quick Mask, a single colour channel | filled with the background colour's value |
+| the mask of a hidden, pixel-locked or fully locked layer | greyed (a position lock doesn't matter) |
+
+With no selection the command is greyed, and the Delete key deletes the targeted layer mask, or the
+layer when its content is targeted.
+
 ## In Prism
 
 - `crates/engine/src/refusal.rs` decides and words refusals. They run before a command's own
@@ -73,6 +88,11 @@ text and buttons were read. This is observation of behaviour; no code was looked
   is what stands in the way: Clear on a hidden or locked layer, Cut and Layer via Cut on a layer
   without pixels, Delete Layer on a locked one. Other unavailable commands only use the status bar.
 - Clear on a smart object says "Could not clear"; Photoshop says "Could not fill".
+- An adjustment layer without a mask gets one when it is cleared: Photoshop makes adjustment layers
+  with a mask, Prism only when something is selected.
+- Delete with no selection deletes an adjustment layer unless its mask thumbnail is the target;
+  Photoshop targets that mask by itself, so its first press deletes the mask.
+- Edit › Clear with no selection clears the whole target.
 - The Move tool and arrow keys refuse a hidden layer (#571); Photoshop nudges it.
 - Layer via Copy with a selection works on type and on locked layers; Photoshop refuses both.
 - The engine runs a filter or adjustment on an empty layer as a no-op, so actions and scripts don't
@@ -83,6 +103,5 @@ text and buttons were read. This is observation of behaviour; no code was looked
 - The names Photoshop gives the gradient, patch, Content-Aware Move, healing brush, polygon and line
   tools in these sentences follow the pattern of the others.
 - Clear on a shape without a live kind (drawn with the Pen) says "Could not clear".
-- Clear on an adjustment layer clears its mask in Photoshop; Prism refuses it.
 - Which of two reasons wins when a layer is both hidden and locked (Prism: hidden).
 - Alerts in documents with channels or Quick Mask targeted.

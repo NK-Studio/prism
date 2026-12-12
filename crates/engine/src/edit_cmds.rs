@@ -135,6 +135,34 @@ fn clear_selected(doc: &mut Document, id: LayerId, background: [f32; 4]) -> Resu
     clear_area(doc, id, area, sel.as_ref(), background)
 }
 
+/// Edit › Clear inside the selection (or everywhere). Layer pixels turn transparent
+/// ([`clear_area`]); what can't hold transparency, a targeted mask, channel or single colour
+/// channel, is filled with the background colour (Photoshop).
+pub(crate) fn clear(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = if crate::channel_cmds::is_channel_target(p) { None } else { Some(crate::commands::layer_param(s, p)?) };
+    let pixels = crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels;
+    let one_channel = s.color_restrict.is_some();
+    let bg = s.tools.background;
+    s.edit("Clear", |doc, _| {
+        let sel = doc.selection.clone();
+        let area = sel.as_ref().map(|m| m.content_bounds()).unwrap_or(doc.bounds());
+        if let (true, false, Some(id)) = (pixels, one_channel, id) {
+            return clear_area(doc, id, area, sel.as_ref(), bg);
+        }
+        // Photoshop makes every adjustment layer with a mask; here it may not have one yet.
+        if let Some(l) = id.filter(|_| !pixels).and_then(|id| doc.layer_mut(id))
+            && matches!(l.content, LayerContent::Adjustment(_))
+        {
+            l.mask.get_or_insert_with(prism_doc::LayerMask::reveal_all);
+        }
+        let (surf, _) = crate::channel_cmds::target_surface(doc, id, p)?;
+        crate::pixels::fill_surface(surf, area, bg, sel.as_ref(), true);
+        surf.prune();
+        Ok(())
+    })?;
+    Ok(Value::Null)
+}
+
 /// Cut / Clear on a layer: makes the selected pixels transparent. The Background can't hold
 /// transparency, so there the area is filled with the background colour instead (Photoshop).
 pub(crate) fn clear_area(doc: &mut Document, id: LayerId, area: Rect, sel: Option<&Surface>, background: [f32; 4]) -> Result<()> {

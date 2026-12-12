@@ -242,9 +242,8 @@ pub fn dispatch_pressed(app: &mut PrismApp, ctx: &egui::Context, focus: Focus, e
 }
 
 /// Clear's key (Delete / Backspace) with nothing selected deletes the selected layers, of any
-/// kind, as in Photoshop (#1077): Edit › Clear only clears pixel layers, so on an adjustment, fill,
-/// type or shape layer the key did nothing. A selection, a targeted layer mask, a single channel
-/// or Quick Mask keeps Clear.
+/// kind, as in Photoshop (#1077), or the targeted layer mask. A selection, a single channel or Quick
+/// Mask keeps Clear, which acts on that target.
 fn delete_key_command(app: &PrismApp, id: String) -> String {
     if id != "edit.clear" {
         return id;
@@ -252,10 +251,10 @@ fn delete_key_command(app: &PrismApp, id: String) -> String {
     let Some(st) = app.session.active() else { return id };
     let composite = st.channel_view.target == prism_engine::channel_cmds::ChannelTarget::Composite && st.doc.quick_mask.is_none();
     let mask = app.ui.mask_target && st.active_layer.and_then(|l| st.doc.layer(l)).is_some_and(|l| l.mask.is_some());
-    if st.doc.selection.is_some() || !composite || mask {
+    if st.doc.selection.is_some() || !composite {
         return id;
     }
-    "layer.delete".into()
+    if mask { "layer.layerMask.delete" } else { "layer.delete" }.into()
 }
 
 /// Why `id` can't run now (the engine's reason when it has one).
