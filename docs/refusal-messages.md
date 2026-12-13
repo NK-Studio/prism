@@ -117,8 +117,6 @@ leave the mask paintable.
 - Clear on a smart object says "Could not clear"; Photoshop says "Could not fill".
 - An adjustment layer without a mask gets one when it is cleared, filled or painted: Photoshop makes adjustment layers
   with a mask, Prism only when something is selected.
-- Delete with no selection deletes an adjustment layer unless its mask thumbnail is the target;
-  Photoshop targets that mask by itself, so its first press deletes the mask.
 - Content-Aware Fill on a mask is an error; Photoshop runs it on the mask. Preserve Transparency makes
   no difference on a mask, where Photoshop can't be given it.
 - Edit › Clear and Cut with no selection take the whole target.

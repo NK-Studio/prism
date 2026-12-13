@@ -2137,7 +2137,7 @@ fn layer_row(
     if row.primary {
         let target = if app.ui.vector_mask_target && vector_rect.is_some() {
             vector_rect
-        } else if app.ui.mask_target {
+        } else if app.mask_targeted() {
             mask_rect.or(Some(thumb))
         } else {
             Some(thumb)

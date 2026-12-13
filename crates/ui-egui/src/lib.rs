@@ -1499,7 +1499,7 @@ impl PrismApp {
     /// ⌘I then inverts the mask, as in Photoshop (#780). A targeted alpha channel or Quick Mask
     /// mode wins, as the engine routes those itself.
     pub fn with_mask_target(&self, id: &str, params: Value) -> Value {
-        if !self.ui.mask_target || !prism_engine::channel_cmds::follows_target(&self.session, id) || params.get("target").is_some() {
+        if !self.mask_targeted() || !prism_engine::channel_cmds::follows_target(&self.session, id) || params.get("target").is_some() {
             return params;
         }
         let Some(st) = self.session.active() else { return params };
@@ -1514,6 +1514,19 @@ impl PrismApp {
             }
             _ => serde_json::json!({ "target": "mask" }),
         }
+    }
+
+    /// Whether the Layers panel targets the active layer's mask: chosen there, or the layer is an
+    /// adjustment layer with a mask, which has only its mask to edit, so Photoshop targets it
+    /// however the layer became active (a menu, a key, Undo, an agent). A targeted vector mask wins.
+    pub fn mask_targeted(&self) -> bool {
+        self.ui.mask_target
+            || !self.ui.vector_mask_target
+                && self
+                    .session
+                    .active()
+                    .and_then(|st| st.doc.layer(st.active_layer?))
+                    .is_some_and(|l| l.mask.is_some() && matches!(l.content, prism_doc::LayerContent::Adjustment(_)))
     }
 
     /// Viewing a layer mask (#196) targets it; a vector-mask target needs a vector mask on the

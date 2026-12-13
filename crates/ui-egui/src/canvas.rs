@@ -1727,7 +1727,7 @@ pub(crate) fn document_title(app: &PrismApp, i: usize, zoom: f32) -> String {
     let Some(st) = app.session.documents().get(i) else { return String::new() };
     let zoom = zoom * 100.0;
     let active_layer = st.active_layer.and_then(|id| st.doc.layer(id)).filter(|l| !(l.name == "Background" && l.locks.transparency));
-    let mask = app.session.active_index() == Some(i) && app.ui.mask_target && active_layer.is_some_and(|l| l.mask.is_some());
+    let mask = app.session.active_index() == Some(i) && app.mask_targeted() && active_layer.is_some_and(|l| l.mask.is_some());
     let model = if mask { tl!("Layer Mask").to_string() } else { mode_label(&st.doc).to_string() };
     let layer = active_layer.map(|l| format!("{}, ", l.name)).unwrap_or_default();
     format!("{} @ {}% ({layer}{model}/{}){}", st.doc.name, fmt_zoom(zoom), st.doc.depth.bits(), if st.is_dirty() { "*" } else { "" })

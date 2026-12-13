@@ -409,16 +409,48 @@ fn command_i_inverts_the_targeted_mask() {
     let mask = &l.mask.as_ref().unwrap().surface;
     assert_eq!((mask.sample_channel(50, 50, 0), mask.sample_channel(150, 10, 0)), (1.0, 0.0), "the mask inverted");
     assert!(l.content == pixels, "the layer's pixels are untouched");
-    // An adjustment layer's mask: Invert is enabled only through the mask target.
+    // An adjustment layer's mask is targeted however the layer became active.
     let app = h.state_mut();
     app.run("layer.newAdjustmentLayer.curves", json!({})).unwrap();
     app.run("layer.layerMask.revealAll", json!({})).unwrap();
     app.ui.mask_target = false;
-    assert!(!crate::menus::is_enabled(app, "image.adjustments.invert"));
-    app.ui.mask_target = true;
     assert!(crate::menus::is_enabled(app, "image.adjustments.invert"));
     app.run("image.adjustments.invert", json!({})).unwrap();
     let st = app.session.active().unwrap();
     let mask = &st.doc.layer(st.active_layer.unwrap()).unwrap().mask.as_ref().unwrap().surface;
     assert_eq!(mask.sample_channel(10, 10, 0), 0.0, "reveal all → hide all");
+}
+
+/// An adjustment layer has only its mask to edit, so its mask is the target however the layer
+/// became active (here from the menu, never clicked): the brackets frame the mask thumbnail, the
+/// tab says "Layer Mask", and Delete takes the mask first, as in Photoshop.
+#[test]
+fn an_adjustment_layers_mask_is_targeted_by_itself() {
+    let (mut s, _, _) = session();
+    let adj = s.execute("layer.newAdjustmentLayer.invert", json!({"name": "Invert 1"})).unwrap()["layer"].as_u64().unwrap();
+    s.execute("layer.layerMask.revealAll", json!({})).unwrap();
+    let mut h = harness(s, 0, 1.0, 290.0);
+    assert!(!h.state().ui.mask_target, "nothing was clicked");
+    assert!(h.state().mask_targeted());
+    let r = mask_rect(&h, adj, MaskKind::Pixel);
+    assert!(near(super::brackets(&h.ctx).unwrap(), r.expand(3.0)), "brackets on the mask");
+    assert!(crate::canvas::document_title(h.state(), 0, 1.0).contains("Invert 1, Layer Mask/"), "{}", crate::canvas::document_title(h.state(), 0, 1.0));
+    // Delete: the mask, then the layer.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    assert!(layer(&h, adj).mask.is_none(), "the mask went first");
+    assert!(!h.state().mask_targeted());
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    assert!(h.state().session.active().unwrap().doc.layer(prism_doc::LayerId(adj)).is_none(), "then the layer");
+    // A pixel layer with a mask keeps its pixels targeted until its mask is clicked.
+    let masked = layer_id_named(&h, "Masked");
+    h.state_mut().run("layer.select", json!({"layer": masked})).unwrap();
+    h.run_steps(3);
+    assert!(!h.state().mask_targeted());
+}
+
+fn layer_id_named(h: &Harness<'_, PrismApp>, name: &str) -> u64 {
+    let st = h.state().session.active().unwrap();
+    st.doc.walk().into_iter().find(|(_, _, l)| l.name == name).unwrap().2.id.0
 }
