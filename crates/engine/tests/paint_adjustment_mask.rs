@@ -174,3 +174,36 @@ fn a_retouching_brush_edits_the_mask() {
     }
     assert!((mask(&s, id, 30, 20) - edge).abs() > 0.02, "{edge} → {}", mask(&s, id, 30, 20));
 }
+
+/// The paint bucket fills the mask by the mask's own values: it stops at an edge, follows the
+/// tolerance, and fills with a pattern's grey. Sample All Layers doesn't change what it fills.
+#[test]
+fn the_paint_bucket_fills_the_masks_own_region() {
+    // Black left of x = 32, white to the right.
+    let split = |s: &mut Session| {
+        let id = adjustment(s, false);
+        s.execute("select.rect", json!({"x": 0, "y": 0, "width": 32, "height": 64})).unwrap();
+        s.execute("edit.fill", json!({"contents": "black"})).unwrap();
+        s.execute("select.deselect", json!({})).unwrap();
+        id
+    };
+    for all in [false, true] {
+        let mut s = session(8);
+        let id = split(&mut s);
+        s.execute("paint.bucket", json!({"x": 50, "y": 20, "color": "#808080", "sampleAllLayers": all})).unwrap();
+        assert!((mask(&s, id, 50, 20) - 128.0 / 255.0).abs() < 0.02, "the white part turns grey (all {all})");
+        assert!(mask(&s, id, 10, 20) < 0.02, "the black part stays (all {all})");
+    }
+    // A tolerance wide enough takes both sides.
+    let mut s = session(8);
+    let id = split(&mut s);
+    s.execute("paint.bucket", json!({"x": 50, "y": 20, "color": "#808080", "tolerance": 255})).unwrap();
+    assert!((mask(&s, id, 10, 20) - 128.0 / 255.0).abs() < 0.02);
+    // A pattern fills with its grey: not all one value.
+    let mut s = session(8);
+    let id = split(&mut s);
+    s.execute("paint.bucket", json!({"x": 50, "y": 20, "contents": "pattern", "pattern": "Diagonal Lines", "antiAlias": false, "tolerance": 0})).unwrap();
+    let values: Vec<f32> = (32..64).map(|x| mask(&s, id, x, 20)).collect();
+    assert!(values.iter().any(|v| *v < 0.9), "{values:?}");
+    assert!(mask(&s, id, 10, 20) < 0.02);
+}
