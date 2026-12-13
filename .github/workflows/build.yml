@@ -121,3 +121,53 @@ jobs:
           name: prism-windows-x64
           path: dist/release/*
           if-no-files-found: error
+
+  # When the workspace version has no GitHub Release yet, publish one from this run's packages:
+  # tag the built commit v<version> and attach the notarized macOS DMG/.app.zip and the Windows
+  # MSI/portable zip. Pushes that don't bump the version find the release and do nothing.
+  # The macOS job's "Verify signatures and notarization" step is the notarization gate.
+  # The in-app update feed is still published separately (docs/releasing.md › In-app updates).
+  release:
+    name: GitHub Release
+    needs: [macos, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the version
+        id: v
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml | head -n1)"
+          if [ -z "$version" ]; then echo "::error::no [workspace.package] version in Cargo.toml"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Release v$version already exists: nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v7
+        if: steps.v.outputs.exists == 'false'
+        with:
+          path: dist/release
+          merge-multiple: true
+      - name: Publish the release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          ls -l dist/release
+          sed "s/{version}/$VERSION/g" packaging/release/notes.md > notes.md
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "Prism $VERSION" \
+            --notes-file notes.md \
+            $prerelease \
+            dist/release/prism-*
