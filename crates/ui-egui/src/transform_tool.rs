@@ -159,7 +159,7 @@ fn corners(r: [f64; 4]) -> [[f64; 2]; 4] {
 /// Start Free Transform on the active layer (or its selected pixels), or on the targeted unlinked
 /// layer mask, alpha channel or Quick Mask.
 pub fn begin(app: &mut PrismApp, ctx: &egui::Context) -> Result<(), String> {
-    let target = crate::canvas::paint_target(app);
+    let target = crate::canvas::layer_target(app);
     let st = app.session.active().ok_or("no document")?;
     let doc = st.doc.clone();
     let lone = prism_engine::transform_cmds::lone_target(&doc, st.active_layer, &json!({ "target": target })).map_err(|e| e.to_string())?.cloned();
@@ -610,7 +610,7 @@ pub fn cancel(app: &mut PrismApp) {
 
 /// The session's starting box: where Undo stops.
 fn start_steps(app: &mut PrismApp) {
-    let paint_target = crate::canvas::paint_target(app);
+    let paint_target = crate::canvas::layer_target(app);
     if let (Some(t), Some(pv)) = (&app.ui.transform, app.transform_preview.as_mut()) {
         pv.steps = Steps { settled: Some(Step::of(t)), ..Steps::default() };
         pv.source =
@@ -687,7 +687,7 @@ fn preset_ready(app: &PrismApp) -> Result<(), String> {
         || t.selection != source.selection
         || t.target != source.target
         || pv.tool != app.ui.tool
-        || (!t.selection && (st.active_layer.map_or(0, |id| id.0) != t.layer || crate::canvas::paint_target(app) != source.paint_target))
+        || (!t.selection && (st.active_layer.map_or(0, |id| id.0) != t.layer || crate::canvas::layer_target(app) != source.paint_target))
     {
         return Err("The transform target has changed; cancel and start a new transform".into());
     }

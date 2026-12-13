@@ -4280,8 +4280,21 @@ pub fn commit_crop(app: &mut PrismApp) {
     }
 }
 
-/// "mask" when the Layers panel targets (or the canvas shows) the active layer's mask, else "pixels".
+/// What the paint tools edit: "mask" when the Layers panel targets (or the canvas shows) the active
+/// layer's mask, or the active layer is an adjustment layer (it has only its mask to paint, as in
+/// Photoshop; the engine gives it one if it has none), else "pixels".
 pub fn paint_target(app: &PrismApp) -> serde_json::Value {
+    let adjustment =
+        app.session.active().and_then(|st| st.doc.layer(st.active_layer?)).is_some_and(|l| matches!(l.content, prism_doc::LayerContent::Adjustment(_)));
+    match layer_target(app) {
+        t if t == json!("pixels") && adjustment => json!("mask"),
+        t => t,
+    }
+}
+
+/// [`paint_target`] without its adjustment-layer rule: Free Transform moves an adjustment layer's
+/// mask together with the layer.
+pub fn layer_target(app: &PrismApp) -> serde_json::Value {
     use prism_engine::channel_cmds::ChannelTarget;
     let Some(st) = app.session.active() else { return json!("pixels") };
     // A targeted alpha channel (Channels panel) or Quick Mask mode wins over the layer.

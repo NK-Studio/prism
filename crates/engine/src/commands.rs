@@ -76,6 +76,11 @@ pub(crate) fn paint_surface<'a>(doc: &'a mut Document, id: LayerId, p: &Value) -
     }
     let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
     if is_mask_target(p) {
+        // Photoshop makes every adjustment layer with a mask; one without gets a white mask the
+        // first time its mask is edited.
+        if matches!(l.content, LayerContent::Adjustment(_)) {
+            l.mask.get_or_insert_with(LayerMask::reveal_all);
+        }
         l.mask.as_mut().map(|m| &mut m.surface).ok_or_else(|| EngineError::Other("layer has no mask".into()))
     } else {
         l.surface_mut().ok_or_else(|| EngineError::Other("not a pixel layer".into()))

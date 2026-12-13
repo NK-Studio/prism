@@ -85,6 +85,13 @@ hidden layer and on one without a mask, and refused when the layer is fully lock
 complete the command because the layer is locked"); unlike Clear, they take the mask of a layer whose
 pixels alone are locked.
 
+The paint tools (brush, pencil, eraser, paint bucket, gradient, and the retouching brushes) on an
+adjustment layer paint its mask, which it targets by itself. The live gradient paints that mask
+classically instead of adding a gradient fill layer, and Free Transform still moves the whole layer.
+A hidden adjustment layer refuses them ("Could not use the brush tool because the target layer is
+hidden"); asking for its pixels (`"target": "pixels"`) still says its content is not directly
+editable.
+
 ## In Prism
 
 - `crates/engine/src/refusal.rs` decides and words refusals. They run before a command's own
@@ -104,7 +111,7 @@ pixels alone are locked.
   is what stands in the way: Clear, or Fill on a mask, on a hidden or locked layer, Cut and Layer via Cut on a layer
   without pixels, Delete Layer on a locked one. Other unavailable commands only use the status bar.
 - Clear on a smart object says "Could not clear"; Photoshop says "Could not fill".
-- An adjustment layer without a mask gets one when it is cleared or filled: Photoshop makes adjustment layers
+- An adjustment layer without a mask gets one when it is cleared, filled or painted: Photoshop makes adjustment layers
   with a mask, Prism only when something is selected.
 - Delete with no selection deletes an adjustment layer unless its mask thumbnail is the target;
   Photoshop targets that mask by itself, so its first press deletes the mask.

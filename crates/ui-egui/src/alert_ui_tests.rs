@@ -145,6 +145,41 @@ fn tools_are_refused_at_the_press() {
     }
 }
 
+/// Photoshop paints an adjustment layer's mask with the paint tools, without the mask being
+/// targeted; one without a mask gets one. The live gradient paints the mask too, not a new layer.
+#[test]
+fn the_paint_tools_paint_an_adjustment_layers_mask() {
+    for (tool, classic) in
+        [(Tool::Brush, false), (Tool::Pencil, false), (Tool::Eraser, false), (Tool::PaintBucket, false), (Tool::Gradient, false), (Tool::Gradient, true)]
+    {
+        for masked in [true, false] {
+            let mut app = app();
+            let id = LayerId(app.run("layer.newAdjustmentLayer.invert", json!({})).unwrap()["layer"].as_u64().unwrap());
+            if !masked {
+                app.run("layer.layerMask.delete", json!({})).unwrap();
+            }
+            app.session.tools.foreground = [0.0, 0.0, 0.0, 1.0];
+            app.session.tools.background = [0.0, 0.0, 0.0, 1.0];
+            app.ui.tool = tool;
+            app.ui.tool_options.gradient_classic = classic;
+            assert_eq!(crate::canvas::paint_target(&app), json!("mask"));
+            assert_eq!(crate::canvas::layer_target(&app), json!("pixels"), "Free Transform moves the whole layer");
+            let (before, layers) = (steps(&app), app.session.active().unwrap().doc.layers.len());
+            if tool == Tool::PaintBucket {
+                click(&mut app, 50.0, 50.0);
+            } else {
+                drag(&mut app, [10.0, 50.0], [90.0, 50.0]);
+            }
+            assert_eq!(answer(&mut app), None, "{tool:?}");
+            let st = app.session.active().unwrap();
+            let mask = st.doc.layer(id).unwrap().mask.as_ref().unwrap_or_else(|| panic!("{tool:?}: no mask"));
+            assert!(mask.value(50, 50) < 0.5, "{tool:?} classic {classic} masked {masked}");
+            assert_eq!(st.doc.layers.len(), layers, "{tool:?}: no new layer");
+            assert_eq!(steps(&app), before + 1, "{tool:?}");
+        }
+    }
+}
+
 #[test]
 fn reading_tools_need_one_layer_unless_they_sample_them_all() {
     let mut app = app();

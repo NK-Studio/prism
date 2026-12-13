@@ -198,7 +198,6 @@ fn clear_target(s: &mut Session, id: Option<LayerId>, p: &Value, cut: bool) -> R
         if let (true, false, Some(id)) = (pixels, one_channel, id) {
             return clear_area(doc, id, area, sel.as_ref(), bg);
         }
-        crate::channel_cmds::ensure_adjustment_mask(doc, id, p);
         let (surf, _) = crate::channel_cmds::target_surface(doc, id, p)?;
         crate::pixels::fill_surface(surf, area, bg, sel.as_ref(), true);
         surf.prune();

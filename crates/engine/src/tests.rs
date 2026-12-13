@@ -1076,9 +1076,9 @@ fn painting_can_target_the_layer_mask() {
         Ok(())
     })
     .unwrap();
-    // Adjustment layers are paintable through their mask only.
-    assert!(s.execute("paint.stroke", json!({"points": [[20, 20]], "size": 10, "hardness": 1.0, "color": "#000000"})).is_err());
-    s.execute("paint.stroke", json!({"points": [[20, 20]], "size": 10, "hardness": 1.0, "color": "#000000", "target": "mask"})).unwrap();
+    // Adjustment layers are paintable through their mask only, which they paint untargeted.
+    assert!(s.execute("paint.stroke", json!({"points": [[20, 20]], "size": 10, "hardness": 1.0, "color": "#000000", "target": "pixels"})).is_err());
+    s.execute("paint.stroke", json!({"points": [[20, 20]], "size": 10, "hardness": 1.0, "color": "#000000"})).unwrap();
     let m = |s: &Session, x, y| s.active().unwrap().doc.layer(id).unwrap().mask.as_ref().unwrap().surface.pixel(x, y)[0];
     assert!(m(&s, 20, 20) < 0.01, "painted black");
     assert!(m(&s, 2, 2) > 0.99, "rest still revealed");
