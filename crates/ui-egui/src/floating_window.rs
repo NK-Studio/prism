@@ -128,10 +128,17 @@ fn show_impl(
         .with_maximize_button(false)
         .with_inner_size(measured.unwrap_or(egui::vec2(380.0, 200.0)))
         .with_position(position)
-        .with_visible(measured.is_some() && !held(ctx, key))
+        .with_visible(measured.is_some())
         .with_window_level(crate::doc_windows::dialog_level(app, ctx));
+    let mut relayout = false;
     ctx.show_viewport_immediate(viewport, builder, |ui, _| {
         let child = ui.ctx().clone();
+        // Windows fades a new window in over about 125 ms: set while it is still hidden.
+        if measured.is_none()
+            && let Some(instant) = app.services.instant_window.as_mut()
+        {
+            instant(&child);
+        }
         app.collect_screenshots(&child);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |_| {});
         if child.input(|i| i.viewport().close_requested()) {
@@ -147,33 +154,25 @@ fn show_impl(
                 child.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
             }
         }
-        if let Some(size) = add(app, &child).map(|r| r.size().round()).filter(|s| s.is_finite() && s.x >= 1.0 && s.y >= 1.0)
+        let size = add(app, &child).map(|r| r.size().round()).filter(|s| s.is_finite() && s.x >= 1.0 && s.y >= 1.0);
+        if let Some(size) = size
             && measured != Some(size)
         {
             child.data_mut(|m| m.insert_temp(key.with("size"), size));
             child.request_repaint();
         }
+        relayout = measured.is_none() || size.is_some_and(|s| measured != Some(s));
     });
+    if relayout {
+        // The host draws the next frame, not the window: eframe holds a hidden window's repaints
+        // back by 100 ms, so each step of laying it out unseen would delay it that much.
+        ctx.request_repaint();
+    }
 }
 
-/// Whether the window shown under `key` has been laid out.
+/// Whether the window shown under `key` has been laid out (and so is visible).
 pub fn measured(ctx: &egui::Context, key: egui::Id) -> bool {
     ctx.data(|m| m.get_temp::<egui::Vec2>(key.with("size"))).is_some()
-}
-
-/// Whether the window shown under `key` is laid out and not held back (and so is visible).
-pub fn shown(ctx: &egui::Context, key: egui::Id) -> bool {
-    measured(ctx, key) && !held(ctx, key)
-}
-
-/// Keeps the window shown under `key` hidden even once it is laid out (to prepare it unseen,
-/// e.g. make it transparent before it fades in), or lets it show.
-pub fn hold(ctx: &egui::Context, key: egui::Id, held: bool) {
-    ctx.data_mut(|m| m.insert_temp(key.with("hold"), held));
-}
-
-fn held(ctx: &egui::Context, key: egui::Id) -> bool {
-    ctx.data(|m| m.get_temp::<bool>(key.with("hold"))).unwrap_or(false)
 }
 
 /// The frame of a modal drawn in its own window: the OS window is its edge, so no shadow or

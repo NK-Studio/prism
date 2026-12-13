@@ -77,7 +77,8 @@ dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
 winit = { version = "=0.30.13", default-features = false }
 # Safe Windows screen-capture bindings.
 xcap = "=0.9.8"
-winsafe = { version = "=0.0.29", default-features = false, features = ["user"] }
+# `dwm`: dialogs' windows skip the system's open animation (window_opacity.rs).
+winsafe = { version = "=0.0.29", default-features = false, features = ["user", "dwm"] }
 
 # tests/mac_menu_appkit.rs: reads AppKit's menu bar back and sends it real key events.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

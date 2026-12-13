@@ -28,19 +28,18 @@ pub struct Prompt {
     entry: Entry,
 }
 
-/// The prompt's entry animation.
+/// How the prompt appears. In a window of its own it shows at once, opaque, as soon as it is laid
+/// out: easing it in meant preparing it hidden, and a click on Close waited for that.
 #[derive(Default)]
 struct Entry {
-    /// Its own window was sent back to be measured afresh (hidden, so it can be faded out first).
+    /// Its own window was sent back to be measured (and centred) afresh.
     remeasured: bool,
     /// The opacity its own window was last given, if any.
     alpha: Option<f32>,
-    /// Frames spent hidden trying to make its own window transparent.
-    tries: u8,
-    /// When it started to appear (`InputState::time`); `-inf` shows it at once.
+    /// When it started to appear (`InputState::time`).
     shown_at: Option<f64>,
-    /// The next document's question in a window already up: it fades in again without being
-    /// hidden first (see [`fade_window`]).
+    /// The next document's question in a window already up: that one fades in, so it doesn't
+    /// look like the same question again (see [`fade_window`]).
     stay_up: bool,
 }
 
@@ -135,6 +134,13 @@ pub fn guard_window_close(app: &mut PrismApp, ctx: &egui::Context) {
     }
     // A downloaded update armed to install starts its installer now; it waits for Prism to exit.
     crate::update_ui::on_exit(app);
+    if app.services.quit.is_none() {
+        // Saving the layout and letting go of the GPU takes 100-200 ms: the windows go first.
+        let open: Vec<_> = ctx.input(|i| i.raw.viewports.keys().copied().collect());
+        for id in open.into_iter().chain([egui::ViewportId::ROOT]) {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(false));
+        }
+    }
     // Leaving: through the platform's own quit where there is one (see `Services::quit`), with
     // the window left open for it to close.
     if let Some(quit) = app.services.quit.as_mut() {
@@ -264,7 +270,7 @@ fn focus_prompt(app: &mut PrismApp, ctx: &egui::Context) -> bool {
     }
     let (own_window, prompt) = (!ctx.embed_viewports(), viewport());
     // Its first frame only measures it, hidden: present it once it can be seen.
-    if own_window && !crate::floating_window::shown(ctx, egui::Id::new("discard-prompt")) {
+    if own_window && !crate::floating_window::measured(ctx, egui::Id::new("discard-prompt")) {
         return false;
     }
     let other_focused = if own_window {
@@ -316,22 +322,19 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
     if crate::doc_windows::viewport(p.window) != ctx.viewport_id() {
         return;
     }
-    let focus = focus_prompt(app, ctx);
     let id = egui::Id::new("discard-prompt");
     if let Some(p) = &mut app.discard
         && !ctx.embed_viewports()
         && !p.entry.remeasured
     {
-        // Laid out again (and centred again, as its message changes), hidden, and kept hidden
-        // until it is transparent: each prompt's window then fades in from nothing instead of
-        // flashing up first.
+        // Laid out again, and centred again, as its message changes.
         p.entry.remeasured = true;
         ctx.data_mut(|m| {
             m.remove::<egui::Vec2>(id.with("size"));
             m.remove::<egui::Pos2>(id.with("pos"));
         });
-        crate::floating_window::hold(ctx, id, can_prefade(app));
     }
+    let focus = focus_prompt(app, ctx);
     let Some(p) = &app.discard else { return };
     let Some(&doc) = p.docs.first() else { return };
     let (exits, reverts) = (p.id == EXIT, p.id == "file.revert");
@@ -375,8 +378,9 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
         if focus && own_window {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        // Its own window fades as a whole; embedded, the contents do.
-        let entry = if own_window { fade_window(app, ctx, id) } else { entry_progress(app, ctx) };
+        // Its own window shows at once (the next question fades as a whole); embedded, the
+        // contents ease in.
+        let entry = if own_window { fade_window(app, ctx) } else { entry_progress(app, ctx) };
         let opacity = if own_window { 1.0 } else { entry };
         if entry < 1.0 {
             ctx.request_repaint();
@@ -391,8 +395,7 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
             modal = modal.backdrop_color(egui::Color32::from_black_alpha((100.0 * entry).round() as u8));
             egui::Frame::popup(&ctx.global_style())
         };
-        // Embedded, it also grows from 96 % and rises 8 pt into place; its own window is its
-        // edge, so there only the window fades.
+        // Embedded, it also grows from 96 % and rises 8 pt into place.
         let rect_key = id.with("entry-rect");
         let lift = match ctx.data(|m| m.get_temp::<egui::Rect>(rect_key)) {
             Some(r) if !own_window && entry < 1.0 => {
@@ -475,7 +478,7 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
     }
 }
 
-/// How long the prompt takes to appear, in seconds.
+/// How long the embedded prompt, or the next question in its own window, takes to ease in, in seconds.
 pub(crate) const ENTRY_SECS: f32 = 0.18;
 
 /// How far the embedded prompt's entry animation has come, eased out (0 hidden, 1 in place).
@@ -494,70 +497,29 @@ fn eased(t: f32) -> f32 {
     if t.is_finite() { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3) } else { 1.0 }
 }
 
-/// How many frames the prompt's window may stay hidden while it is laid out and made transparent,
-/// before it is shown without the fade.
-const HIDDEN_TRIES: u8 = 20;
-
-/// Whether the prompt's window can be made transparent while still hidden, so it can fade in.
-/// Only Windows finds a hidden window (macOS matches visible ones): elsewhere it shows at once.
-fn can_prefade(app: &PrismApp) -> bool {
-    cfg!(windows) && app.services.window_opacity.is_some()
-}
-
-/// Fades the prompt's own OS window in, and returns how far it has come. The window is held hidden
-/// until it has its final size and is fully transparent (Windows ignores the opacity of a window
-/// shown at its old size until it is resized), then fades in; where the platform can't do that,
-/// it is shown at once (never at full opacity first and then faded).
-fn fade_window(app: &mut PrismApp, ctx: &egui::Context, id: egui::Id) -> f32 {
-    let prefade = can_prefade(app);
+/// Fades the next document's question in, in the prompt's own OS window that stayed up, and
+/// returns how far it has come. Never hidden in between, and never fully clear, so clicks land.
+/// The first question, and any the platform can't fade, shows at once.
+fn fade_window(app: &mut PrismApp, ctx: &egui::Context) -> f32 {
     let Some(p) = &mut app.discard else { return 1.0 };
     let e = &mut p.entry;
+    if !e.stay_up {
+        return 1.0;
+    }
     let now = ctx.input(|i| i.time);
-    if e.stay_up {
-        // Already shown: fade in again from almost clear, never hidden in between.
-        crate::floating_window::hold(ctx, id, false);
-        let progress = eased_since(*e.shown_at.get_or_insert(now), now);
-        let alpha = progress.max(STAY_UP_MIN_ALPHA);
-        if e.alpha != Some(alpha)
-            && let Some(set) = app.services.window_opacity.as_mut()
-            && set(ctx, alpha)
-        {
-            e.alpha = Some(alpha);
-        }
-        if e.alpha.is_some_and(|a| a < 1.0) {
-            // Until it is opaque again (a failed step is retried, never left translucent).
-            ctx.request_repaint();
-        }
-        return progress;
+    let progress = eased_since(*e.shown_at.get_or_insert(now), now);
+    let alpha = progress.max(STAY_UP_MIN_ALPHA);
+    if e.alpha != Some(alpha)
+        && let Some(set) = app.services.window_opacity.as_mut()
+        && set(ctx, alpha)
+    {
+        e.alpha = Some(alpha);
     }
-    let size = ctx.data(|m| m.get_temp::<egui::Vec2>(id.with("size")));
-    let settled = size.is_some_and(|s| ctx.input(|i| i.viewport().inner_rect).is_some_and(|r| (r.size() - s).length() < 2.0));
-    let ready = settled && e.alpha == Some(0.0);
-    if e.shown_at.is_none() && !ready {
-        e.tries = e.tries.saturating_add(1);
+    if e.alpha.is_some_and(|a| a < 1.0) {
+        // Until it is opaque again (a failed step is retried, never left translucent).
+        ctx.request_repaint();
     }
-    let hidden = e.shown_at.is_none() && !ready && e.tries < HIDDEN_TRIES && prefade;
-    crate::floating_window::hold(ctx, id, hidden);
-    let progress = match e.shown_at {
-        Some(start) => eased_since(start, now),
-        None if !hidden && (ready || settled || e.tries >= HIDDEN_TRIES) => {
-            eased_since(*e.shown_at.get_or_insert(if ready { now } else { f64::NEG_INFINITY }), now)
-        }
-        None => 0.0,
-    };
-    // While hidden, keep making it transparent (cheap once the window is found). Nothing to do for
-    // a window never faded that shows at once.
-    if (hidden && e.alpha != Some(0.0)) || (e.alpha != Some(progress) && (e.alpha.is_some() || progress < 1.0)) {
-        if let Some(set) = app.services.window_opacity.as_mut()
-            && set(ctx, progress)
-        {
-            e.alpha = Some(progress);
-        } else if e.alpha.is_some_and(|a| a < 1.0) {
-            // A fade left half-way would leave the prompt translucent: keep trying until it is opaque.
-            ctx.request_repaint();
-        }
-    }
-    if e.shown_at.is_none() { 0.0 } else { progress }
+    progress
 }
 
 #[derive(Clone, Copy)]
@@ -675,13 +637,12 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.set_embed_viewports(false);
         let id = egui::Id::new("discard-prompt");
-        // The first prompt has been laid out and has faded in.
+        // The first prompt has been laid out and is up.
         if let Some(p) = app.discard.as_mut() {
-            p.entry = Entry { remeasured: true, alpha: Some(1.0), tries: 0, shown_at: Some(0.0), stay_up: false };
+            p.entry = Entry { remeasured: true, alpha: Some(1.0), shown_at: Some(0.0), stay_up: false };
         }
         let size = egui::vec2(300.0, 120.0);
         ctx.data_mut(|m| m.insert_temp(id.with("size"), size));
-        crate::floating_window::hold(&ctx, id, false);
         let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::<f32>::new()));
         let log = set.clone();
         app.services.window_opacity = Some(Box::new(move |_, a| {
@@ -689,10 +650,10 @@ mod tests {
             true
         }));
         advance(&mut app, &ctx);
-        assert!(crate::floating_window::shown(&ctx, id), "never hidden in between");
+        assert!(crate::floating_window::measured(&ctx, id), "never hidden in between");
         // The second question fades in again, in the window that stayed up, never fully clear.
         let seen: Vec<f32> = (0..=15).map(|i| fade_frame(&mut app, &ctx, 1.0 + f64::from(i) / 60.0, Some(size))).collect();
-        assert!(crate::floating_window::shown(&ctx, id), "still shown while it fades");
+        assert!(crate::floating_window::measured(&ctx, id), "still shown while it fades");
         assert!(seen[0] < 0.5 && seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
         assert_eq!(seen.last().copied(), Some(1.0));
         let set = set.borrow();
@@ -914,58 +875,69 @@ mod tests {
         let mut raw = egui::RawInput { time: Some(time), ..Default::default() };
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().inner_rect = inner.map(|s| egui::Rect::from_min_size(egui::Pos2::ZERO, s));
         let mut out = f32::NAN;
-        let mut output = ctx.run_ui(raw, |ui| out = fade_window(app, ui.ctx(), egui::Id::new("discard-prompt")));
+        let mut output = ctx.run_ui(raw, |ui| out = fade_window(app, ui.ctx()));
         output.textures_delta.clear();
         out
     }
 
-    #[test]
-    fn its_own_window_is_transparent_until_laid_out_then_fades_in() {
-        let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::<f32>::new()));
-        let mut app = app_with_docs(1);
-        make_dirty(&mut app, 0);
-        let log = set.clone();
-        app.services.window_opacity = Some(Box::new(move |_, a| {
-            log.borrow_mut().push(a);
-            true
-        }));
-        assert!(intercept(&mut app, "file.close", &Value::Null));
-        let ctx = egui::Context::default();
-        let size = egui::vec2(300.0, 120.0);
-        // Hidden and still being measured: made transparent once, before it can be seen.
-        assert_eq!(fade_frame(&mut app, &ctx, 0.0, None), 0.0);
-        assert_eq!(fade_frame(&mut app, &ctx, 0.02, None), 0.0);
-        assert!(set.borrow().iter().all(|&a| a == 0.0), "only ever transparent so far: {:?}", set.borrow());
-        assert!(!crate::floating_window::shown(&ctx, egui::Id::new("discard-prompt")), "not measured yet");
-        // Measured, but the window still has its old size: the fade waits.
-        ctx.data_mut(|m| m.insert_temp(egui::Id::new("discard-prompt").with("size"), size));
-        assert_eq!(fade_frame(&mut app, &ctx, 0.04, Some(egui::vec2(380.0, 200.0))), 0.0);
-        // At its final size it fades in, never going back, and ends fully opaque.
-        let mut seen = vec![fade_frame(&mut app, &ctx, 0.06, Some(size))];
-        for i in 1..=15 {
-            seen.push(fade_frame(&mut app, &ctx, 0.06 + f64::from(i) / 60.0, Some(size)));
-        }
-        assert_eq!(seen[0], 0.0);
-        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
-        assert_eq!(seen.last().copied(), Some(1.0));
-        assert_eq!(set.borrow().last().copied(), Some(1.0), "left opaque: {:?}", set.borrow());
+    /// One frame of the app's main window with the prompt in an OS window of its own; `visible`
+    /// is what the prompt's window was asked to be, `soon` whether the main window is drawn again
+    /// right away.
+    fn own_window_frame(app: &mut PrismApp, ctx: &egui::Context) -> (Option<bool>, bool) {
+        let mut raw = egui::RawInput::default();
+        raw.viewports.entry(egui::ViewportId::ROOT).or_default().inner_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0)));
+        let visible = std::rc::Rc::new(std::cell::Cell::new(None));
+        let seen = visible.clone();
+        egui::Context::set_immediate_viewport_renderer(move |ctx, mut v| {
+            seen.set(v.builder.visible);
+            let mut raw = egui::RawInput { viewport_id: v.ids.this, ..Default::default() };
+            raw.viewports.insert(v.ids.this, egui::ViewportInfo { parent: Some(v.ids.parent), ..Default::default() });
+            let mut out = ctx.run_ui(raw, |ui| (v.viewport_ui_cb)(ui));
+            out.textures_delta.clear();
+        });
+        let mut out = ctx.run_ui(raw, |ui| show(app, ui.ctx()));
+        out.textures_delta.clear();
+        let soon = out.viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|v| v.repaint_delay.is_zero());
+        (visible.get(), soon)
     }
 
     #[test]
-    fn its_own_window_shows_at_once_where_it_cannot_be_faded() {
+    fn its_own_window_shows_opaque_as_soon_as_it_is_laid_out() {
         let mut app = app_with_docs(1);
         make_dirty(&mut app, 0);
-        app.services.window_opacity = Some(Box::new(|_, _| false));
-        assert!(intercept(&mut app, "file.close", &Value::Null));
+        let faded = std::rc::Rc::new(std::cell::Cell::new(false));
+        let log = faded.clone();
+        app.services.window_opacity = Some(Box::new(move |_, _| {
+            log.set(true);
+            true
+        }));
+        let instant = std::rc::Rc::new(std::cell::Cell::new(None));
+        let log = instant.clone();
+        app.services.instant_window = Some(Box::new(move |c| log.set(Some(c.viewport_id()))));
         let ctx = egui::Context::default();
-        let size = egui::vec2(300.0, 120.0);
-        ctx.data_mut(|m| m.insert_temp(egui::Id::new("discard-prompt").with("size"), size));
-        let id = egui::Id::new("discard-prompt");
-        assert_eq!(fade_frame(&mut app, &ctx, 0.0, Some(size)), 0.0);
-        assert!(!crate::floating_window::shown(&ctx, id), "held hidden while it tries");
-        let frames: Vec<f32> = (1..=u32::from(HIDDEN_TRIES)).map(|i| fade_frame(&mut app, &ctx, f64::from(i) / 60.0, Some(size))).collect();
-        assert_eq!(frames.last().copied(), Some(1.0), "then shown at once: {frames:?}");
-        assert!(crate::floating_window::shown(&ctx, id));
+        PrismApp::setup_context(&ctx, crate::theme::ThemeKind::ALL[0]);
+        ctx.set_embed_viewports(false);
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear(); // fonts
+        // Twice: a second prompt is measured afresh, whatever the first one left behind.
+        for _ in 0..2 {
+            assert!(intercept(&mut app, "file.close", &Value::Null));
+            let mut hidden = 0;
+            loop {
+                let (visible, soon) = own_window_frame(&mut app, &ctx);
+                if visible == Some(true) {
+                    break;
+                }
+                // The OS is slow to repaint hidden windows (eframe waits 100 ms): the main window
+                // must be the one asked to draw the next frame.
+                assert!(soon, "the main window draws the next frame at once");
+                hidden += 1;
+                assert!(hidden <= 2, "hidden only while it is measured");
+            }
+            assert!(!faded.get(), "never made transparent");
+            assert_eq!(instant.take(), Some(viewport()), "without the system's own fade");
+            app.discard = None;
+            own_window_frame(&mut app, &ctx);
+        }
     }
 
     #[test]
@@ -1180,6 +1152,20 @@ mod tests {
         app.allow_close = true;
         assert!(!press_window_close(&mut app));
         assert!(app.discard.is_none());
+    }
+
+    #[test]
+    fn leaving_hides_the_window_at_once_but_asking_does_not() {
+        let hides = |c: &[egui::ViewportCommand]| c.contains(&egui::ViewportCommand::Visible(false));
+        let mut app = app_with_docs(1);
+        assert!(hides(&window_close_commands(&mut app)), "nothing to ask about");
+        make_dirty(&mut app, 0);
+        assert!(!hides(&window_close_commands(&mut app)), "the prompt is up");
+        app.discard = None;
+        app.allow_close = true;
+        assert!(hides(&window_close_commands(&mut app)), "answered");
+        app.services.quit = Some(Box::new(|| {}));
+        assert!(!hides(&window_close_commands(&mut app)), "the platform's quit closes it");
     }
 
     /// With a platform quit (macOS), leaving runs it and keeps the window open for it to close;

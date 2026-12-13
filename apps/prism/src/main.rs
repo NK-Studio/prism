@@ -28,6 +28,8 @@ mod app_dirs;
 mod app_icon;
 #[cfg(target_os = "macos")]
 mod apple_events;
+#[cfg(all(test, target_os = "windows"))]
+mod close_timing;
 mod control_server;
 mod crash_guard;
 mod cursor;
@@ -456,6 +458,7 @@ fn main() -> eframe::Result {
             #[cfg(target_os = "windows")]
             {
                 app.services.window_opacity = Some(window_opacity::service());
+                app.services.instant_window = Some(Box::new(window_opacity::no_transitions));
                 // The menu bar's menus open as native popups, above the floating document windows.
                 if !in_window_menus {
                     app.services.popup_menu = Some(win_menu::service());

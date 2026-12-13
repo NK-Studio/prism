@@ -1,7 +1,26 @@
 //! Safe Win32 window opacity for the document docking preview (including caption buttons) and
-//! the unsaved-changes prompt's entry fade.
+//! the unsaved-changes prompt's fade between documents; and dialogs without the system's fade.
 use prism_ui_egui::WindowOpacityFn;
 use winsafe::{HWND, co};
+
+/// Turns off the system's fade when the window `ctx` draws in opens or closes. Cosmetic: a window
+/// that isn't found keeps the system's animation.
+pub fn no_transitions(ctx: &egui::Context) {
+    let key = egui::Id::new(("eframe-native-window", ctx.viewport_id()));
+    let Some(window) = ctx.data(|d| d.get_temp::<std::sync::Weak<winit::window::Window>>(key)).and_then(|w| w.upgrade()) else { return };
+    // On Windows winit's id is the window handle; matching it among this process's own windows
+    // needs no raw pointer.
+    let id = u64::from(window.id());
+    let _ = winsafe::EnumWindows(|h| {
+        if h.ptr() as u64 != id {
+            return true;
+        }
+        if let Err(e) = h.DwmSetWindowAttribute(winsafe::DwmAttr::TransitionsForceDisabled(true)) {
+            log::debug!("window transitions: {e}");
+        }
+        false
+    });
+}
 
 pub fn service() -> WindowOpacityFn {
     // Only faded windows are retained; restoring releases the association. Preserve pre-existing
@@ -11,32 +30,18 @@ pub fn service() -> WindowOpacityFn {
         let id = ctx.viewport_id();
         let known = windows.remove(&id).filter(|(h, _)| h.IsWindow() && h.GetWindowThreadProcessId().1 == std::process::id());
         let found = known.or_else(|| {
-            let (expected, title) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().title.clone()));
-            let expected = expected.map(|r| r * ctx.pixels_per_point());
-            // A hidden window (a prompt faded out before it is first shown) has no reliable
-            // position yet: it is matched by its title, which is never empty for those.
-            let title = title.filter(|t| !t.is_empty());
-            if expected.is_none() && title.is_none() {
-                return None;
-            }
+            let expected = ctx.input(|i| i.viewport().outer_rect)? * ctx.pixels_per_point();
             let mut found = None;
             let _ = winsafe::EnumWindows(|h| {
                 if h.GetWindowThreadProcessId().1 != std::process::id() {
                     return true;
                 }
-                let by_rect = h.IsWindowVisible()
-                    && expected.is_some_and(|expected| {
-                        h.GetWindowRect().is_ok_and(|r| {
-                            let actual = egui::Rect::from_min_max(egui::pos2(r.left as f32, r.top as f32), egui::pos2(r.right as f32, r.bottom as f32));
-                            (actual.min - expected.min).length() < 3.0 && (actual.size() - expected.size()).length() < 3.0
-                        })
+                let matches = h.IsWindowVisible()
+                    && h.GetWindowRect().is_ok_and(|r| {
+                        let actual = egui::Rect::from_min_max(egui::pos2(r.left as f32, r.top as f32), egui::pos2(r.right as f32, r.bottom as f32));
+                        (actual.min - expected.min).length() < 3.0 && (actual.size() - expected.size()).length() < 3.0
                     });
-                // Only this thread's own windows: reading another thread's title sends it a message
-                // and waits for the reply, which hangs if that thread isn't pumping messages.
-                let by_title = !h.IsWindowVisible()
-                    && h.GetWindowThreadProcessId().0 == winsafe::GetCurrentThreadId()
-                    && title.as_deref().is_some_and(|t| h.GetWindowText().is_ok_and(|w| w == t));
-                if by_rect || by_title {
+                if matches {
                     let was_layered = h.style_ex().has(co::WS_EX::LAYERED);
                     found = Some((h, was_layered));
                     return false;

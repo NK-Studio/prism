@@ -291,6 +291,8 @@ pub type OsEventsFn = Box<dyn FnMut() -> Vec<OsEvent>>;
 pub type QuitFn = Box<dyn FnMut()>;
 /// Where the OS pointer is now, in egui points within the window; `None` when unknown.
 pub type WindowOpacityFn = Box<dyn FnMut(&egui::Context, f32) -> bool>;
+/// Turns off the system's own open and close animation of the window `ctx` draws in.
+pub type InstantWindowFn = Box<dyn FnMut(&egui::Context)>;
 pub type CursorPosFn = Box<dyn FnMut(&egui::Context) -> Option<egui::Pos2>>;
 /// Where the OS pointer is now on the desktop, in physical pixels (winit's window positions);
 /// `None` when unknown.
@@ -304,6 +306,8 @@ pub struct Services {
     pub application_active: Option<Box<dyn Fn() -> bool>>,
     /// Native viewport opacity, including OS titlebar controls. Returns whether it was applied.
     pub window_opacity: Option<WindowOpacityFn>,
+    /// Called for a dialog's window before it is first shown, so it appears at once.
+    pub instant_window: Option<InstantWindowFn>,
     /// User-initiated desktop pixel sampling.
     pub screen_pick: Option<screen_picker::Service>,
     /// Decode a file's bytes into a document (PSD, PNG, JPEG, …).
