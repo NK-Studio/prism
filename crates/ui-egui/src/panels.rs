@@ -1174,6 +1174,21 @@ fn label(ui: &mut egui::Ui, s: &str) {
 }
 
 /// Width of `s` as [`label`] draws it (body text).
+/// Width of the Layers panel blend-mode dropdown in a row `avail` points wide, and whether the
+/// Opacity label (`label_w` wide) still fits beside it. The label and field must never slide under
+/// the dropdown: in a narrow dock (or with a long translation such as "불투명도:") the dropdown
+/// narrows first, as Photoshop's does, and only then is the label dropped, keeping the field (its
+/// tooltip names it), as with the Lock label below.
+fn blend_row_layout(avail: f32, label_w: f32, gap: f32) -> (f32, bool) {
+    // Room for a short mode name ("Normal", "표준") and the arrow; longer names are elided.
+    const MIN_BLEND: f32 = 56.0;
+    let with_label = label_w + LAYER_PCT_W + 2.0 * gap + 16.0;
+    if avail - with_label >= MIN_BLEND {
+        return ((avail - with_label.max(150.0)).max(MIN_BLEND), true);
+    }
+    ((avail - (LAYER_PCT_W + gap + 16.0)).clamp(40.0, 100.0), false)
+}
+
 fn body_text_width(ui: &egui::Ui, s: &str) -> f32 {
     let font = egui::TextStyle::Body.resolve(ui.style());
     ui.painter().layout_no_wrap(s.to_string(), font, Color32::WHITE).size().x
@@ -1668,9 +1683,8 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                 // Leave room for the Opacity label and field: a translated label ("Непрозрачность:")
                 // can be much wider than the English one, and must not slide under the dropdown.
                 let opacity_label = if t.pro { tl!("Opacity:") } else { tl!("Opacity") };
-                let right = (body_text_width(ui, opacity_label) + LAYER_PCT_W + 2.0 * ui.spacing().item_spacing.x + 16.0).max(150.0);
-                let w = ui.available_width() - right;
-                let (chosen, hovered) = widgets::dropdown_hovered(ui, "blend", &mut m, &blend_options(l.is_group()), w.max(100.0));
+                let (w, show_label) = blend_row_layout(ui.available_width(), body_text_width(ui, opacity_label), ui.spacing().item_spacing.x);
+                let (chosen, hovered) = widgets::dropdown_hovered(ui, "blend", &mut m, &blend_options(l.is_group()), w);
                 if chosen {
                     actions.push(("layer.setProps".into(), json!({"layer": l.id.0, "blend": m.label()})));
                 }
@@ -1682,7 +1696,9 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                     if r.changed {
                         actions.push(pct_action(l, "opacity", o, r.drag));
                     }
-                    label(ui, opacity_label);
+                    if show_label {
+                        label(ui, opacity_label);
+                    }
                 });
             });
         });
@@ -3029,6 +3045,35 @@ fn selection_mode_buttons(app: &mut PrismApp, ui: &mut egui::Ui) {
         }
     }
     ui.spacing_mut().item_spacing.x = 8.0;
+}
+
+#[cfg(test)]
+mod blend_row_tests {
+    use super::*;
+
+    /// The blend-mode dropdown never runs under the Opacity label and field (in the default dock
+    /// width the Korean "표준" dropdown ran under "불투명도:").
+    #[test]
+    fn blend_dropdown_leaves_room_for_the_opacity_label_and_field() {
+        let gap = 0.0;
+        let label = 52.0;
+        for avail in [140.0, 180.0, 225.0, 260.0, 335.0, 520.0] {
+            let (w, show) = blend_row_layout(avail, label, gap);
+            let right = if show { label + LAYER_PCT_W + 2.0 * gap + 16.0 } else { LAYER_PCT_W + gap + 16.0 };
+            assert!(w + right <= avail + 0.01 || w <= 40.0, "avail {avail}: dropdown {w} + {right}");
+        }
+        // The default dock (about 225 pt) keeps the label and narrows the dropdown, also with the
+        // Korean label as measured in the app (about 63 pt).
+        assert_eq!(blend_row_layout(225.0, label, gap), (75.0, true));
+        let (w, show) = blend_row_layout(225.0, 63.0, gap);
+        assert!(show && (w - 66.0).abs() < 0.01, "{w} {show}");
+        // A wide panel keeps the old layout.
+        assert_eq!(blend_row_layout(335.0, 40.0, gap), (185.0, true));
+        // Too narrow for the label: it is dropped, the field stays.
+        assert!(!blend_row_layout(180.0, label, gap).1);
+        let (w, _) = blend_row_layout(f32::NAN, label, gap);
+        assert!(w.is_nan() || (40.0..=100.0).contains(&w));
+    }
 }
 
 #[cfg(test)]

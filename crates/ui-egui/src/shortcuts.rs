@@ -240,7 +240,17 @@ pub fn clipboard_keys(ctx: &egui::Context, typing: bool, raw: &mut egui::RawInpu
     raw.events = out;
 }
 
+/// Remembers the current tool as its key group's last-used tool (`UiState::group_tools`), however
+/// it was chosen (key, toolbar, flyout, menu or control channel).
+fn remember_group_tool(app: &mut PrismApp) {
+    let tool = app.ui.tool;
+    if app.ui.group_tools.get(&tool.key()) != Some(&tool) {
+        app.ui.group_tools.insert(tool.key(), tool);
+    }
+}
+
 pub fn handle(app: &mut PrismApp, ctx: &egui::Context) {
+    remember_group_tool(app);
     // Camera Raw is modal like Photoshop's filter dialog: no application shortcut (Save, Undo,
     // tools) runs beneath it, and it handles its own keys (Y, U, O, S). Unlike the other dialogs
     // below it covers the canvas, so canvas zoom keys are blocked too.
@@ -420,8 +430,10 @@ pub fn handle(app: &mut PrismApp, ctx: &egui::Context) {
                 app.ui.tool = match group.iter().position(|x| *x == app.ui.tool) {
                     Some(i) if shift_switch && !cycle_shift => group[i],
                     Some(i) => group[(i + 1) % group.len()],
-                    None => group[0],
+                    // From another group: the group's last-used tool, the one its toolbar slot shows.
+                    None => app.ui.group_tools.get(&t.key()).copied().filter(|x| group.contains(x)).unwrap_or(group[0]),
                 };
+                remember_group_tool(app);
                 return;
             }
         }

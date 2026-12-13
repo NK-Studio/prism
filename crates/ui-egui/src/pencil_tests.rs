@@ -171,3 +171,35 @@ fn b_cycles_brush_pencil_and_mixer_brush() {
     assert_eq!(Tool::from_name("pencil"), Some(Tool::Pencil));
     assert_eq!(Tool::from_name("mixerBrush"), Some(Tool::MixerBrush));
 }
+
+/// A tool key pressed from another group selects that group's last-used tool (the one its
+/// toolbar slot shows), as Photoshop does: Pencil, Marquee, then B is the Pencil again.
+#[test]
+fn tool_key_returns_to_the_groups_last_tool() {
+    let mut h = Harness::builder().with_size(vec2(1280.0, 800.0)).with_max_steps(64).build_eframe(|cc| {
+        PrismApp::setup_context(&cc.egui_ctx, Default::default());
+        let mut app = PrismApp::new(prism_engine::Session::new(), Default::default());
+        app.run("file.new", json!({"width": 200, "height": 120})).unwrap();
+        app
+    });
+    let press = |h: &mut Harness<'_, PrismApp>, key: Key| {
+        h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+        h.event(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+    };
+    // Chosen from the toolbar flyout (or anywhere else), not with the key.
+    h.state_mut().ui.tool = Tool::Pencil;
+    h.run_steps(2);
+    press(&mut h, Key::M);
+    assert_eq!(h.state().ui.tool, Tool::RectMarquee);
+    press(&mut h, Key::B);
+    assert_eq!(h.state().ui.tool, Tool::Pencil, "B brings back the group's last tool");
+    // With Use Shift Key for Tool Switch too.
+    h.state_mut().session.edit_prefs(|p| p.tools.use_shift_key_for_tool_switch = true);
+    h.state_mut().ui.tool = Tool::MixerBrush;
+    h.run_steps(2);
+    press(&mut h, Key::V);
+    assert_eq!(h.state().ui.tool, Tool::Move);
+    press(&mut h, Key::B);
+    assert_eq!(h.state().ui.tool, Tool::MixerBrush);
+}

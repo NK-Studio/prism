@@ -672,3 +672,37 @@ fn notices_render_without_panicking() {
     out.textures_delta.clear();
     assert_eq!(app.ui.notices.len(), 2);
 }
+
+#[test]
+fn file_new_offers_the_next_free_untitled_name() {
+    let (mut app, _) = app_with(Vec::new());
+    assert_eq!(app.new_document_fields()["name"], "Untitled-1");
+    let name = app.new_document_fields()["name"].clone();
+    app.run("file.new", json!({"name": name, "width": 8, "height": 8})).unwrap();
+    // Beside an open Untitled-1, File › New offers Untitled-2, not a second Untitled-1.
+    assert_eq!(app.new_document_fields()["name"], "Untitled-2");
+    app.run("file.new", json!({"name": "Untitled-2", "width": 8, "height": 8})).unwrap();
+    assert_eq!(app.new_document_fields()["name"], "Untitled-3");
+}
+
+#[test]
+fn save_as_renames_the_document_and_undo_keeps_the_name() {
+    let (mut app, written) = app_with(Vec::new());
+    let ctx = egui::Context::default();
+    app.run("file.new", json!({"name": "Untitled-1", "width": 8, "height": 8})).unwrap();
+    app.run("layer.new.layer", json!({})).unwrap();
+    menus::invoke(&mut app, &ctx, "file.saveAs", json!({"path": "/pics/card.psd"})).unwrap();
+    assert_eq!(written.borrow().len(), 1);
+    let st = app.session.active().unwrap();
+    assert_eq!((st.doc.name.as_str(), st.path.as_deref(), st.revision == st.saved_revision), ("card.psd", Some("/pics/card.psd"), true));
+    // The name is the file's, not a history state: undoing past the save keeps it.
+    assert!(app.session.undo());
+    assert_eq!(app.session.active().unwrap().doc.name, "card.psd");
+    assert!(app.session.redo());
+    assert_eq!(app.session.active().unwrap().doc.name, "card.psd");
+    // Save a Copy leaves the document's name and path alone.
+    app.run("file.new", json!({"name": "Untitled-1", "width": 8, "height": 8})).unwrap();
+    app.write_document("/pics/copy.png".into(), &crate::ExportSettings::default(), true).unwrap();
+    let st = app.session.active().unwrap();
+    assert_eq!((st.doc.name.as_str(), st.path.as_deref()), ("Untitled-1", None));
+}

@@ -170,6 +170,17 @@ pub(crate) fn active_layer_of(s: &Session) -> std::result::Result<&prism_doc::La
     d.active_layer.and_then(|id| d.doc.layer(id)).ok_or_else(|| "no active layer".into())
 }
 
+/// `restored` (a history state) under `current`'s name: the name is the document's file, not
+/// part of its history, so undoing past a Save As keeps the tab's new name, as in Photoshop.
+fn keep_name(restored: Arc<Document>, current: &Document) -> Arc<Document> {
+    if restored.name == current.name {
+        return restored;
+    }
+    let mut doc = Arc::unwrap_or_clone(restored);
+    doc.name = current.name.clone();
+    Arc::new(doc)
+}
+
 /// Per-document editing state.
 #[derive(Clone, Debug)]
 pub struct DocState {
@@ -555,7 +566,7 @@ impl Session {
                 // Pixels this step can have touched, so the canvas recomposites only that
                 // (it recomposited everything before).
                 let damage = layer_multi_cmds::step_damage(&d, &st.doc);
-                st.doc = d;
+                st.doc = keep_name(d, &st.doc);
                 restore_target(st, layers);
                 st.revision += 1;
                 st.last_damage = damage;
@@ -574,7 +585,7 @@ impl Session {
         match st.history.redo(st.doc.clone()) {
             Some((d, layers)) => {
                 let damage = layer_multi_cmds::step_damage(&st.doc, &d);
-                st.doc = d;
+                st.doc = keep_name(d, &st.doc);
                 restore_target(st, layers);
                 st.revision += 1;
                 st.last_damage = damage;

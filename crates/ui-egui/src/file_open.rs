@@ -83,6 +83,12 @@ impl PrismApp {
         if !is_template(name) {
             return name.to_string();
         }
+        self.next_untitled_name()
+    }
+
+    /// The first "Untitled-N" no open (or opening) document has: the name File › New and a
+    /// template start with, as in Photoshop.
+    pub(crate) fn next_untitled_name(&self) -> String {
         untitled_name(tl!("Untitled"), |n| self.session.documents().iter().any(|d| d.doc.name == n) || self.jobs.opens.iter().any(|o| o.name == n))
     }
 

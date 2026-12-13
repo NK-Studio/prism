@@ -1092,8 +1092,7 @@ impl PrismApp {
         let write = self.services.write.as_mut().ok_or("no writer configured")?;
         write(&path, &bytes)?;
         if !copy && let Some(st) = self.session.active_mut() {
-            st.path = Some(path.clone());
-            st.saved_revision = st.revision;
+            bind_saved_path(st, &path);
         }
         self.ui.status = format!("Saved {path}");
         // "Save Document" script events and File › Generate › Image Assets.
@@ -1127,8 +1126,7 @@ impl PrismApp {
         let write = self.services.automation_write.as_mut().ok_or("automation write authority is not configured")?;
         write(&target, &bytes)?;
         if let Some(state) = self.session.active_mut() {
-            state.path = Some(target.clone());
-            state.saved_revision = state.revision;
+            bind_saved_path(state, &target);
         }
         self.ui.status = format!("Saved {target}");
         self.ui.status_error = false;
@@ -1785,6 +1783,18 @@ impl PrismApp {
     }
 }
 
+/// A save (not a copy) binds the document to the file written: it is clean, File › Save writes
+/// there, and its tab takes the file's name, as Photoshop's Save As renames "Untitled-1" to
+/// "card.psd". Undo keeps the name ([`Session::undo`]).
+fn bind_saved_path(st: &mut prism_engine::DocState, path: &str) {
+    st.path = Some(path.to_string());
+    st.saved_revision = st.revision;
+    let name = file_open::display_name(path);
+    if st.doc.name != name {
+        std::sync::Arc::make_mut(&mut st.doc).name = name;
+    }
+}
+
 fn clip_signature(w: u32, h: u32, px: &[u8]) -> u64 {
     let mut sig = (w as u64) << 32 | h as u64;
     for b in px.iter().step_by(997) {
@@ -1814,6 +1824,8 @@ impl PrismApp {
     /// the OS clipboard is read here, as for a paste.
     pub(crate) fn new_document_fields(&mut self) -> serde_json::Map<String, serde_json::Value> {
         let mut f = crate::state::UiState::new_document_fields();
+        // The next free "Untitled-N", not always "Untitled-1" beside an open Untitled-1.
+        f.insert("name".into(), serde_json::json!(self.next_untitled_name()));
         self.import_os_clipboard();
         if let Some(c) = self.session.clipboard.as_ref().filter(|c| !c.bounds.is_empty()) {
             crate::new_doc_ui::set_clipboard(&mut f, c.bounds.width(), c.bounds.height());

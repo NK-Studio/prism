@@ -1035,6 +1035,10 @@ pub struct UiState {
     pub csp_tool: crate::csp_tools::CspTool,
     #[serde(default)]
     pub csp_sub_tools: std::collections::BTreeMap<crate::csp_tools::CspTool, String>,
+    /// The tool last used in each tool-key group (`B`: Brush, Pencil, Color Replacement, Mixer
+    /// Brush…): pressing the key from another group brings it back, as Photoshop's toolbar does.
+    #[serde(default)]
+    pub group_tools: std::collections::BTreeMap<char, Tool>,
     /// Brushes panel: collapsed groups and the search filter.
     #[serde(default)]
     pub brushes_panel: crate::brush_panel::BrushesPanelState,
@@ -1148,6 +1152,7 @@ impl Default for UiState {
             tools: Default::default(),
             csp_tool: Default::default(),
             csp_sub_tools: Default::default(),
+            group_tools: Default::default(),
             brushes_panel: Default::default(),
             selection_mode: 0,
             tool_options: ToolOptions::default(),
