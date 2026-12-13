@@ -313,10 +313,35 @@ Secrets live in two repository environments (*Settings → Environments*):
 - **`macos-signing`**, deployment branch `main`: the `APPLE_*` and
   `KEYCHAIN_PASSWORD` secrets below, and nothing else. The macOS jobs of `release.yml` and of
   `build.yml` (signed Apple Silicon builds of every `main` push) declare it.
-- **`release`**, deployment branch `release` only (the branch is retired; the environment only matters if `release.yml` is revived): everything else (Windows signing, the update
-  feed's `PRISM_UPDATE_SECRET_KEY` and `UPDATE_SITE_TOKEN`). The other jobs in `release.yml`
-  that sign or publish declare it (the FreeBSD job signs nothing and does not), so nothing on
-  `main` can read the update key.
+- **`release`**, deployment branch `release` only: retired with the branch and no longer
+  exists; it only matters if `release.yml` is revived (Windows signing secrets would go there).
+
+The update feed's two secrets are **repository secrets** (*Settings → Secrets and variables →
+Actions*), read by the `GitHub Release` job of `build.yml`:
+
+| Secret | What it is | Used for |
+|---|---|---|
+| `PRISM_UPDATE_SECRET_KEY` | the minisign secret key, the contents of `~/prism-update.key` on the maintainer's Mac (made once by `cargo xtask update keygen`) | signs `stable/latest.json`; installed copies check that signature against `packaging/update/public.key` compiled into them and refuse anything else |
+| `UPDATE_SITE_TOKEN` | a fine-grained token with Contents read/write on NK-Studio/prism-updates only | pushes the signed feed to the site repository, which Cloudflare deploys (`GITHUB_TOKEN` can only write to this repository) |
+
+The feed key is **not** the Apple signing key: `APPLE_CERTIFICATE` signs the app and DMG for
+macOS, the minisign key signs the feed for Prism's updater, and neither can stand in for the
+other. Keep the same minisign key for good: with a new one, installed copies reject every feed.
+Set them once from the Mac that holds the key:
+
+```sh
+gh secret set PRISM_UPDATE_SECRET_KEY -R NK-Studio/prism < ~/prism-update.key
+gh secret set UPDATE_SITE_TOKEN -R NK-Studio/prism      # paste the token
+gh workflow run build.yml -R NK-Studio/prism --ref main  # publishes the feed if it lags
+```
+
+Without them the GitHub Release still goes out and the job warns "Update feed not published";
+`packaging/publish-update.sh` from the Mac is the manual fallback. The belt's `secrets` step
+checks both are set.
+
+**Status (2026-12-14):** neither feed secret is set yet. 1.6.2 is on GitHub Releases, but the
+live feed still reports 1.5.1, so installed copies don't see 1.6.1 or 1.6.2. The 1.6.2 belt
+waits at its `secrets` step: set both secrets, rerun `Build`, then `cargo xtask release done`.
 
 Each secret is optional. If one is missing, that platform's artifacts are unsigned and
 the run shows a `::warning::`.
