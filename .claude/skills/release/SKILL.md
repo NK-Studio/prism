@@ -1,6 +1,6 @@
 ---
 name: release
-description: Walk the maintainer through a local Prism release, one step at a time, with the conveyor belt in `cargo xtask release` (packaging/release/pipeline.json, progress in log/release/state.json). Use when they ask what to do next for a release or deploy ("배포 다음 뭐해?", "릴리즈 시작", "what's next for the release"), say a release step is finished ("완료했어", "done", "빌드 끝났어"), want to skip a step, go back, or start a new version.
+description: Walk the maintainer through a Prism release (built and published by GitHub Actions), one step at a time, with the conveyor belt in `cargo xtask release` (packaging/release/pipeline.json, progress in log/release/state.json). Use when they ask what to do next for a release or deploy ("배포 다음 뭐해?", "릴리즈 시작", "what's next for the release"), say a release step is finished ("완료했어", "done", "빌드 끝났어"), want to skip a step, go back, or start a new version.
 ---
 
 # Prism release conveyor belt
@@ -45,32 +45,23 @@ previous step (repeat to go further back).
 
 ## Background the steps rely on
 
-- **Release packages always come from GitHub Actions, never from a build on this Mac.** Only the
-  `Build` workflow (build.yml) is on. Every push to main packages macOS aarch64 (Developer ID
-  signed, notarized, embedded fonts) and Windows x64 as run artifacts; the belt takes both from the
-  run of the version commit (`gh run download <run id> --repo NK-Studio/prism --name
-  prism-macos-aarch64 --dir dist/release`, then `--name prism-windows-x64`). Do not run RustRover
-  "Prism Package (macOS)" or `packaging/macos/package.sh` for a release: that build is ad-hoc signed
-  (1.4.0–1.4.2 and the first 1.4.3 upload went out that way by mistake; signed installs refuse such
-  an update). The belt's macOS step checks the DMG is notarized. Release/Publish workflows are off,
-  so only the publishing (the feed and the GitHub Release) stays local.
-- First-time installs come from the public GitHub Release `v<version>` of NK-Studio/prism: the
-  `.dmg` (open it, drag Prism onto Applications), like Ramus. `publish-feed` uploads it together
-  with the update packages and checks it's on the release.
-- The Actions build is signed with the Developer ID (Team 9PA2HRW995). Installed copies of a
-  signed build accept only updates with the same Team ID; ad-hoc copies accept either.
-- Publishing: RustRover "Prism Publish Update (dry run)" then "Prism Publish Update",
-  or `packaging/publish-update.sh`. It signs with `~/prism-update.key`, uploads the `.app.zip` /
-  `.msi` update packages and the `.dmg` installer to the GitHub Release `v<version>` of NK-Studio/prism
-  (creating it from the pushed tag, notes from `packaging/release/notes.md`), force-pushes a single commit to NK-Studio/prism-updates (as
-  the `NK-Studio` gh account) and waits for the feed on Cloudflare
-  (https://prism-updates.a62201631.workers.dev/stable/latest.json) to report the version. The
-  packages are on GitHub because Cloudflare's static assets stop at 25 MiB per file.
-- 1.2.0 reads the old Vercel feed, which no longer exists: for the first release after 1.2.0, skip
-  `check-update` and tell users to install it by hand.
-- The first release that contains in-app updates can't reach anyone through the updater: skip
-  `check-update` for it and tell users to install it by hand.
-- Details: docs/releasing.md › In-app updates.
+- **GitHub Actions does the release.** A push to `main` runs `Build` (build.yml): macOS Apple
+  silicon (Developer ID signed, notarized, checked by "Verify signatures and notarization",
+  embedded fonts) and Windows x64 (unsigned). Its `GitHub Release` job then, once per version
+  (`[workspace.package] version` in Cargo.toml with no release yet), tags the built commit
+  `v<version>`, publishes the GitHub Release with the packages (notes from
+  `packaging/release/notes.md`) and, when the live feed doesn't report the version, signs
+  `stable/latest.json` (with the changes.toml table) and pushes NK-Studio/prism-updates.
+  Cloudflare serves it at https://prism-updates.a62201631.workers.dev/stable/latest.json.
+- So the belt's local work is: version, changes.toml, push. The rest is waiting and checking.
+  Never build release packages locally, never run `spctl`-style checks locally (the belt works on
+  Windows too), and never create the release by hand unless a run predates the release job.
+- The feed needs repository secrets `PRISM_UPDATE_SECRET_KEY` and `UPDATE_SITE_TOKEN`; without
+  them the release still goes out and the feed is skipped with a warning. Rerun after setting
+  them: `gh workflow run build.yml -R NK-Studio/prism --ref main`.
+- Pushing: the default git credential on the Windows machine (`hykim-nk`) can't write to
+  NK-Studio/prism; the `gh` account `NK-Studio` can. Ask before any push.
+- Details: docs/releasing.md.
 
 ## Changing the belt
 

@@ -1,87 +1,94 @@
 {
   "schema": 1,
-  "about": "Local release conveyor belt, driven by `cargo xtask release` (xtask/src/release.rs). Each step says what to do; `done` runs its checks before moving on. {version} is replaced by the release version. Progress lives in log/release/state.json (not committed).",
+  "about": "Release conveyor belt, driven by `cargo xtask release` (xtask/src/release.rs). Each step says what to do; `done` runs its checks before moving on. {version} is replaced by the release version. Progress lives in log/release/state.json (not committed). GitHub Actions does the building, signing, notarizing, the GitHub Release and the update feed (build.yml, job `release`); this belt prepares the push and checks each result. Works from macOS or Windows (checks run in `sh`, Git Bash on Windows).",
   "steps": [
     {
       "id": "version",
       "title": "Set the version",
       "do": [
-        "Make sure the work for this release is merged into main and checked out.",
+        "Make sure the work for this release is on develop and the tree builds.",
         "Set the version: `cargo xtask version set {version}` (updates Cargo.toml and Cargo.lock)."
       ],
       "verify": [{ "kind": "cargoVersion" }]
     },
     {
-      "id": "commit",
-      "title": "Commit and push the version bump",
+      "id": "changes",
+      "title": "Write what changed",
       "do": [
-        "Commit Cargo.toml and Cargo.lock: `git commit -am \"Prism {version}\"`.",
-        "Push main."
+        "Add a [\"{version}\"] table at the top of packaging/release/changes.toml: one short line per change a user would notice, in `ko` and `en` (same count), plain text, at most 24 lines.",
+        "Source: `git log --oneline v<previous>..HEAD` (feat/fix commits). The Software Update window shows this list; without it only the Release Notes link."
       ],
-      "verify": [{ "kind": "gitClean", "paths": ["Cargo.toml", "Cargo.lock"] }]
+      "verify": [{ "kind": "command", "run": "grep -q '^\\[\"{version}\"\\]' packaging/release/changes.toml" }]
     },
     {
-      "id": "build-macos",
-      "title": "Get the macOS packages from GitHub Actions",
+      "id": "secrets",
+      "title": "Check the Actions secrets",
       "do": [
-        "Release builds are never made on this Mac: the push of the version commit runs the GitHub Actions `Build` workflow (build.yml), which builds macOS Apple silicon with the embedded fonts, signs it with the Developer ID and notarizes it. Wait for it: `gh run list --repo NK-Studio/prism --workflow build.yml --limit 3` (its head must be the version commit).",
-        "Download its macOS artifact into dist/release/: `gh run download <run id> --repo NK-Studio/prism --name prism-macos-aarch64 --dir dist/release`.",
-        "A package built here (RustRover \"Prism Package (macOS)\", `packaging/macos/package.sh`) is ad-hoc signed and has no embedded fonts: fine for trying things, never for a release. This step refuses it.",
-        "Output: dist/release/prism-{version}-macos-aarch64.dmg and .app.zip, signed and notarized."
+        "The release job needs these repository secrets (Settings › Secrets and variables › Actions) to publish the in-app update feed: PRISM_UPDATE_SECRET_KEY (contents of ~/prism-update.key) and UPDATE_SITE_TOKEN (can push to NK-Studio/prism-updates).",
+        "Set them once: `gh secret set PRISM_UPDATE_SECRET_KEY -R NK-Studio/prism < ~/prism-update.key`, `gh secret set UPDATE_SITE_TOKEN -R NK-Studio/prism`. macOS signing secrets live in the `macos-signing` environment.",
+        "Without them the GitHub Release still goes out, but the feed is skipped with a warning."
       ],
       "verify": [
-        { "kind": "files", "paths": ["dist/release/prism-{version}-macos-*.app.zip", "dist/release/prism-{version}-macos-*.dmg"] },
-        { "kind": "command", "run": "spctl -a -vv -t open --context context:primary-signature dist/release/prism-{version}-macos-aarch64.dmg 2>&1 | grep -q 'source=Notarized Developer ID'" }
+        { "kind": "command", "run": "gh secret list -R NK-Studio/prism --json name --jq '.[].name' | grep -qx PRISM_UPDATE_SECRET_KEY" },
+        { "kind": "command", "run": "gh secret list -R NK-Studio/prism --json name --jq '.[].name' | grep -qx UPDATE_SITE_TOKEN" }
+      ]
+    },
+    {
+      "id": "push",
+      "title": "Commit and push to main",
+      "do": [
+        "Commit Cargo.toml, Cargo.lock and packaging/release/changes.toml: `git commit -am \"{version}\"`.",
+        "Push develop, then main: `git push origin develop` and `git push origin develop:main` (as an account with write access to NK-Studio/prism).",
+        "The push to main starts the `Build` workflow."
+      ],
+      "verify": [
+        { "kind": "gitClean", "paths": ["Cargo.toml", "Cargo.lock", "packaging/release/changes.toml"] },
+        { "kind": "command", "run": "git fetch -q origin main && git merge-base --is-ancestor HEAD origin/main" }
+      ]
+    },
+    {
+      "id": "build-release",
+      "title": "Wait for the Build run and the GitHub Release",
+      "do": [
+        "Watch the run of the version commit: `gh run list -R NK-Studio/prism -w build.yml -L 3`, then `gh run watch <run id> -R NK-Studio/prism` (about 20 minutes).",
+        "It builds macOS (signed, notarized, checked by \"Verify signatures and notarization\") and Windows x64, then the `GitHub Release` job tags the commit v{version} and publishes the release with the packages.",
+        "If a job fails: `gh run view <run id> -R NK-Studio/prism --log-failed`, fix, push again (back to the previous step with `cargo xtask release back` if the version commit changes)."
+      ],
+      "verify": [
+        { "kind": "command", "run": "gh release view v{version} -R NK-Studio/prism --json assets --jq '.assets[].name' | grep -q '^prism-{version}-macos-aarch64[.]dmg$'" },
+        { "kind": "command", "run": "gh release view v{version} -R NK-Studio/prism --json assets --jq '.assets[].name' | grep -q '^prism-{version}-macos-aarch64[.]app[.]zip$'" },
+        { "kind": "command", "run": "gh release view v{version} -R NK-Studio/prism --json assets --jq '.assets[].name' | grep -q '^prism-{version}-windows-x64[.]msi$'" }
+      ]
+    },
+    {
+      "id": "feed",
+      "title": "Check the in-app update feed",
+      "do": [
+        "The same release job signs stable/latest.json and pushes NK-Studio/prism-updates; Cloudflare deploys it within a minute or two.",
+        "If the run warned \"Update feed not published\", set the secrets (step `secrets`) and rerun: `gh workflow run build.yml -R NK-Studio/prism --ref main`.",
+        "Fallback from a machine with ~/prism-update.key: `packaging/publish-update.sh`."
+      ],
+      "verify": [
+        { "kind": "urlJson", "url": "https://prism-updates.a62201631.workers.dev/stable/latest.json", "field": "version", "equals": "{version}" }
       ]
     },
     {
       "id": "smoke-test",
-      "title": "Try the built app",
+      "title": "Try the released app",
+      "optional": true,
       "do": [
-        "Open dist/release/prism-{version}-macos-*.dmg (the one from GitHub Actions), drag Prism to Applications, launch it.",
+        "Install from https://github.com/NK-Studio/prism/releases/tag/v{version} (macOS: open the DMG, drag Prism onto Applications; Windows: run the MSI).",
         "Help › About Prism shows {version}. Open a PSD, paint a stroke, save a copy, quit."
       ],
       "verify": []
-    },
-    {
-      "id": "build-windows",
-      "title": "Build the Windows installer",
-      "optional": true,
-      "do": [
-        "The same `Build` run as the macOS packages also packages Windows x64 (unsigned).",
-        "Download its Windows artifact into dist/release/: `gh run download <run id> --repo NK-Studio/prism --name prism-windows-x64 --dir dist/release` (or Actions › the run › Artifacts › prism-windows-x64, unzipped into dist/release/).",
-        "Skip this step (`cargo xtask release skip`) to ship macOS only."
-      ],
-      "verify": [{ "kind": "files", "paths": ["dist/release/prism-{version}-windows-*.msi"] }]
-    },
-    {
-      "id": "tag",
-      "title": "Tag the release",
-      "do": ["`git tag v{version}` on the version commit, then `git push origin v{version}`."],
-      "verify": [{ "kind": "command", "run": "git rev-parse -q --verify refs/tags/v{version}" }]
-    },
-    {
-      "id": "publish-feed",
-      "title": "Publish the release and the in-app update",
-      "do": [
-        "RustRover: run \"Prism Publish Update (dry run)\" and check the printed feed and file list, then run \"Prism Publish Update\".",
-        "Terminal: `packaging/publish-update.sh` (add `--min-supported X.Y.Z` to send older versions to a manual download).",
-        "It signs the feed with ~/prism-update.key, uploads the .app.zip/.msi update packages and the first-install .dmg to the public GitHub Release v{version} (creating it from the tag, with packaging/release/notes.md as its notes), pushes NK-Studio/prism-updates and waits until Cloudflare serves {version}.",
-        "New users install from that release: https://github.com/NK-Studio/prism/releases/tag/v{version} (open the DMG, drag Prism onto Applications)."
-      ],
-      "verify": [
-        { "kind": "urlJson", "url": "https://prism-updates.a62201631.workers.dev/stable/latest.json", "field": "version", "equals": "{version}" },
-        { "kind": "command", "run": "gh release view v{version} --repo NK-Studio/prism --json assets --jq '.assets[].name' | grep '^prism-{version}-macos-.*[.]dmg$'" }
-      ]
     },
     {
       "id": "check-update",
       "title": "Check the update reaches users",
       "optional": true,
       "do": [
-        "On a Mac with the previous Prism (one that has in-app updates): Help › Check for Updates… finds {version}.",
-        "Update → Restart to Update; Prism reopens and Help › About Prism shows {version}.",
-        "Skip for the first release with in-app updates: no installed copy can update yet. Also skip for the first release after 1.2.0: 1.2.0 reads the retired Vercel feed, so its users install that release by hand."
+        "On a machine with the previous Prism: Help › Check for Updates… finds {version} and lists the changes from changes.toml.",
+        "Update → Restart to Update; Prism reopens and Help › About Prism shows {version}."
       ],
       "verify": []
     }

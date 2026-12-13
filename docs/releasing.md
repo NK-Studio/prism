@@ -2,10 +2,11 @@
 
 Releases are cut from `main`. Day-to-day work lands on `develop`; merging `develop` into `main`
 and pushing runs the GitHub Actions `Build` workflow (`.github/workflows/build.yml`), which
-builds the signed, notarized macOS Apple silicon package and the Windows x64 package. The
-release belt (`cargo xtask release`, below under *Release checklist*) takes both packages from
-that run, tags the version commit and publishes the GitHub Release and the update feed from this
-machine. There is no `release` branch any more (retired 2026-11-18), and `release.yml` is
+builds the signed, notarized macOS Apple silicon package and the Windows x64 package. When the
+version in `Cargo.toml` has no GitHub Release yet, the same run's `GitHub Release` job tags the
+commit, publishes the release with those packages and publishes the in-app update feed. The
+release belt (`cargo xtask release`, below under *Release checklist*) walks the local part
+(version, changes, push) and checks each result. There is no `release` branch any more (retired 2026-11-18), and `release.yml` is
 disabled.
 
 This is Prism's implementation of the shared
@@ -32,11 +33,13 @@ and ids stay lowercase (`prism-<version>-<platform>-<arch>.<ext>`, `com.nkstudio
    cargo xtask version set 1.7.0       # or 1.7.0-rc.1; updates Cargo.toml and Cargo.lock
    ```
 
-   Commit `Cargo.toml` + `Cargo.lock` with the version as the message (`1.7.0`) and push `main`.
-3. **Wait for `Build`** on the version commit (about 15 to 25 minutes):
-   `gh run list --workflow build.yml --limit 3`.
-4. **Tag** the version commit, `git tag v1.7.0 && git push origin v1.7.0`, then follow the
-   belt for the installers, the GitHub Release and the update feed.
+3. **Write what changed** in `packaging/release/changes.toml` (see *In-app updates*).
+   Commit `Cargo.toml`, `Cargo.lock` and `changes.toml` with the version as the message
+   (`1.7.0`) and push `main`.
+4. **Wait for `Build`** on the version commit (about 15 to 25 minutes):
+   `gh run list --workflow build.yml --limit 3`. Its `GitHub Release` job tags `v1.7.0`,
+   publishes the release and, with the `PRISM_UPDATE_SECRET_KEY` and `UPDATE_SITE_TOKEN`
+   repository secrets set, the update feed. Nothing to tag or upload by hand.
 5. **Merge `main` back into `develop`** so the version bump is there too.
 
 `cargo xtask release start X.Y.Z` walks these steps with checks (see *Release checklist*).
