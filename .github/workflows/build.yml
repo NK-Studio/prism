@@ -171,3 +171,60 @@ jobs:
             --notes-file notes.md \
             $prerelease \
             dist/release/prism-*
+      # In-app update feed: when the live feed doesn't report this version yet, sign
+      # stable/latest.json for this release's packages and push it to the site repository
+      # (Cloudflare deploys it). Needs repository secrets PRISM_UPDATE_SECRET_KEY (minisign secret
+      # key, `cargo xtask update keygen`) and UPDATE_SITE_TOKEN (can push to the site repository);
+      # without them it warns and skips. docs/releasing.md › In-app updates.
+      - name: Check the update feed
+        id: feed
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          HAS_KEY: ${{ secrets.PRISM_UPDATE_SECRET_KEY != '' && secrets.UPDATE_SITE_TOKEN != '' }}
+        run: |
+          live="$(curl -fsSL "https://prism-updates.a62201631.workers.dev/stable/latest.json" | sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p' || true)"
+          echo "Live feed: ${live:-unknown}"
+          case "$VERSION" in *-*) echo "Pre-release: the stable feed is left alone."; echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
+          if [ "$live" = "$VERSION" ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::Update feed not published: set the PRISM_UPDATE_SECRET_KEY and UPDATE_SITE_TOKEN repository secrets."
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.feed.outputs.publish == 'true'
+      - name: Download the update packages
+        if: steps.feed.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          mkdir -p packages
+          gh release download "v$VERSION" --dir packages --pattern "prism-$VERSION-macos-*.app.zip" --pattern "prism-$VERSION-windows-*.msi"
+          ls -l packages
+      - name: Check out the update site
+        if: steps.feed.outputs.publish == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.UPDATE_SITE_REPO || 'NK-Studio/prism-updates' }}
+          token: ${{ secrets.UPDATE_SITE_TOKEN }}
+          path: site
+      - name: Write, sign and push the feed
+        if: steps.feed.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          PRISM_UPDATE_SECRET_KEY: ${{ secrets.PRISM_UPDATE_SECRET_KEY }}
+        run: |
+          cargo xtask update publish --site site --dist packages --version "$VERSION" \
+            --packages-url "https://github.com/$GH_REPO/releases/download/v$VERSION" \
+            --notes-url "https://github.com/$GH_REPO/releases/tag/v$VERSION" \
+            --download-url "https://github.com/$GH_REPO/releases/tag/v$VERSION"
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # One commit, force-pushed: the site repository holds only the files being served.
+          branch="$(git rev-parse --abbrev-ref HEAD)"
+          git checkout --orphan publish
+          git add -A
+          git commit -m "Prism $VERSION"
+          git push --force origin "publish:$branch"
+          { echo "Published **Prism $VERSION** to the update feed:"; echo '```json'; cat stable/latest.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
