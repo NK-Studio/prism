@@ -561,6 +561,43 @@ fn copy_with_the_mask_targeted_copies_the_mask() {
     assert_eq!(copied(&mut h), [0.0, 1.0, 0.0, 1.0], "the layer");
 }
 
+/// The fill keys and the Fill dialog fill an adjustment layer's mask, and a targeted mask.
+#[test]
+fn fill_takes_the_mask() {
+    for (make, target) in [("layer.newAdjustmentLayer.invert", false), ("layer.newAdjustmentLayer.invert", true), ("layer.newFillLayer.solidColor", true)] {
+        let mut h = harness();
+        put_focus(&mut h, Place::Canvas);
+        for (cmd, p) in [
+            ("select.deselect", json!({})),
+            (make, json!({})),
+            ("tools.setColors", json!({"foreground": "#000000", "background": "#ffffff"})),
+            ("select.rect", json!({"x": 4, "y": 4, "width": 8, "height": 8})),
+        ] {
+            h.state_mut().session.execute(cmd, p).unwrap();
+        }
+        if target {
+            h.state_mut().session.execute("select.deselect", json!({})).unwrap();
+            h.state_mut().session.execute("layer.layerMask.revealAll", json!({})).unwrap();
+            h.state_mut().session.execute("select.rect", json!({"x": 4, "y": 4, "width": 8, "height": 8})).unwrap();
+        }
+        h.state_mut().ui.mask_target = target;
+        h.run_steps(2);
+        let mask = |h: &Harness<'_, PrismApp>| {
+            let st = h.state().session.active().unwrap();
+            let m = st.doc.layer(st.active_layer.unwrap()).unwrap().mask.clone().unwrap();
+            (m.value(6, 6), m.value(20, 20))
+        };
+        press(&mut h, "Alt+Backspace");
+        assert_eq!(mask(&h), (0.0, 1.0), "{make} {target}");
+        press(&mut h, "Cmd+Backspace");
+        assert_eq!(mask(&h), (1.0, 1.0), "{make} {target}");
+        crate::menus::invoke(h.state_mut(), &egui::Context::default(), crate::fill_ui::COMMAND, json!({})).unwrap();
+        let fields = h.state().ui.dialogs.iter().find(|d| crate::fill_ui::owns(&d.fields)).unwrap().fields.clone();
+        crate::fill_ui::confirm(h.state_mut(), &fields).unwrap();
+        assert_eq!(mask(&h), (0.0, 1.0), "{make} {target}: the dialog");
+    }
+}
+
 /// A selection keeps Edit › Clear: the selected pixels go, the layer stays.
 #[test]
 fn delete_with_a_selection_clears_it() {

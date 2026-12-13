@@ -79,6 +79,12 @@ Copy Merged takes the composite, or that channel of it as a grey image when a si
 is targeted; a targeted mask makes no difference. It is greyed without a selection, on an alpha
 channel and in Quick Mask mode.
 
+Edit › Fill and the fill keys also fill the mask of an adjustment layer, and a targeted mask of any
+layer or group, with the grey of the contents at the mode and opacity given. They are greyed on a
+hidden layer and on one without a mask, and refused when the layer is fully locked ("Could not
+complete the command because the layer is locked"); unlike Clear, they take the mask of a layer whose
+pixels alone are locked.
+
 ## In Prism
 
 - `crates/engine/src/refusal.rs` decides and words refusals. They run before a command's own
@@ -95,13 +101,15 @@ channel and in Quick Mask mode.
 ## Differences kept on purpose
 
 - Where Photoshop greys a command and its key does nothing, Prism's key explains why when the layer
-  is what stands in the way: Clear on a hidden or locked layer, Cut and Layer via Cut on a layer
+  is what stands in the way: Clear, or Fill on a mask, on a hidden or locked layer, Cut and Layer via Cut on a layer
   without pixels, Delete Layer on a locked one. Other unavailable commands only use the status bar.
 - Clear on a smart object says "Could not clear"; Photoshop says "Could not fill".
-- An adjustment layer without a mask gets one when it is cleared: Photoshop makes adjustment layers
+- An adjustment layer without a mask gets one when it is cleared or filled: Photoshop makes adjustment layers
   with a mask, Prism only when something is selected.
 - Delete with no selection deletes an adjustment layer unless its mask thumbnail is the target;
   Photoshop targets that mask by itself, so its first press deletes the mask.
+- Content-Aware Fill on a mask is an error; Photoshop runs it on the mask. Preserve Transparency makes
+  no difference on a mask, where Photoshop can't be given it.
 - Edit › Clear and Cut with no selection take the whole target.
 - A cut or copied mask pasted as a layer keeps its values. Photoshop converts them from its Gray
   working space: with the default settings 128 pasted as 150.

@@ -202,7 +202,11 @@ fn fade(s: &mut Session, p: &Value) -> Result<Value> {
     let mode = blend_from_str(str_or(p, "mode", "normal")).ok_or_else(|| bad(cmd, "unknown blend mode"))?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let prev = st.history.state(st.history.past_len() - 1).ok_or_else(|| bad(cmd, "no previous state"))?;
-    let before = surface_of(&prev, src.layer, src.mask).cloned().ok_or_else(|| EngineError::Other("the layer did not exist before this step".into()))?;
+    // Filling an adjustment layer gave it its mask: before that everything showed.
+    let no_mask = (src.mask && prev.layer(src.layer).is_some_and(|l| l.mask.is_none())).then(|| prism_doc::LayerMask::reveal_all().surface);
+    let before = no_mask
+        .or_else(|| surface_of(&prev, src.layer, src.mask).cloned())
+        .ok_or_else(|| EngineError::Other("the layer did not exist before this step".into()))?;
     let now = surface_of(&st.doc, src.layer, src.mask).ok_or(EngineError::NoLayer(src.layer))?;
     if now.format() != before.format() {
         return Err(EngineError::Other("can't fade a step that changed the layer's pixel format".into()));

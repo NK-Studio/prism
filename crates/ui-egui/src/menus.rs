@@ -375,7 +375,8 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
         "select.colorRange" if params.as_object().is_none_or(|o| o.is_empty()) => Ok(json!({"dialog": crate::color_range_ui::open(app)})),
         // Edit › Fill… from the menu or its shortcuts: the Fill dialog (with params: the engine).
         crate::fill_ui::COMMAND if params.as_object().is_none_or(|o| o.is_empty()) => {
-            if let Some(Err(why)) = prism_engine::commands::find(id).map(|c| (c.enabled)(&app.session)) {
+            // The target counts: an adjustment layer or a targeted mask is filled too.
+            if let Some(why) = app.session.disabled_reason_with(id, &app.with_mask_target(id, Value::Null)) {
                 return Err(why);
             }
             Ok(json!({"dialog": crate::fill_ui::open(app)}))

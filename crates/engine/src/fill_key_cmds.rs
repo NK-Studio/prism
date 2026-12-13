@@ -4,7 +4,8 @@
 //! appear in Edit › Keyboard Shortcuts (Tools) and can be rebound, recorded and driven by agents.
 //!
 //! Each one is `edit.fill` with the colour and Preserve Transparency fixed: one "Fill" history
-//! step, the Channels panel target (alpha channel, Quick Mask) honoured, locked layers refused.
+//! step, the Channels panel target (alpha channel, Quick Mask) honoured, locked layers refused, the
+//! mask of an adjustment layer filled.
 
 use serde_json::{Map, Value, json};
 
@@ -14,7 +15,7 @@ use crate::{EngineError, Result, Session};
 /// The fill-key command ids (routed to the Channels panel target like `edit.fill`).
 pub const IDS: [&str; 4] = ["edit.fillForeground", "edit.fillBackground", "edit.fillForegroundPreserve", "edit.fillBackgroundPreserve"];
 
-const PARAMS: &str = r##"{"layer":id?,"target":"pixels"|{"channel":i}|"quickMask"?}"##;
+const PARAMS: &str = r##"{"layer":id?,"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (an adjustment layer fills its mask)"##;
 
 fn enabled(s: &Session) -> std::result::Result<(), String> {
     let edit_fill = crate::commands::find("edit.fill").ok_or_else(|| "Fill is unavailable".to_string())?;

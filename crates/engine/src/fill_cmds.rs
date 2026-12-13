@@ -148,6 +148,7 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.edit("Fill", |doc, _| {
         let sel = doc.selection.clone();
+        crate::channel_cmds::ensure_adjustment_mask(doc, id, p);
         let (surf, lock) = crate::channel_cmds::target_surface(doc, id, p)?;
         blend_into(surf, area, &source, sel.as_ref(), Blend { mode, opacity, keep_alpha: preserve || lock, restore });
         Ok(())

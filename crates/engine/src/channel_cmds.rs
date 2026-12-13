@@ -542,8 +542,8 @@ fn edits_mask(id: &str) -> bool {
 }
 
 /// The precondition of `id` when `p` targets the active layer's mask (`"target":"mask"`): the
-/// layer needs a mask. Cut and Copy also take channels, whatever the layer, and an adjustment
-/// layer's mask even before it has one. None when another precondition applies.
+/// layer needs a mask, except that Cut, Copy and Fill take an adjustment layer even before it has
+/// one. Cut and Copy also take channels, whatever the layer. None when another precondition applies.
 pub(crate) fn mask_target_enabled(s: &Session, id: &str, p: &Value) -> Option<std::result::Result<(), String>> {
     if matches!(id, "edit.cut" | "edit.copy") {
         return match target_of(p) {
@@ -553,8 +553,11 @@ pub(crate) fn mask_target_enabled(s: &Session, id: &str, p: &Value) -> Option<st
             Target::Alpha(_) | Target::QuickMask => Some(has_doc(s)),
         };
     }
-    if target_of(p) != Target::Mask || !edits_mask(id) {
+    if target_of(p) != Target::Mask || !(edits_mask(id) || fills(id)) {
         return None;
+    }
+    if fills(id) && s.active().is_some_and(|st| on_adjustment(st, p)) {
+        return Some(Ok(()));
     }
     Some(active_mask(s))
 }
@@ -570,13 +573,18 @@ pub fn follows_target(s: &Session, id: &str) -> bool {
     routed(id) && (id != "edit.copy" || s.active().is_some_and(|st| st.doc.selection.is_some()))
 }
 
+/// Edit › Fill and the fill keys.
+pub(crate) fn fills(id: &str) -> bool {
+    id == "edit.fill" || crate::fill_key_cmds::IDS.contains(&id)
+}
+
 /// Commands whose target follows the Channels panel.
 fn routed(id: &str) -> bool {
     id.starts_with("filter.")
         || id == "plugin.run"
         || id.starts_with("image.adjustments.")
-        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.fill" | "edit.clear" | "edit.cut" | "edit.copy" | "image.applyImage")
-        || crate::fill_key_cmds::IDS.contains(&id)
+        || matches!(id, "paint.stroke" | "paint.pencil" | "paint.bucket" | "paint.gradient" | "paint.mixerBrush" | "edit.clear" | "edit.cut" | "edit.copy" | "image.applyImage")
+        || fills(id)
         // Pasting into a targeted mask or channel (#1035).
         || matches!(id, "edit.paste" | "edit.pasteSpecial.pasteInPlace" | "edit.pasteSpecial.pasteInto" | "edit.pasteSpecial.pasteOutside")
         || matches!(
@@ -602,6 +610,17 @@ fn on_adjustment(st: &crate::DocState, params: &Value) -> bool {
     id.and_then(|id| st.doc.layer(id)).is_some_and(|l| matches!(l.content, LayerContent::Adjustment(_)))
 }
 
+/// Photoshop makes every adjustment layer with a mask; here `layer` may not have one yet. When `p`
+/// targets its mask, it gets a white one to edit.
+pub(crate) fn ensure_adjustment_mask(doc: &mut Document, layer: Option<LayerId>, p: &Value) {
+    if target_of(p) == Target::Mask
+        && let Some(l) = layer.and_then(|id| doc.layer_mut(id))
+        && matches!(l.content, LayerContent::Adjustment(_))
+    {
+        l.mask.get_or_insert_with(prism_doc::LayerMask::reveal_all);
+    }
+}
+
 /// Fill in `"target"` from the targeted channel (or Quick Mask mode) when the caller gave none.
 pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
     if !follows_target(s, id) || params.get("target").is_some() {
@@ -613,8 +632,9 @@ pub(crate) fn inject_target(s: &Session, id: &str, params: Value) -> Value {
         ChannelTarget::Composite if st.doc.quick_mask.is_some() => json!("quickMask"),
         // Viewing the active layer's mask (⌥-click): pixel commands edit the mask.
         ChannelTarget::Composite if crate::mask_view_cmds::current(st).is_some() => json!("mask"),
-        // An adjustment layer has only its mask to clear, cut or copy. Only Clear takes a `"layer"`.
-        _ if id == "edit.clear" && on_adjustment(st, &params) => json!("mask"),
+        // An adjustment layer has only its mask to clear, fill, cut or copy. Cut and Copy take no
+        // `"layer"`.
+        _ if (id == "edit.clear" || fills(id)) && on_adjustment(st, &params) => json!("mask"),
         _ if matches!(id, "edit.cut" | "edit.copy") && on_adjustment(st, &Value::Null) => json!("mask"),
         _ => return params,
     };

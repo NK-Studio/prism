@@ -129,12 +129,13 @@ fn clearing(l: &Layer) -> &'static str {
 /// `None` for other commands, channel targets, and layers that take the edit.
 pub fn refusal(s: &Session, id: &str, params: &Value) -> Option<String> {
     let action = painting(id, params);
-    if action.is_none() && !matches!(id, "layer.translate" | "edit.clear" | "edit.cut" | "layer.new.layerViaCut") {
+    let fills = crate::channel_cmds::fills(id);
+    if action.is_none() && !fills && !matches!(id, "layer.translate" | "edit.clear" | "edit.cut" | "layer.new.layerViaCut") {
         return None;
     }
     let st = s.active()?;
     let params = crate::channel_cmds::inject_target(s, id, params.clone());
-    if crate::channel_cmds::is_channel_target(&params) {
+    if crate::channel_cmds::is_channel_target(&params) || (fills && !crate::commands::is_mask_target(&params)) {
         return None;
     }
     let layer = params.get("layer").and_then(Value::as_u64).map(LayerId);
@@ -158,6 +159,8 @@ pub fn refusal(s: &Session, id: &str, params: &Value) -> Option<String> {
         // A mask is cleared like pixels, but Photoshop keeps that of a locked layer.
         "edit.clear" if crate::commands::is_mask_target(&params) => hidden().or_else(locked).map(|why| text("clear", why)),
         "edit.cut" if crate::commands::is_mask_target(&params) => hidden().or_else(locked).map(|why| text(COMMAND, why)),
+        // Unlike Clear, Fill takes the mask of a layer whose pixels alone are locked.
+        _ if fills => hidden().or_else(|| st.doc.effective_locks(target).all.then_some(LOCKED)).map(|why| text(COMMAND, why)),
         // Position locks are checked for every layer the move takes along (`layer_multi_cmds`).
         "layer.translate" => hidden().map(|why| text("use the move tool", why)),
         "edit.clear" => content(l).map(|why| text(clearing(l), why)).or_else(|| hidden().or_else(locked).map(|why| text("clear", why))),
