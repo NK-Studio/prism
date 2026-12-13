@@ -207,3 +207,48 @@ fn the_paint_bucket_fills_the_masks_own_region() {
     assert!(values.iter().any(|v| *v < 0.9), "{values:?}");
     assert!(mask(&s, id, 10, 20) < 0.02);
 }
+
+/// Lock All keeps a layer's mask from being painted, directly or through its group, as in
+/// Photoshop; locked pixels alone don't.
+#[test]
+fn a_fully_locked_layers_mask_is_not_painted() {
+    let tools = [
+        ("paint.stroke", stroke(), "use the brush tool"),
+        ("paint.stroke", json!({"points": [[10, 20], [30, 20]], "erase": true}), "use the eraser"),
+        ("paint.pencil", stroke(), "use the pencil"),
+        ("paint.bucket", json!({"x": 20, "y": 20}), "use the paint bucket"),
+        ("paint.gradient", json!({"from": [0, 0], "to": [63, 0]}), "use the gradient tool"),
+        ("paint.blur", json!({"points": [[10, 20], [30, 20]]}), "use the blur tool"),
+    ];
+    for make in ["layer.newAdjustmentLayer.invert", "layer.new.layer"] {
+        for through_group in [false, true] {
+            let mut s = session(8);
+            let id = LayerId(s.execute(make, json!({})).unwrap()["layer"].as_u64().unwrap());
+            s.execute("layer.layerMask.revealAll", json!({})).unwrap();
+            if through_group {
+                let group = s.execute("layer.groupLayers", json!({})).unwrap()["layer"].as_u64().unwrap();
+                s.execute("layer.setProps", json!({"layer": group, "locks": {"all": true}})).unwrap();
+                s.execute("layer.select", json!({"layer": id.0})).unwrap();
+            } else {
+                s.execute("layer.setProps", json!({"locks": {"all": true}})).unwrap();
+            }
+            let n = steps(&s);
+            for (cmd, mut p, action) in tools.clone() {
+                p["target"] = json!("mask");
+                let e = s.execute(cmd, p).unwrap_err().to_string();
+                assert_eq!(e, format!("Could not {action} because the layer is locked."), "{make} group {through_group}");
+            }
+            assert!(mask(&s, id, 20, 20) > 0.95);
+            assert_eq!(steps(&s), n);
+        }
+    }
+    // Pixels locked: the mask is still painted.
+    let mut s = session(8);
+    let id = LayerId(s.execute("layer.new.layer", json!({})).unwrap()["layer"].as_u64().unwrap());
+    s.execute("layer.layerMask.revealAll", json!({})).unwrap();
+    s.execute("layer.setProps", json!({"locks": {"pixels": true}})).unwrap();
+    let mut p = stroke();
+    p["target"] = json!("mask");
+    s.execute("paint.stroke", p).unwrap();
+    assert!(mask(&s, id, 20, 20) < 0.05);
+}

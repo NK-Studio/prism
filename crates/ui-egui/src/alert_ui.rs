@@ -104,8 +104,9 @@ fn tool_command(app: &PrismApp, tool: Tool) -> Option<(&'static str, Value)> {
         Tool::MagicEraser => "paint.magicEraser",
         Tool::PaintBucket => "paint.bucket",
         // The live Gradient makes a new Gradient Fill layer above the target, which Photoshop
-        // allows over a hidden layer; only the classic one paints the target itself.
-        Tool::Gradient if o.gradient_classic => "paint.gradient",
+        // allows over a hidden layer; only the classic one paints the target itself, as does the
+        // live one into a mask or channel (`gradient_ui::live_mode`).
+        Tool::Gradient if o.gradient_classic || (app.ui.tool == Tool::Gradient && !crate::gradient_ui::live_mode(app)) => "paint.gradient",
         Tool::CloneStamp => "paint.cloneStamp",
         Tool::PatternStamp => "paint.patternStamp",
         Tool::Healing => "paint.healingBrush",

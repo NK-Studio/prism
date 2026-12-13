@@ -92,6 +92,10 @@ A hidden adjustment layer refuses them ("Could not use the brush tool because th
 hidden"); asking for its pixels (`"target": "pixels"`) still says its content is not directly
 editable.
 
+On any layer, the paint tools refuse its mask when the layer is hidden or fully locked, directly or
+through a group ("Could not use the brush tool because the layer is locked"). Locked pixels alone
+leave the mask paintable.
+
 ## In Prism
 
 - `crates/engine/src/refusal.rs` decides and words refusals. They run before a command's own

@@ -7,8 +7,8 @@
 //! alerts (`docs/refusal-messages.md`); the shell shows them in a dialog (`alert_ui`), automation
 //! gets them as the command's error.
 //!
-//! An alpha channel or Quick Mask target has no layer, so it is never refused; a layer mask only
-//! needs its layer to be visible (#571).
+//! An alpha channel or Quick Mask target has no layer, so it is never refused; a layer mask needs
+//! its layer to be visible (#571) and, to be painted, not fully locked.
 
 use prism_doc::{Document, Layer, LayerContent, LayerId, LiveShape};
 use serde_json::Value;
@@ -146,9 +146,11 @@ pub fn refusal(s: &Session, id: &str, params: &Value) -> Option<String> {
     let l = st.doc.layer(target)?;
     let hidden = || (!shown(&st.doc, target)).then_some(HIDDEN);
     let locked = || pixels_locked(&st.doc, target).then_some(LOCKED);
+    // Lock All keeps the mask too; locked pixels alone don't.
+    let all_locked = || st.doc.effective_locks(target).all.then_some(LOCKED);
     if let Some(action) = action {
         let reason = if crate::commands::is_mask_target(&params) {
-            hidden()
+            hidden().or_else(all_locked)
         } else {
             let group = matches!(l.content, LayerContent::Group(_)).then_some(if id == "paint.colorReplacement" { GROUP_TARGET } else { GROUP });
             group.or_else(hidden).or_else(locked).or_else(|| content(l))
@@ -160,7 +162,7 @@ pub fn refusal(s: &Session, id: &str, params: &Value) -> Option<String> {
         "edit.clear" if crate::commands::is_mask_target(&params) => hidden().or_else(locked).map(|why| text("clear", why)),
         "edit.cut" if crate::commands::is_mask_target(&params) => hidden().or_else(locked).map(|why| text(COMMAND, why)),
         // Unlike Clear, Fill takes the mask of a layer whose pixels alone are locked.
-        _ if fills => hidden().or_else(|| st.doc.effective_locks(target).all.then_some(LOCKED)).map(|why| text(COMMAND, why)),
+        _ if fills => hidden().or_else(all_locked).map(|why| text(COMMAND, why)),
         // Position locks are checked for every layer the move takes along (`layer_multi_cmds`).
         "layer.translate" => hidden().map(|why| text("use the move tool", why)),
         "edit.clear" => content(l).map(|why| text(clearing(l), why)).or_else(|| hidden().or_else(locked).map(|why| text("clear", why))),

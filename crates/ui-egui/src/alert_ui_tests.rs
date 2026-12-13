@@ -180,6 +180,31 @@ fn the_paint_tools_paint_an_adjustment_layers_mask() {
     }
 }
 
+/// Lock All keeps the mask from being painted: the press alerts and nothing is painted, on a
+/// targeted mask and on an adjustment layer's.
+#[test]
+fn a_fully_locked_layers_mask_alerts_at_the_press() {
+    for (tool, name) in [(Tool::Brush, "the brush tool"), (Tool::PaintBucket, "the paint bucket"), (Tool::Gradient, "the gradient tool")] {
+        for adjustment in [false, true] {
+            let mut app = app();
+            if adjustment {
+                app.run("layer.newAdjustmentLayer.invert", json!({})).unwrap();
+            } else {
+                app.ui.mask_target = true;
+            }
+            app.run("layer.layerMask.revealAll", json!({})).unwrap();
+            let id = layer(&app);
+            app.run("layer.setProps", json!({"layer": id.0, "locks": {"all": true}})).unwrap();
+            app.ui.tool = tool;
+            assert_eq!(crate::canvas::paint_target(&app), json!("mask"));
+            let before = steps(&app);
+            click(&mut app, 30.0, 30.0);
+            assert_eq!(answer(&mut app).unwrap_or_default(), format!("Could not use {name} because the layer is locked."), "{tool:?} {adjustment}");
+            assert!(app.drag.is_none() && app.live_stroke.is_none() && steps(&app) == before, "{tool:?}: nothing painted");
+        }
+    }
+}
+
 #[test]
 fn reading_tools_need_one_layer_unless_they_sample_them_all() {
     let mut app = app();
