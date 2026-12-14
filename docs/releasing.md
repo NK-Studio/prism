@@ -339,9 +339,13 @@ Without them the GitHub Release still goes out and the job warns "Update feed no
 `packaging/publish-update.sh` from the Mac is the manual fallback. The belt's `secrets` step
 checks both are set.
 
-**Status (2026-12-14):** neither feed secret is set yet. 1.6.2 is on GitHub Releases, but the
-live feed still reports 1.5.1, so installed copies don't see 1.6.1 or 1.6.2. The 1.6.2 belt
-waits at its `secrets` step: set both secrets, rerun `Build`, then `cargo xtask release done`.
+**Status (2026-12-14):** the original feed key (key ID `5974E328C430D8F7`, compiled into 1.6.2
+and earlier) was lost, so a new pair was made (key ID `AD08A8D54786A3BB`, secret half in
+`~/prism-update.key` on the maintainer's Mac). Copies up to 1.6.2 check the old key and reject
+every feed signed with the new one; their automatic check stays quiet about it. Those users
+install the first release built with the new key (1.6.3 or later) once by hand, from GitHub
+Releases; it updates itself from then on. Still to do: set both feed secrets, then release a
+version with the new `public.key`, which `Build` publishes to the feed.
 
 Each secret is optional. If one is missing, that platform's artifacts are unsigned and
 the run shows a `::warning::`.
