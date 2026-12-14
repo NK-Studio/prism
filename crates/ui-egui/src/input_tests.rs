@@ -204,6 +204,12 @@ fn picker_color(h: &Harness<'static, PrismApp>) -> String {
     d.fields.get("color").and_then(serde_json::Value::as_str).unwrap().to_string()
 }
 
+/// Whether the last pass shows the pipette: its bitmap goes to the OS (`cursor_image`), and
+/// `cursor_icon` is only the fallback for a backend that can't show bitmaps (`tool_cursor`).
+fn pipette(h: &Harness<'static, PrismApp>) -> bool {
+    h.output().platform_output.cursor_image.as_ref().is_some_and(crate::tool_cursor::is_pipette)
+}
+
 /// The Color Picker's eyedropper, as in Photoshop: over the image the pointer is a pipette, and a
 /// click or drag there samples into the picker's new colour, whatever the tool. OK applies it.
 #[test]
@@ -223,9 +229,10 @@ fn color_picker_samples_the_image_under_its_pipette() {
 
     h.hover_at(red);
     h.run_steps(1);
-    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::None, "the pipette replaces the pointer");
+    assert!(pipette(&h), "the pipette replaces the pointer");
     h.hover_at(r.center());
     h.run_steps(1);
+    assert!(!pipette(&h), "over the dialog it is the normal pointer");
     assert_ne!(h.output().platform_output.cursor_icon, egui::CursorIcon::None, "over the dialog it is the normal pointer");
 
     // A click samples; the press and release may land in one frame (`ui.click`).
@@ -294,7 +301,7 @@ fn curves_picker_samples_document_coordinates_through_the_view_transform() {
     let left = pos2(canvas.left() + 60.0, canvas.center().y);
     h.hover_at(left);
     h.run_steps(1);
-    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::None);
+    assert!(pipette(&h), "the curve picker's pipette");
     press(&mut h, left, true);
     press(&mut h, left, false);
     h.run_steps(3);
@@ -483,22 +490,23 @@ fn eyedropper_and_alt_sampling_show_a_pipette() {
         h.output().platform_output.cursor_icon
     };
     h.state_mut().ui.tool = crate::state::Tool::Eyedropper;
-    assert_eq!(cursor(&mut h), egui::CursorIcon::None, "the pipette replaces the pointer");
+    cursor(&mut h);
+    assert!(pipette(&h), "the pipette replaces the pointer");
     h.state_mut().ui.tool = crate::state::Tool::Brush;
     h.event(egui::Event::ModifiersChanged(Modifiers::ALT));
-    assert_eq!(cursor(&mut h), egui::CursorIcon::None, "⌥ samples with a pipette");
+    cursor(&mut h);
+    assert!(pipette(&h), "⌥ samples with a pipette");
     h.state_mut().run("prefs.set", json!({"values": {"cursors.other": "precise"}})).unwrap();
-    // Every platform reports the crosshair. Windows also hands the OS a black-and-white bitmap
-    // for it (`tool_cursor`, #1160), with `Crosshair` underneath as the fallback.
+    // Precise keeps a crosshair, never the pipette: the OS crosshair, or Prism's precise
+    // crosshair drawing (role 1025, `tool_cursor`) with `Crosshair` underneath as the fallback.
     let precise = |h: &mut Harness<'static, PrismApp>| {
         let icon = cursor(h);
-        (icon, h.output().platform_output.cursor_image.is_some())
+        (icon, pipette(h))
     };
-    let windows = cfg!(target_os = "windows");
-    assert_eq!(precise(&mut h), (egui::CursorIcon::Crosshair, windows), "Precise keeps the crosshair");
+    assert_eq!(precise(&mut h), (egui::CursorIcon::Crosshair, false), "Precise keeps the crosshair");
     h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
     h.state_mut().ui.tool = crate::state::Tool::Eyedropper;
-    assert_eq!(precise(&mut h), (egui::CursorIcon::Crosshair, windows));
+    assert_eq!(precise(&mut h), (egui::CursorIcon::Crosshair, false), "Precise keeps the crosshair on the Eyedropper");
 }
 
 /// Esc while drawing with the Pen ends the path where it is, left open, and keeps it as the work

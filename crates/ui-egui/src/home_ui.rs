@@ -394,6 +394,7 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::accesskit::Role;
     use egui_kittest::{Harness, kittest::Queryable};
 
     #[test]
@@ -487,13 +488,13 @@ mod tests {
         let mut h = app_window(0);
         assert!(up(h.state()));
         assert!(h.query_by_label("New file").is_some());
-        assert!(h.query_by_label("Layers").is_none(), "no panel dock around Home");
+        assert!(h.query_by_role_and_label(Role::Tab, "Layers").is_none(), "no panel dock around Home");
         assert!(h.query_by_label("Home").is_none(), "no options bar (its first control is the Home button)");
         // A new document leaves Home, and the workspace comes back.
         h.state_mut().run("file.new", serde_json::json!({"width": 400, "height": 300})).unwrap();
         h.run_steps(4);
         assert!(!up(h.state()));
-        assert!(h.query_by_label("Layers").is_some() && h.query_by_label("Home").is_some());
+        assert!(h.query_by_role_and_label(Role::Tab, "Layers").is_some() && h.query_by_label("Home").is_some());
     }
 
     #[test]
@@ -502,8 +503,9 @@ mod tests {
         assert!(!up(h.state()));
         h.state_mut().ui.chrome.home = Some(1);
         h.run_steps(3);
-        assert!(up(h.state()) && h.query_by_label("Layers").is_none());
-        h.get_by_label("Prism").click();
+        assert!(up(h.state()) && h.query_by_role_and_label(Role::Tab, "Layers").is_none());
+        // The mark (a button), not the window title's "Prism" label.
+        h.get_by_role_and_label(Role::Button, "Prism").click();
         h.run_steps(3);
         assert!(!up(h.state()), "the mark goes back to the document");
         h.state_mut().ui.chrome.home = Some(1);

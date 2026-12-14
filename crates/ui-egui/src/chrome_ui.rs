@@ -174,7 +174,9 @@ pub fn home_button(app: &mut PrismApp, ui: &mut egui::Ui) {
     let on = app.ui.chrome.shows_home(n, auto);
     // With no documents and auto-show on, Home can't be dismissed (there's nothing behind it).
     let can_toggle = n > 0 || !auto;
-    if icons::button(ui, "house", 26.0, on && can_toggle, tl!("Home")).clicked() && can_toggle {
+    let resp = icons::button(ui, "house", 26.0, on && can_toggle, tl!("Home"));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on && can_toggle, tl!("Home")));
+    if resp.clicked() && can_toggle {
         app.ui.chrome.home = if on { None } else { Some(n) };
     }
 }

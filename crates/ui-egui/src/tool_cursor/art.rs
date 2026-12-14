@@ -113,7 +113,8 @@ impl Art {
     pub(super) fn hotspot(self) -> [f32; 2] {
         match self {
             Art::Arrow | Art::Move | Art::Lasso | Art::LassoPolygon => [3.2, 2.5],
-            Art::ArrowWhite => [3.2, 2.7],
+            // On the outlined tip's first dark pixel at 1x (2.7 floored onto the halo above it).
+            Art::ArrowWhite => [3.2, 3.0],
             Art::Hand | Art::HandClosed => [16.0, 17.0],
             // The palm of the small hand.
             Art::RotateView => [11.0, 19.8],
@@ -121,7 +122,7 @@ impl Art {
             Art::Cross => [16.5, 16.5],
             Art::CrossRect => [8.5, 8.5],
             Art::Wand => [9.6, 9.6],
-            Art::Crop => [6.5, 6.5],
+            Art::Crop => [8.5, 8.5],
             Art::Eyedropper => [6.8, 24.8],
             Art::Text => [16.5, 20.5],
             Art::TextVertical => [12.5, 16.5],

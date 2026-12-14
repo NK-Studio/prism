@@ -97,6 +97,13 @@ pub(crate) fn standard(painter: &Painter, at: Pos2, role: u32, stock: CursorIcon
     crate::cursor_pack::show(painter.ctx(), at, role, stock).or_else(|| Art::for_role(role).map(|art| show(painter, at, Shape::Art(art), stock)))
 }
 
+/// Whether `image` is the Eyedropper's pipette as [`show`] uploads it (any DPI scale): tests read
+/// the bitmap, as `cursor_icon` then holds only the backend's fallback.
+#[cfg(test)]
+pub(crate) fn is_pipette(image: &CustomCursorImage) -> bool {
+    [1.0, 1.25, 1.5, 2.0, 3.0].into_iter().any(|scale| rasterize(Shape::Art(Art::Eyedropper), scale).is_some_and(|p| p.size == image.size && p.rgba == image.rgba))
+}
+
 /// The crosshair with a centre dot, where a tool has no drawing of its own.
 pub(crate) fn cross(painter: &Painter, at: Pos2) -> CursorIcon {
     art(painter, at, Art::Cross)

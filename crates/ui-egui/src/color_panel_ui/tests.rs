@@ -16,6 +16,13 @@ fn harness(mode: ColorPanelMode) -> Harness<'static, PrismApp> {
     h
 }
 
+/// The whole app with one document open: with none, Home covers the window and the dock.
+fn workspace_app() -> PrismApp {
+    let mut app = PrismApp::new(prism_engine::Session::new(), Default::default());
+    app.run("file.new", json!({"width": 64, "height": 48})).unwrap();
+    app
+}
+
 fn click(h: &mut Harness<'_, PrismApp>, p: Pos2) {
     h.hover_at(p);
     h.step();
@@ -154,7 +161,7 @@ fn color_menu_selects_modes_in_every_theme_and_workspace_restores_them() {
         for scale in [1.0, 2.0] {
             let mut h = Harness::builder().with_size(vec2(1200.0, 800.0)).with_pixels_per_point(scale).build_eframe(move |cc| {
                 PrismApp::setup_context(&cc.egui_ctx, theme);
-                let mut app = PrismApp::new(prism_engine::Session::new(), Default::default());
+                let mut app = workspace_app();
                 app.ui.dock_tabs.color = usize::from(!matches!(theme, ThemeKind::Pro | ThemeKind::ProMedium));
                 app
             });
@@ -259,7 +266,7 @@ fn wheel_mode_grows_the_color_group_and_stops_the_splitter_at_its_minimum() {
     for theme in [ThemeKind::ProMedium, ThemeKind::ALL[ThemeKind::ALL.len() - 1]] {
         let mut h = Harness::builder().with_size(vec2(1200.0, 1000.0)).build_eframe(move |cc| {
             PrismApp::setup_context(&cc.egui_ctx, theme);
-            PrismApp::new(prism_engine::Session::new(), Default::default())
+            workspace_app()
         });
         h.run_steps(4);
         let ctx = h.ctx.clone();
@@ -303,7 +310,7 @@ fn both_cubes_fill_resized_docks_without_numeric_readouts() {
             ] {
                 let mut h = Harness::builder().with_size(vec2(1200.0, 1000.0)).with_pixels_per_point(scale).build_eframe(move |cc| {
                     PrismApp::setup_context(&cc.egui_ctx, theme);
-                    PrismApp::new(prism_engine::Session::new(), Default::default())
+                    workspace_app()
                 });
                 h.run_steps(4);
                 let ctx = h.ctx.clone();

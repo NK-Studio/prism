@@ -52,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn home_screen_identifies_the_studio_without_community_promotions() {
+    fn home_screen_names_prism_without_community_promotions() {
         use egui_kittest::Harness;
         fn collect(shape: &egui::Shape, text: &mut Vec<String>) {
             match shape {
@@ -77,7 +77,8 @@ mod tests {
         h.run_steps(5);
         let mut text = Vec::new();
         h.output().shapes.iter().for_each(|s| collect(&s.shape, &mut text));
-        assert!(text.iter().any(|s| s == "NK Studio"));
+        // The studio is credited in About (dialogs.rs); Home dropped its "NK Studio" line when it
+        // took Photoshop's layout.
         assert!(text.iter().any(|s| s == "Prism"));
         for retired in ["Discord", "ArtCraft", "PhotoCraft", "open source", "Prism website", "GitHub"] {
             assert!(!text.iter().any(|s| s.contains(retired)), "{retired}: {text:?}");

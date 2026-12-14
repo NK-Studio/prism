@@ -170,7 +170,8 @@ fn tool_keys_are_photoshops() {
     let press = |app: &mut PrismApp, key: egui::Key, modifiers: egui::Modifiers| {
         let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
         let mut handled = false;
-        let _ = ctx.run_ui(input, |ui| handled = shortcut(app, ui.ctx()));
+        // No renderer takes the frame's texture uploads; drop them as epaint asks.
+        ctx.run_ui(input, |ui| handled = shortcut(app, ui.ctx())).textures_delta.clear();
         handled
     };
     select(&mut app, CspTool::Brush);

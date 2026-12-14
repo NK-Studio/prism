@@ -97,7 +97,8 @@ fn settings_sections_group_existing_controls_without_rendering_or_document_edits
         let tr = |s| prism_ui_egui::i18n::tr_ctx(lang, "cameraRaw", s);
         let mut y = 0.0;
         for label in [light, tr("Color"), tr("Effects"), tr("Curve"), tr("Color Mixer"), tr("Color Grading"), tr("Detail")] {
-            let next = h.get_by_label(label).rect().top();
+            // The section headers are buttons; the Color panel's tab behind the dialog is a tab.
+            let next = h.get_by_role_and_label(egui::accesskit::Role::Button, label).rect().top();
             assert!(next > y, "section order: {label}");
             y = next;
         }
@@ -107,13 +108,13 @@ fn settings_sections_group_existing_controls_without_rendering_or_document_edits
         assert!(h.query_by_label(tr("Exposure")).is_some());
         h.get_by_label(light).click();
         h.run_steps(12);
-        h.get_by_label(tr("Color")).click();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tr("Color")).click();
         h.run_steps(12);
         for label in ["Temperature", "Tint", "Vibrance", "Saturation"] {
             assert!(h.query_by_label(tr(label)).is_some(), "color control: {label}");
         }
         assert!(h.query_by_label(tr("Exposure")).is_none());
-        h.get_by_label(tr("Color")).click();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tr("Color")).click();
         h.run_steps(12);
         h.get_by_label(tr("Effects")).click();
         h.run_steps(12);

@@ -27,17 +27,17 @@ fn all_seven_languages_render_camera_raw_and_switch_without_resetting_view_or_fi
         let tr = |s| i18n::tr_ctx(lang, "cameraRaw", s);
         let before = control::inspect(h.state(), &ctx)["cameraRaw"].clone();
         for section in ["Light", "Color", "Effects", "Curve", "Color Mixer", "Color Grading", "Detail"] {
-            assert!(h.query_by_label(tr(section)).is_some(), "{}: {section}", lang.code());
+            assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, tr(section)).is_some(), "{}: {section}", lang.code());
         }
         assert!(h.query_by_label(tr("Blacks")).is_some());
         h.get_by_label(tr("Light")).click();
         h.run_steps(12);
-        h.get_by_label(tr("Color")).click();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tr("Color")).click();
         h.run_steps(12);
         for label in ["White Balance: As Shot", "Temperature", "Tint", "Vibrance", "Saturation"] {
             assert!(h.query_by_label(tr(label)).is_some(), "{}: {label}", lang.code());
         }
-        h.get_by_label(tr("Color")).click();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, tr("Color")).click();
         h.run_steps(12);
         h.get_by_label(tr("Color Mixer")).click();
         h.run_steps(12);
