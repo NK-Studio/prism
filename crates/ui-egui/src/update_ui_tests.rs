@@ -337,7 +337,7 @@ fn the_title_is_at_the_top_left_on_windows_and_centred_on_macos() {
     let band = egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(452.0, TITLE_H));
     // Windows: at the left edge, with no icon before it.
     assert_eq!(title_left(band, 120.0, true), 100.0 + TITLE_INSET);
-    assert!(TITLE_INSET < 20.0, "nothing but the inset before the title");
+    const { assert!(TITLE_INSET < 20.0, "nothing but the inset before the title") };
     // macOS: centred.
     assert_eq!(title_left(band, 120.0, false) + 60.0, band.center().x);
 }

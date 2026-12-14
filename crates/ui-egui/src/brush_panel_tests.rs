@@ -769,7 +769,7 @@ fn csp_spray_preview_cache_tracks_particle_settings() {
     brush.csp_tip_scale = Some([1.0, 2.4]);
     assert_ne!(unstretched, crate::brush_preview::preview_sig(&brush));
     let pixels = crate::brush_preview::preview_pixels(&brush, 180, 60, [1.0, 0.0, 0.0, 1.0]);
-    assert!(pixels.chunks_exact(4).any(|p| p[3] > 0));
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
 }
 
 #[test]

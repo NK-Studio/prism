@@ -19,11 +19,10 @@ fn visible(bytes: &[u8]) -> Result<Vec<u32>, &'static str> {
     bytes
         .get(12..)
         .ok_or("missing payload")?
-        .chunks_exact(4)
-        .map(|chunk| {
-            let b: [u8; 4] = chunk.try_into().map_err(|_| "invalid item")?;
-            Ok(u32::from_be_bytes(b))
-        })
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| Ok(u32::from_be_bytes(*chunk)))
         .collect()
 }
 

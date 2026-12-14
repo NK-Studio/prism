@@ -176,7 +176,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if area.is_empty() {
         return Err(EngineError::Other("the selection lies outside the canvas".into()));
     }
-    let (w, h) = (area.width() as u32, area.height() as u32);
+    let (w, h) = (area.width(), area.height());
     prism_ml::esrgan::output_size(w, h, model.native_scale(scale)).map_err(ml_err)?;
     let (out_w, out_h) = (w * scale, h * scale);
     if !install && !installed(model) {
@@ -203,7 +203,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 let layer = doc.layer_mut(layer_id).ok_or(EngineError::NoLayer(layer_id))?;
                 let surf = crate::pixels_mut(layer)?;
                 if beyond {
-                    let (sx, sy) = (f64::from(out_w) / f64::from(canvas.width().max(1) as u32), f64::from(out_h) / f64::from(canvas.height().max(1) as u32));
+                    let (sx, sy) = (f64::from(out_w) / f64::from(canvas.width().max(1)), f64::from(out_h) / f64::from(canvas.height().max(1)));
                     *surf = resize_surface_in_canvas(&original, sx, sy, Resample::Bicubic, canvas);
                     // Row bands of encoded bytes keep the copy cheap and its memory bounded.
                     for y0 in (0..out_h).step_by(256) {
@@ -328,7 +328,7 @@ fn to_rgba8(src: &Surface, area: Rect) -> Result<Rgba8> {
     if !matches!(fmt.mode, ColorMode::Rgb | ColorMode::Grayscale) {
         return Err(EngineError::Other(format!("Super Zoom can't read {:?} pixels", fmt.mode)));
     }
-    let (w, h) = (area.width() as u32, area.height() as u32);
+    let (w, h) = (area.width(), area.height());
     let mut px = vec![[0u8; 4]; w as usize * h as usize];
     src.read_rgba8_into(area, &mut px);
     Rgba8::new(w, h, px.into_flattened()).map_err(ml_err)
@@ -470,7 +470,7 @@ mod tests {
                 assert!((a - b).abs() <= 1.0 / 255.0 + 1e-6, "{fmt:?}: {a} vs {b}");
             }
             if !fmt.alpha {
-                assert!(rgba.data.chunks_exact(4).all(|p| p[3] == 255));
+                assert!(rgba.data.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
             }
         }
     }

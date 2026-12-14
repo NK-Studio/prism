@@ -736,7 +736,7 @@ mod tests {
             fields.insert("__update".into(), serde_json::json!(true));
             fields.insert("__label".into(), serde_json::json!("Software Update"));
             let id = app.ui.open_dialog(DialogKind::Command, fields);
-            let mut frame = |app: &mut PrismApp, events: Vec<egui::Event>| {
+            let frame = |app: &mut PrismApp, events: Vec<egui::Event>| {
                 let d = app.ui.dialogs.iter().find(|d| d.id == id).cloned().expect("the dialog stays open");
                 let input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(452.0, 200.0))),

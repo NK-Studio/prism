@@ -158,13 +158,7 @@ impl<'a> Reader<'a> {
     fn unicode(&mut self) -> Result<UnicodeString> {
         let count = self.count(MAX_STRING_UNITS, 2)?;
         let bytes = self.take(count.saturating_mul(2))?;
-        let units = bytes
-            .chunks_exact(2)
-            .map(|pair| {
-                let mut it = pair.iter().copied();
-                u16::from_be_bytes([it.next().unwrap_or(0), it.next().unwrap_or(0)])
-            })
-            .collect();
+        let units = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
         Ok(UnicodeString(units))
     }
     fn blob(&mut self) -> Result<Vec<u8>> {

@@ -614,7 +614,7 @@ fn load_coverage(path: &Path) -> R<Option<Coverage>> {
     let (w, h) = img.dimensions();
     let rgba = img.to_rgba_f32();
     // Composite over white first so a transparent pixel counts as paper.
-    let v = rgba.chunks_exact(4).map(|p| 1.0 - (1.0 - p[3] + p[3] * (p[0] + p[1] + p[2]) / 3.0)).map(|c| c.clamp(0.0, 1.0)).collect();
+    let v = rgba.as_chunks::<4>().0.iter().map(|p| 1.0 - (1.0 - p[3] + p[3] * (p[0] + p[1] + p[2]) / 3.0)).map(|c| c.clamp(0.0, 1.0)).collect();
     Ok(Some(Coverage { width: w as usize, height: h as usize, v }))
 }
 

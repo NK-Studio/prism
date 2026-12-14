@@ -339,7 +339,7 @@ impl BrushContext {
             .iter()
             .map(|(i, g)| {
                 let c = colors(*i).filter(|c| gray(*i) && c.fits(g))?;
-                let data = g.data.iter().zip(c.rgb.chunks_exact(3)).map(|(a, px)| {
+                let data = g.data.iter().zip(c.rgb.as_chunks::<3>().0).map(|(a, px)| {
                     let v = px.first().copied().unwrap_or(0);
                     ((u32::from(*a) * u32::from(255 - v) + 127) / 255) as u16
                 });

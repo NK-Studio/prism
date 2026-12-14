@@ -308,7 +308,7 @@ pub fn read(bytes: &[u8], fallback_name: &str, dir: Option<&Path>, ctl: &prism_r
                     id
                 }
             };
-            for t in indices.chunks_exact(3) {
+            for t in indices.as_chunks::<3>().0 {
                 if t.iter().any(|i| *i >= count) {
                     return Err("a triangle refers to a missing vertex".into());
                 }

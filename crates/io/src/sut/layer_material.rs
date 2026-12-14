@@ -165,7 +165,9 @@ fn guides(row: &Row) -> Result<Vec<[f64; 2]>> {
     if blob.len() != n * 16 {
         return Err("CLIP STUDIO vanishing-point guide data has the wrong size".into());
     }
-    blob.chunks_exact(16)
+    blob.as_chunks::<16>()
+        .0
+        .iter()
         .map(|g| {
             let f = |b: &[u8]| b.try_into().map(f64::from_be_bytes).map_err(|_| invalid());
             let p = [f(g.get(..8).ok_or_else(invalid)?)?, f(g.get(8..).ok_or_else(invalid)?)?];

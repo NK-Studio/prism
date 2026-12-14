@@ -104,7 +104,7 @@ fn psd_thumbnail_resource(f: &mut File, path: &Path, max_side: u32) -> Result<Op
     let img = prism_codecs::decode_as(Format::Jpeg, jfif)?;
     let mut rgba = img.to_rgba8();
     if bgr {
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
     }

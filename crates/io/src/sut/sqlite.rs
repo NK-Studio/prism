@@ -99,7 +99,7 @@ fn record(b: &[u8], encoding: u8) -> Result<Vec<Value>> {
                 if !bytes.len().is_multiple_of(2) {
                     return Err(invalid());
                 }
-                let units = bytes.chunks_exact(2).map(|v| v.try_into().map(u16::from_le_bytes).map_err(|_| invalid())).collect::<Result<Vec<_>>>()?;
+                let units = bytes.as_chunks::<2>().0.iter().map(|v| u16::from_le_bytes(*v)).collect::<Vec<_>>();
                 String::from_utf16(&units).map_err(|_| invalid())?
             } else {
                 String::from_utf8(bytes.to_vec()).map_err(|_| invalid())?

@@ -106,7 +106,7 @@ impl CspTipColor {
             data: tip
                 .data
                 .iter()
-                .zip(self.rgb.chunks_exact(3))
+                .zip(self.rgb.as_chunks::<3>().0)
                 .map(|(a, px)| ((u32::from(*a) * u32::from(px.get(c).copied().unwrap_or(0)) + 127) / 255) as u16)
                 .collect(),
         };
@@ -120,7 +120,7 @@ impl CspTipColor {
             return None;
         }
         let (mut sum, mut weight) = ([0.0f64; 3], 0.0f64);
-        for (a, px) in tip.data.iter().zip(self.rgb.chunks_exact(3)) {
+        for (a, px) in tip.data.iter().zip(self.rgb.as_chunks::<3>().0) {
             let a = f64::from(*a);
             for (s, c) in sum.iter_mut().zip(px) {
                 *s += a * f64::from(*c);
@@ -132,7 +132,7 @@ impl CspTipColor {
 
     /// Whether every visible texel has the same colour (within `tolerance` of 255).
     pub fn is_uniform(&self, tip: &GrayTile, tolerance: u8) -> bool {
-        let mut visible = tip.data.iter().zip(self.rgb.chunks_exact(3)).filter(|(a, _)| **a > 0).map(|(_, px)| px);
+        let mut visible = tip.data.iter().zip(self.rgb.as_chunks::<3>().0).filter(|(a, _)| **a > 0).map(|(_, px)| px);
         let Some(first) = visible.next() else { return true };
         visible.all(|px| px.iter().zip(first).all(|(a, b)| a.abs_diff(*b) <= tolerance))
     }

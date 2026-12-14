@@ -57,7 +57,7 @@ fn decrypt(data: &[u8], ctl: &prism_raster::Interrupt) -> Result<Vec<u8>> {
     let rem = data.len() % 8;
     let normal = if rem == 0 { data.len() } else { data.len() - rem - 8 };
     let mut out = Vec::with_capacity(data.len());
-    for (i, c) in take(data, 0, normal)?.chunks_exact(8).enumerate() {
+    for (i, c) in take(data, 0, normal)?.as_chunks::<8>().0.iter().enumerate() {
         if i.is_multiple_of(512) {
             ctl.check().map_err(|e| e.to_string())?;
         }
@@ -144,7 +144,7 @@ mod tests {
             (17, "3132333435363738103af4969527ad5c9a2b18332c836d62ff"),
             (31, "3132333435363738103af4969527ad5cff4e7cd3db5cbefc0c5a3d957a4f67f0137be80cbf3d2e"),
         ] {
-            let b: Vec<_> = h.as_bytes().chunks_exact(2).map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap()).collect();
+            let b: Vec<_> = h.as_bytes().as_chunks::<2>().0.iter().map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap()).collect();
             assert_eq!(decrypt(&b, &prism_raster::Interrupt::NONE).unwrap(), (0..n).collect::<Vec<u8>>());
         }
     }

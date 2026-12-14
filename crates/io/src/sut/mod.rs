@@ -193,7 +193,7 @@ fn reference_paths(refs: &[u8], what: &str) -> Result<Vec<String>, String> {
         }
         let path_bytes = record.get(8..8usize.checked_add(path_len).ok_or_else(invalid)?).ok_or_else(invalid)?;
         let units =
-            path_bytes.chunks_exact(2).map(|unit| <[u8; 2]>::try_from(unit).map(u16::from_le_bytes).map_err(|_| invalid())).collect::<Result<Vec<_>, _>>()?;
+            path_bytes.as_chunks::<2>().0.iter().map(|unit| u16::from_le_bytes(*unit)).collect::<Vec<_>>();
         ordered.push(String::from_utf16(&units).map_err(|_| invalid())?);
         at = end;
     }

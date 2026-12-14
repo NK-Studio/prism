@@ -292,7 +292,7 @@ mod tests {
         // Centre pixel: red 40 levels above its neighbours, green and blue equal to them.
         let rect = Rect::new(0, 0, 3, 3);
         let mut img = Image::new(rect, 3);
-        for px in img.data.chunks_exact_mut(3) {
+        for px in img.data.as_chunks_mut::<3>().0 {
             px.copy_from_slice(&[100.0 / 255.0, 50.0 / 255.0, 20.0 / 255.0]);
         }
         img.data[12] = 140.0 / 255.0;

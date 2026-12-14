@@ -265,7 +265,7 @@ impl<'a> Cursor<'a> {
             return Err(invalid());
         }
         let bytes = self.take(n.checked_mul(2).ok_or_else(invalid)?)?;
-        if !bytes.chunks_exact(2).zip(expected.bytes()).all(|(pair, byte)| pair == [0, byte]) {
+        if !bytes.as_chunks::<2>().0.iter().zip(expected.bytes()).all(|(pair, byte)| *pair == [0, byte]) {
             return Err(invalid());
         }
         Ok(())
@@ -360,7 +360,7 @@ impl Sink {
                 let gray = self.gray.map(|_| sga.iter().zip(&sa).map(|(ga, a)| if *a == 0 { 0 } else { (ga / a) as u8 }).collect());
                 // Colour is weighted by alpha, like gray.
                 let rgb = self.rgb_sums.map(|v| {
-                    v.chunks_exact(3).zip(&sa).flat_map(|(c, a)| c.iter().map(move |c| if *a == 0 { 0 } else { (c / a).min(255) as u8 })).collect()
+                    v.as_chunks::<3>().0.iter().zip(&sa).flat_map(|(c, a)| c.iter().map(move |c| if *a == 0 { 0 } else { (c / a).min(255) as u8 })).collect()
                 });
                 MaterialRaster { width, height, alpha, gray, reduced, color: false, rgb }
             }
@@ -489,7 +489,7 @@ fn decode_tiles(attr: &[u8], blocks: &[u8], max_pixels: usize) -> Result<Materia
                 let out = gray_row.get_mut(..len).ok_or_else(invalid)?;
                 if color {
                     // Rec. 601 luma of the colour plane, as for colour thumbnails.
-                    for (dx, (o, px)) in out.iter_mut().zip(rgb_row.chunks_exact_mut(3)).enumerate() {
+                    for (dx, (o, px)) in out.iter_mut().zip(rgb_row.as_chunks_mut::<3>().0.iter_mut()).enumerate() {
                         let [b, g, r, _] = <[u8; 4]>::try_from(part(&tile, 65536 + dy * 1024 + dx * 4, 4)?).map_err(|_| invalid())?;
                         *o = ((299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) + 500) / 1000) as u8;
                         px.copy_from_slice(&[r, g, b]);
