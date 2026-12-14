@@ -155,6 +155,52 @@ fn every_adjustment_layer_edits_through_properties() {
     }
 }
 
+/// A slider moves from the press on (`widgets::slider_pointer`), before egui calls it a drag
+/// (6 points or 0.8 s): a press, a short move and the release are still one gesture and one
+/// history step, not one per frame (it was four here: the press, each short move, the release).
+#[test]
+fn a_short_slider_drag_is_one_history_step() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let (_, before) = layer(&h);
+    let steps = h.state().session.active().unwrap().history.past_len();
+    let r = label_rect(&h, "Brightness").expect("Brightness label");
+    let at = Pos2::new(r.left() + 40.0, r.bottom() + 14.0);
+    h.hover_at(at);
+    h.run_steps(1);
+    h.drag_at(at);
+    h.run_steps(1);
+    for dx in [1.0, 2.0, 3.0] {
+        h.hover_at(at + vec2(dx, 0.0));
+        h.run_steps(1);
+    }
+    h.drop_at(at + vec2(3.0, 0.0));
+    h.run_steps(3);
+    let (_, after) = layer(&h);
+    assert_ne!(after, before, "the edit reached the layer");
+    let history = &h.state().session.active().unwrap().history;
+    assert_eq!(history.past_len(), steps + 1, "one step: {:?}", history.entries());
+}
+
+/// Scrubbing a slider row's number field (a drag on the value) is one gesture too: one history
+/// step at the release, not one per frame of the drag.
+#[test]
+fn scrubbing_a_slider_rows_number_is_one_history_step() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let (_, before) = layer(&h);
+    let steps = h.state().session.active().unwrap().history.past_len();
+    let row = label_rect(&h, "Brightness").expect("Brightness label");
+    let field = h
+        .query_all_by_role(egui::accesskit::Role::SpinButton)
+        .map(|n| n.rect())
+        .find(|r| r.center().y > row.top() - 4.0 && r.center().y < row.bottom() + 4.0)
+        .expect("Brightness number field");
+    drag(&mut h, field.center(), field.center() + vec2(60.0, 0.0));
+    let (_, after) = layer(&h);
+    assert_ne!(after, before, "the edit reached the layer");
+    let history = &h.state().session.active().unwrap().history;
+    assert_eq!(history.past_len(), steps + 1, "one step: {:?}", history.entries());
+}
+
 fn curve_of(a: &Adjustment) -> Vec<[f32; 2]> {
     match a {
         Adjustment::Curves { master, .. } => master.iter().map(|p| [(p.input * 255.0).round(), (p.output * 255.0).round()]).collect(),

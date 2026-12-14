@@ -67,7 +67,7 @@ impl Edit {
         Edit { changed, commit: changed }
     }
     fn of(r: &egui::Response) -> Self {
-        Edit { changed: r.changed(), commit: r.drag_stopped() || (r.changed() && !r.dragged()) }
+        Edit { changed: r.changed(), commit: widgets::slider_commit(r) }
     }
 }
 

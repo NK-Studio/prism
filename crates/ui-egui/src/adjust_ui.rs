@@ -31,7 +31,7 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
     let committed = selective_values(adj);
     let mut values = match &app.live_adjust {
         Some((l, v)) if *l == id && v.get("reds").is_some() => v.clone(),
-        _ => committed,
+        _ => committed.clone(),
     };
     let key = egui::Id::new(("selc-range", id.0));
     let mut range: usize = ui.data(|d| d.get_temp(key)).unwrap_or(0);
@@ -52,7 +52,7 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
             values[RANGES[range]][k] = json!(v.round());
             live = true;
         }
-        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+        if widgets::slider_commit(&r) {
             commit = true;
         }
     }
@@ -71,9 +71,12 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
         app.live_adjust = Some((id, values.clone()));
     }
     if commit {
-        let mut p = values;
-        p["layer"] = json!(id.0);
-        let _ = app.run("layer.setAdjustment", p);
+        // A click that left the values as they were (the knob grabbed in place) is no step.
+        if values != committed {
+            let mut p = values;
+            p["layer"] = json!(id.0);
+            let _ = app.run("layer.setAdjustment", p);
+        }
         app.live_adjust = None;
     }
 }

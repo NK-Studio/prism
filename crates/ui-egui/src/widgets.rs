@@ -556,6 +556,30 @@ fn second_click(ui: &Ui, resp: &Response) -> bool {
     double
 }
 
+/// Whether a [`slider`] (or [`slider_row`]) response ends an edit: the pointer let go of it, or
+/// its value changed with no pointer held on it (typed, wheel, keys). Call it once per pass.
+///
+/// [`slider_pointer`] moves the value from the press on, before egui calls the gesture a drag
+/// (6 points or 0.8 s), so `changed() && !dragged()` committed at the press, on every short move
+/// and again at the release. Nor does egui report every release: a press held past 0.8 s that
+/// moves less than 6 points is neither a click nor a drag. So the release is found here, from the
+/// pointer having been down on the slider in the previous pass.
+pub fn slider_commit(r: &Response) -> bool {
+    let key = r.id.with("slider-held");
+    let pass = r.ctx.cumulative_pass_nr();
+    let down = r.is_pointer_button_down_on();
+    let held_last: Option<u64> = r.ctx.data(|d| d.get_temp(key));
+    r.ctx.data_mut(|d| {
+        if down {
+            d.insert_temp(key, pass);
+        } else {
+            d.remove::<u64>(key);
+        }
+    });
+    let released = !down && held_last.is_some_and(|p| p.saturating_add(1) >= pass);
+    released || (r.changed() && !down)
+}
+
 /// A slider's value under the pointer, from the moment it presses on the slider. Waiting for
 /// egui's drag decision (`Response::dragged` of a click-and-drag widget holds a press for 6 points
 /// of motion or 0.8 s, then the knob jumps) makes the first move stick. Pressing on the knob
@@ -678,12 +702,12 @@ pub fn slider_row_with(
         });
     });
     let s = slider_with(ui, value, range, gradient, g);
-    let mut r = s.clone();
-    if let Some(v) = changed_resp
-        && v.changed()
-    {
-        r.mark_changed();
-    }
+    // One response for the row (the slider's id): the number field's scrub holds the pointer
+    // down and ends a drag like the slider does, so [`slider_commit`] sees one gesture.
+    let r = match changed_resp {
+        Some(field) => s.union(field),
+        None => s,
+    };
     ui.add_space(4.0);
     r
 }

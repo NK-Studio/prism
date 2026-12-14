@@ -2555,15 +2555,33 @@ fn layer_controls(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         });
         ui.add_space(6.0);
     }
-    let mut o = layer.opacity * 100.0;
-    let r = widgets::slider_row(ui, tl!("Opacity"), &mut o, 0.0..=100.0, "%", None);
-    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-        let _ = app.run("layer.setProps", json!({"layer": layer.id.0, "opacity": o / 100.0}));
-    }
-    let mut f = layer.fill_opacity * 100.0;
-    let r = widgets::slider_row(ui, tl!("Fill"), &mut f, 0.0..=100.0, "%", None);
-    if r.drag_stopped() || (r.changed() && !r.dragged()) {
-        let _ = app.run("layer.setProps", json!({"layer": layer.id.0, "fill": f / 100.0}));
+    props_pct_row(app, ui, layer.id, "opacity", tl!("Opacity"), layer.opacity);
+    props_pct_row(app, ui, layer.id, "fill", tl!("Fill"), layer.fill_opacity);
+}
+
+/// A Properties Opacity or Fill (`key`) row at `current` (0–1): applied live while the slider or
+/// its number moves, and one history step per gesture, coalesced like the Layers panel's pop-up
+/// slider ([`pct_action`]). Committing only at the release lost the drag: the row has no value of
+/// its own between passes, so the release wrote back the layer's old value.
+fn props_pct_row(app: &mut PrismApp, ui: &mut egui::Ui, layer: LayerId, key: &str, text: &str, current: f32) {
+    let mut pct = current * 100.0;
+    let r = widgets::slider_row(ui, text, &mut pct, 0.0..=100.0, "%", None);
+    let gesture_key = r.id.with("props-pct-gesture");
+    let gesture: Option<u64> = if r.is_pointer_button_down_on() {
+        let pass = ui.ctx().cumulative_pass_nr();
+        Some(ui.data_mut(|d| *d.get_temp_mut_or_insert_with(gesture_key, || pass)))
+    } else {
+        ui.data_mut(|d| d.remove::<u64>(gesture_key));
+        None
+    };
+    if r.changed() {
+        let mut p = json!({"layer": layer.0, key: pct / 100.0});
+        if let Some(n) = gesture {
+            p["coalesce"] = json!(format!("properties-{key}:{}:{n}", layer.0));
+        }
+        if let Err(err) = app.run("layer.setProps", p) {
+            app.ui.status = err;
+        }
     }
 }
 
@@ -3383,6 +3401,10 @@ mod history_transform_tests {
 #[cfg(test)]
 #[path = "layer_pct_slider_tests.rs"]
 mod layer_pct_slider_tests;
+
+#[cfg(test)]
+#[path = "props_opacity_tests.rs"]
+mod props_opacity_tests;
 
 #[cfg(test)]
 #[path = "options_pct_field_tests.rs"]
