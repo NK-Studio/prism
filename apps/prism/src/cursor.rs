@@ -26,15 +26,16 @@ mod platform {
         Some(Box::new(|ctx: &egui::Context| in_window_points().map(|(x, y)| egui::pos2(x as f32, y as f32) / ctx.zoom_factor())))
     }
 
-    /// The pointer on the desktop in winit's physical pixels: AppKit points from the top of the
-    /// primary screen (winit flips window frames the same way) times the window's backing scale.
+    /// The pointer on the desktop in AppKit points from the top of the primary screen (winit
+    /// flips window frames the same way): the desktop units of `prism_ui_egui::ScreenCursorFn`
+    /// on macOS. Not times a backing scale: that is the window's own, and the same spot would read
+    /// twice as far once a dragged window crossed from a 1x display onto a 2x one.
     pub fn screen_service() -> Option<ScreenCursorFn> {
-        Some(Box::new(|ctx: &egui::Context| {
+        Some(Box::new(|_ctx: &egui::Context| {
             let mtm = MainThreadMarker::new()?;
             let at = NSEvent::mouseLocation();
             let primary = NSScreen::screens(mtm).firstObject()?.frame();
-            let scale = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
-            Some(egui::pos2(at.x as f32, (primary.size.height - at.y) as f32) * scale)
+            Some(egui::pos2(at.x as f32, (primary.size.height - at.y) as f32))
         }))
     }
 

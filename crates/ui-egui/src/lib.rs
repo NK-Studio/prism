@@ -294,7 +294,8 @@ pub type WindowOpacityFn = Box<dyn FnMut(&egui::Context, f32) -> bool>;
 /// Turns off the system's own open and close animation of the window `ctx` draws in.
 pub type InstantWindowFn = Box<dyn FnMut(&egui::Context)>;
 pub type CursorPosFn = Box<dyn FnMut(&egui::Context) -> Option<egui::Pos2>>;
-/// Where the OS pointer is now on the desktop, in physical pixels (winit's window positions);
+/// Where the OS pointer is now on the desktop, in desktop units: AppKit points on macOS,
+/// physical pixels (winit's window positions) elsewhere (`doc_windows::DESKTOP_IN_POINTS`);
 /// `None` when unknown.
 pub type ScreenCursorFn = Box<dyn FnMut(&egui::Context) -> Option<egui::Pos2>>;
 

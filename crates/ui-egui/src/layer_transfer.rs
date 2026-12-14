@@ -251,8 +251,9 @@ struct Target {
     window: Option<u64>,
     document: DocId,
     xf: ViewXform,
-    /// The viewport's client origin in its points, and its pixels per point: a desktop pixel is
-    /// `(local + origin) * scale`, whatever the window's display scale.
+    /// The viewport's client origin in its points, and its desktop units per point: a desktop
+    /// point is `(local + origin) * scale`, whatever the window's display scale
+    /// (`doc_windows::desktop_scale`).
     origin: Pos2,
     scale: f32,
 }
@@ -264,10 +265,10 @@ fn targets_key() -> egui::Id {
     egui::Id::new("pc-layer-transfer-targets")
 }
 
-/// `ctx`'s client origin (points) and pixels per point. Without a native window (tests) the
+/// `ctx`'s client origin (points) and desktop units per point. Without a native window (tests) the
 /// origin is the desktop's.
 fn placement(ctx: &egui::Context) -> (Pos2, f32) {
-    (ctx.input(|i| i.viewport().inner_rect.map_or(Pos2::ZERO, |r| r.min)), ctx.pixels_per_point())
+    (ctx.input(|i| i.viewport().inner_rect.map_or(Pos2::ZERO, |r| r.min)), crate::doc_windows::desktop_scale(ctx))
 }
 
 /// A document view (`ctx` is its window) is laid out with mapping `xf`.

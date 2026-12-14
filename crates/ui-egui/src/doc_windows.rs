@@ -12,6 +12,26 @@ pub(crate) fn viewport(window: Option<u64>) -> ViewportId {
     window.map_or(ViewportId::ROOT, |id| ViewportId::from_hash_of(("docwin", id)))
 }
 
+/// Whether the desktop space that tab and layer drags compare across windows is in OS points.
+/// macOS: winit's "physical" window positions are AppKit points times the window's *own*
+/// backing scale, so there is no desktop-wide pixel space; a window crossing from a 1x to a 2x
+/// display would see the same spot twice as far away. Windows (per-monitor DPI aware):
+/// physical pixels, which are desktop-wide.
+pub(crate) const DESKTOP_IN_POINTS: bool = cfg!(target_os = "macos");
+
+/// Desktop units per egui point in a window whose display has backing scale `native` and whose
+/// UI zoom is `zoom` (see [`DESKTOP_IN_POINTS`]).
+pub(crate) fn desktop_scale_from(native: f32, zoom: f32) -> f32 {
+    let native = if native.is_finite() && native > 0.0 { native } else { 1.0 };
+    if DESKTOP_IN_POINTS { zoom } else { native * zoom }
+}
+
+/// Desktop units per egui point in `ctx`'s window: `(local + inner.min) * desktop_scale(ctx)`
+/// is a point on the desktop, the same whichever window (and display) it was read in.
+pub(crate) fn desktop_scale(ctx: &Context) -> f32 {
+    if DESKTOP_IN_POINTS { ctx.zoom_factor() } else { ctx.pixels_per_point() }
+}
+
 impl PrismApp {
     /// Camera targeted by the panels and View commands. Other documents retain their main view.
     pub fn view(&self, document: usize) -> Option<&View> {
@@ -121,7 +141,7 @@ fn frames_key() -> Id {
 /// A floating document window's pass (`ctx` is its window): remember where it is.
 pub(crate) fn record_frame(ctx: &Context, window: u64) {
     let Some(r) = ctx.input(|i| i.viewport().outer_rect) else { return };
-    let r = r * ctx.pixels_per_point();
+    let r = r * desktop_scale(ctx);
     ctx.data_mut(|d| {
         let frames = &mut d.get_temp_mut_or_default::<Frames>(frames_key()).0;
         frames.retain(|(w, _)| *w != window);
@@ -135,7 +155,7 @@ fn main_popups(ctx: &Context) -> Vec<Rect> {
         return Vec::new();
     }
     let Some(origin) = ctx.input(|i| i.viewport().inner_rect).map(|r| r.min.to_vec2()) else { return Vec::new() };
-    let scale = ctx.pixels_per_point();
+    let scale = desktop_scale(ctx);
     ctx.memory(|m| {
         m.areas()
             .visible_layer_ids()
@@ -469,12 +489,12 @@ impl egui::plugin::Plugin for NativeInput {
         if raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Escape, pressed: true, .. })) {
             cancel_drag(ctx);
         }
-        // Record pointer coordinates in physical desktop pixels, so a tab crosses windows with
-        // different DPIs without confusing either viewport's local coordinate system.
+        // Record pointer coordinates in desktop units ([`DESKTOP_IN_POINTS`]), so a tab crosses
+        // windows with different DPIs without confusing either viewport's local coordinate system.
         if let Some(info) = raw.viewports.get(&id)
             && let Some(inner) = info.inner_rect
         {
-            let scale = info.native_pixels_per_point.unwrap_or(1.0) * ctx.zoom_factor();
+            let scale = desktop_scale_from(info.native_pixels_per_point.unwrap_or(1.0), ctx.zoom_factor());
             for (index, e) in raw.events.iter().enumerate() {
                 if automated_drag && index < native_count {
                     continue;
@@ -569,7 +589,7 @@ fn record_pointer(ctx: &Context, pointer: Pos2, down: Option<bool>) {
     });
 }
 fn desktop_rect(ctx: &Context, local: Rect) -> Option<Rect> {
-    let scale = ctx.pixels_per_point();
+    let scale = desktop_scale(ctx);
     ctx.input(|i| i.viewport().inner_rect.map(|inner| local.translate(inner.min.to_vec2()) * scale))
 }
 
@@ -590,9 +610,9 @@ pub(crate) fn tab_drag(app: &PrismApp, ctx: &Context, document: usize, window: O
     let Some(doc) = app.session.documents().get(document) else { return };
     let Some(strip) = desktop_rect(ctx, strip) else { return };
     let start = ctx.input(|i| i.pointer.press_origin()).and_then(|p| desktop_rect(ctx, Rect::from_min_max(p, p)).map(|r| r.min)).unwrap_or(strip.center());
-    let window_origin = window.and_then(|_| ctx.input(|i| i.viewport().outer_rect.or(i.viewport().inner_rect))).map(|r| r.min * ctx.pixels_per_point());
+    let scale = desktop_scale(ctx);
+    let window_origin = window.and_then(|_| ctx.input(|i| i.viewport().outer_rect.or(i.viewport().inner_rect))).map(|r| r.min * scale);
     let pointer = response.interact_pointer_pos().and_then(|p| desktop_rect(ctx, Rect::from_min_max(p, p)).map(|r| r.min)).unwrap_or(strip.center());
-    let scale = ctx.pixels_per_point();
     let automated = app.automation_input || automated(ctx);
     ctx.data_mut(|d| {
         d.insert_temp(drag_key(), TabDrag { document: doc.doc.id, window, strip, pointer, released: false, scale, start, window_origin, automated })
@@ -615,7 +635,7 @@ pub(crate) fn clear_drop_strip(ctx: &Context) {
 pub(crate) fn drop_strip(app: &PrismApp, ctx: &Context, rect: Rect, tabs: &[(usize, Rect)]) {
     let Some(rect) = desktop_rect(ctx, rect) else { return };
     let tabs = tabs.iter().filter_map(|(i, r)| Some((app.session.documents().get(*i)?.doc.id, desktop_rect(ctx, *r)?))).collect();
-    let scale = ctx.pixels_per_point();
+    let scale = desktop_scale(ctx);
     ctx.data_mut(|d| d.insert_temp(strip_key(), DropStrip { rect, tabs, scale }));
 }
 
@@ -658,7 +678,8 @@ pub(crate) fn hides_canvas(ctx: &Context, document: DocId) -> bool {
 /// Moving the native viewport directly keeps pointer capture in egui. OS StartDrag enters a
 /// platform move loop that can swallow the move/up events needed for docking and Escape.
 ///
-/// `screen` is the OS pointer on the desktop (physical pixels) when the platform can read it.
+/// `screen` is the OS pointer on the desktop (desktop units, [`DESKTOP_IN_POINTS`]) when the
+/// platform can read it.
 /// It wins over the pointer events: those are relative to the window as it was when they were
 /// sent, but placed with its position now, so while the window moves under the pointer each
 /// lagging event read as the pointer jumping back and the window shook.
@@ -672,7 +693,11 @@ pub(crate) fn move_window(ctx: &Context, window: u64, screen: Option<Pos2>) {
             drag.pointer = screen;
             ctx.data_mut(|d| d.insert_temp(drag_key(), drag.clone()));
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition((origin + (drag.pointer - drag.start)) / drag.scale));
+        // In the window's points as they are now: once it crossed onto a display of another
+        // scale, the scale it had when the drag started no longer converts them.
+        let scale = desktop_scale(ctx);
+        let scale = if scale.is_finite() && scale > 0.0 { scale } else { drag.scale };
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition((origin + (drag.pointer - drag.start)) / scale));
     }
 }
 
@@ -704,7 +729,7 @@ pub(crate) fn drag_indicator(app: &PrismApp, ctx: &Context, workspace: Rect) {
     let t = crate::theme::Tokens::get(ctx);
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("document-docking-preview"))).with_clip_rect(workspace);
     let inner = ctx.input(|i| i.viewport().inner_rect).unwrap_or(Rect::ZERO);
-    let local = |p: Pos2| p / ctx.pixels_per_point() - inner.min.to_vec2();
+    let local = |p: Pos2| p / desktop_scale(ctx) - inner.min.to_vec2();
     if let Some(target) = target
         && can_attach(&drag, &target)
     {
@@ -714,7 +739,7 @@ pub(crate) fn drag_indicator(app: &PrismApp, ctx: &Context, workspace: Rect) {
     } else if detaching(&drag) {
         // A lightweight empty document frame follows the tab. No image composition or camera
         // updates happen until release creates the native viewport.
-        let delta = (drag.pointer - drag.start) / ctx.pixels_per_point();
+        let delta = (drag.pointer - drag.start) / desktop_scale(ctx);
         let ghost = workspace.translate(delta);
         painter.rect_filled(ghost, 0.0, t.docking_placeholder);
         let header = Rect::from_min_size(ghost.min, egui::vec2(ghost.width(), 26.0));

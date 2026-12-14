@@ -650,24 +650,27 @@ fn a_dragged_window_follows_the_os_pointer() {
         window_origin: Some(egui::pos2(400.0, 300.0)),
         automated,
     };
+    // Where the window is placed, in desktop units: egui-winit turns the points it is sent back
+    // into a position with the window's scale now (a 2x display here).
     let moved_to = |automated, screen| {
         let ctx = Context::default();
+        ctx.set_pixels_per_point(2.0);
         ctx.data_mut(|d| d.insert_temp(drag_key(), drag(automated)));
         let mut raw = egui::RawInput { viewport_id: viewport(Some(1)), ..Default::default() };
         raw.viewports.insert(raw.viewport_id, Default::default());
         let mut out = ctx.run_ui(raw, |ui| move_window(ui.ctx(), 1, screen));
         out.textures_delta.clear();
         out.viewport_output.get(&viewport(Some(1))).and_then(|v| {
-            v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p) } else { None })
+            v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p * desktop_scale(&ctx)) } else { None })
         })
     };
-    // The OS pointer 60 px right and 30 px down of the grab: the window moves by exactly that.
-    assert_eq!(moved_to(false, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(230.0, 165.0)));
+    // The OS pointer 60 right and 30 down of the grab: the window moves by exactly that.
+    assert_eq!(moved_to(false, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(460.0, 330.0)));
     // Without one (or under automation) the recorded pointer still drives it.
-    assert_eq!(moved_to(false, None), Some(egui::pos2(170.0, 145.0)));
-    assert_eq!(moved_to(true, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(170.0, 145.0)));
+    assert_eq!(moved_to(false, None), Some(egui::pos2(340.0, 290.0)));
+    assert_eq!(moved_to(true, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(340.0, 290.0)));
     // Non-finite readings are ignored.
-    assert_eq!(moved_to(false, Some(egui::pos2(f32::NAN, 0.0))), Some(egui::pos2(170.0, 145.0)));
+    assert_eq!(moved_to(false, Some(egui::pos2(f32::NAN, 0.0))), Some(egui::pos2(340.0, 290.0)));
 }
 
 /// A floating window's recorded frame places it when it opens, and never again: fed back every
@@ -715,4 +718,92 @@ fn a_file_panel_is_not_covered_by_floating_windows() {
     out.textures_delta.clear();
     assert!(!a.file_dialog_open());
     assert_eq!(window_level(&a, &ctx), egui::viewport::WindowLevel::AlwaysOnTop);
+}
+
+/// Where a tab drag sees the pointer, from a floating window whose client area starts at
+/// (100, 50) OS points and whose display has backing scale `native`.
+fn pointer_seen_from(native: f32) -> Pos2 {
+    use egui::plugin::Plugin as _;
+    let ctx = Context::default();
+    let a = app(1);
+    let document = a.session.active().unwrap().doc.id;
+    let strip = Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 26.0));
+    let drag = TabDrag {
+        document,
+        window: Some(1),
+        strip,
+        pointer: Pos2::ZERO,
+        released: false,
+        scale: 1.0,
+        start: Pos2::ZERO,
+        window_origin: None,
+        automated: false,
+    };
+    ctx.data_mut(|d| d.insert_temp(drag_key(), drag));
+    let id = viewport(Some(1));
+    let mut raw = egui::RawInput { viewport_id: id, ..Default::default() };
+    let info = raw.viewports.entry(id).or_default();
+    info.native_pixels_per_point = Some(native);
+    info.focused = Some(true);
+    // egui-winit's client rect in egui points: physical pixels over the pixels per point.
+    info.inner_rect = Some(Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(800.0, 600.0)));
+    raw.events.push(egui::Event::PointerMoved(egui::pos2(400.0, 250.0)));
+    NativeInput.input_hook(&ctx, &mut raw);
+    ctx.data(|d| d.get_temp::<TabDrag>(drag_key())).unwrap().pointer
+}
+
+/// macOS has no desktop-wide pixel space: winit's window positions there are AppKit points times
+/// the window's own backing scale. Read that way, the pointer at one spot on the desktop seemed
+/// twice as far once a dragged window crossed from a 1x display onto a 2x one, so the window
+/// jumped and flickered between the two displays. The drag compares positions in AppKit points
+/// on macOS, and in physical pixels (which are desktop-wide) on Windows.
+#[test]
+fn a_tab_drag_sees_one_desktop_across_displays_of_different_scale() {
+    let (on_1x, on_2x) = (pointer_seen_from(1.0), pointer_seen_from(2.0));
+    assert_eq!(on_1x, egui::pos2(500.0, 300.0));
+    if DESKTOP_IN_POINTS {
+        assert_eq!(on_2x, on_1x, "the same desktop point from a window on a 2x display");
+    } else {
+        assert_eq!(on_2x, on_1x * 2.0, "physical pixels: the same client point on a 2x display is twice as far");
+    }
+    assert_eq!(desktop_scale_from(2.0, 1.25), if DESKTOP_IN_POINTS { 1.25 } else { 2.5 });
+    assert_eq!(desktop_scale_from(f32::NAN, 1.0), 1.0, "an unknown display scale counts as 1");
+}
+
+/// A dragged floating window is placed in its own points as they are now: after it crosses onto a
+/// display of another scale, the scale it had when the drag started no longer converts them.
+#[test]
+fn a_dragged_window_is_placed_with_its_current_scale() {
+    let a = app(1);
+    let document = a.session.active().unwrap().doc.id;
+    let strip = Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 26.0));
+    let ctx = Context::default();
+    // The drag started on a 1x display; the window is on a 2x one now.
+    let drag = TabDrag {
+        document,
+        window: Some(1),
+        strip,
+        pointer: Pos2::ZERO,
+        released: false,
+        scale: 1.0,
+        start: egui::pos2(100.0, 20.0),
+        window_origin: Some(egui::pos2(400.0, 300.0)),
+        automated: false,
+    };
+    ctx.data_mut(|d| d.insert_temp(drag_key(), drag));
+    let mut raw = egui::RawInput { viewport_id: viewport(Some(1)), ..Default::default() };
+    raw.viewports.entry(raw.viewport_id).or_default().native_pixels_per_point = Some(2.0);
+    let mut scale = 0.0;
+    let mut out = ctx.run_ui(raw, |ui| {
+        assert_eq!(ui.ctx().pixels_per_point(), 2.0);
+        scale = desktop_scale(ui.ctx());
+        move_window(ui.ctx(), 1, Some(egui::pos2(160.0, 50.0)));
+    });
+    out.textures_delta.clear();
+    let placed = out
+        .viewport_output
+        .get(&viewport(Some(1)))
+        .and_then(|v| v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p) } else { None }));
+    // egui-winit turns the points back into the window's position with its scale now.
+    assert_eq!(placed.map(|p| p * scale), Some(egui::pos2(460.0, 330.0)));
 }
