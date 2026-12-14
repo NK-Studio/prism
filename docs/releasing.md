@@ -298,11 +298,13 @@ Help › Check for Updates… from the installed copy:
 cargo xtask update keygen --secret /tmp/test.key --public /tmp/test.pub
 PRISM_UPDATE_URL=http://127.0.0.1:8765/stable/latest.json PRISM_UPDATE_PUBKEY="$(tail -1 /tmp/test.pub)" \
   DIST=/tmp/prism-dist packaging/macos/package.sh --arch aarch64
-cargo xtask update publish --site /tmp/site --base-url http://127.0.0.1:8765 --dist /tmp/prism-dist --version 9.9.9 --secret /tmp/test.key
+cargo xtask update publish --site /tmp/site --base-url http://127.0.0.1:8765 --dist /tmp/prism-dist --version 9.9.9 --secret /tmp/test.key --public /tmp/test.pub
 python3 -m http.server 8765 --directory /tmp/site
 ```
 
 The publish step looks for `prism-9.9.9-*` files, so first copy the package under that name.
+`--public` names the test key's public half: publish refuses a secret key that doesn't match it
+(by default `packaging/update/public.key`, the key compiled into Prism).
 Debug builds also accept `PRISM_UPDATE_PUBKEY` at run time. `PRISM_UPDATE_URL` overrides the
 feed URL at run time in any build, which is harmless because the signature is still checked.
 

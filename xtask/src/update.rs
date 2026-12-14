@@ -7,12 +7,14 @@
 //!     PRISM_UPDATE_SECRET_KEY CI secret).
 //! cargo xtask update publish --site <update site checkout>
 //!     [--packages-url URL] [--dist dist/release] [--version X.Y.Z] [--min-supported X.Y.Z]
-//!     [--notes-url URL] [--download-url URL] [--changes PATH] [--secret PATH]
+//!     [--notes-url URL] [--download-url URL] [--changes PATH] [--secret PATH] [--public PATH]
 //!     writes and signs <site>/stable/latest.json for this version's update packages, which are
 //!     served from --packages-url (default: this version's GitHub Release), and writes the site's
 //!     Cloudflare config if missing. The version's table in --changes (default:
 //!     packaging/release/changes.toml) becomes the feed's `notes`, which the Software Update
-//!     window lists.
+//!     window lists. Before writing, the signature is checked against --public (default
+//!     packaging/update/public.key, the key compiled into Prism): a secret key that doesn't match
+//!     is an error, since installed copies would refuse the feed.
 //! ```
 //!
 //! The site serves only the feed: Cloudflare's static assets stop at 25 MiB per file, and the
@@ -161,9 +163,19 @@ fn publish(root: &Path, args: &[&str]) -> Result<(), String> {
     if text.len() > MAX_FEED_BYTES {
         return Err(format!("the feed is {} bytes; Prism reads at most {MAX_FEED_BYTES}", text.len()));
     }
-    let sig = minisign::sign(None, &sk, std::io::Cursor::new(text.as_bytes()), Some(&format!("prism {version}")), Some("Prism update feed"))
-        .map_err(|e| e.to_string())?
-        .into_string();
+    let sig = sign_feed(&text, &sk, &version)?;
+    // Installed copies only trust the public key compiled into them, so a feed signed with any
+    // other key would publish "successfully" and then be refused by everyone, silently. Check it
+    // here, before anything is written.
+    let pub_path = match flag(args, "--public") {
+        Some(p) => absolute(Path::new(p))?,
+        None => root.join(PUBLIC_KEY),
+    };
+    let pub_text = std::fs::read_to_string(&pub_path).map_err(|e| format!("{}: {e}", pub_path.display()))?;
+    let pk = public_key_from_text(&pub_text).map_err(|e| format!("{}: {e}", pub_path.display()))?;
+    check_signature(&text, &sig, &pk).map_err(|e| {
+        format!("the secret key doesn't match {}: installed copies would refuse this feed ({e})", pub_path.display())
+    })?;
     let stable = site.join("stable");
     std::fs::create_dir_all(&stable).map_err(|e| e.to_string())?;
     std::fs::write(stable.join("latest.json"), &text).map_err(|e| e.to_string())?;
@@ -177,6 +189,31 @@ fn publish(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     eprintln!("wrote {} (signed); upload the packages to {packages_url}, then deploy the site", stable.join("latest.json").display());
     Ok(())
+}
+
+/// The public key compiled into Prism (read by `crates/updater/build.rs`).
+const PUBLIC_KEY: &str = "packaging/update/public.key";
+
+/// Signs the feed text as `latest.json.minisig`.
+fn sign_feed(text: &str, sk: &minisign::SecretKey, version: &str) -> Result<String, String> {
+    minisign::sign(None, sk, std::io::Cursor::new(text.as_bytes()), Some(&format!("prism {version}")), Some("Prism update feed"))
+        .map(minisign::SignatureBox::into_string)
+        .map_err(|e| e.to_string())
+}
+
+/// A public key as `crates/updater/build.rs` reads it: the whole `.pub` file or its base64 line.
+fn public_key_from_text(text: &str) -> Result<minisign::PublicKey, String> {
+    let line: String = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("untrusted comment:")).collect();
+    if line.is_empty() {
+        return Err("no public key".into());
+    }
+    minisign::PublicKey::from_base64(&line).map_err(|e| format!("not a minisign public key: {e}"))
+}
+
+/// Verifies `sig` over `text` as Prism does (prehashed signatures only).
+fn check_signature(text: &str, sig: &str, pk: &minisign::PublicKey) -> Result<(), String> {
+    let sig_box = minisign::SignatureBox::from_string(sig).map_err(|e| e.to_string())?;
+    minisign::verify(pk, &sig_box, std::io::Cursor::new(text.as_bytes()), true, false, false).map_err(|e| e.to_string())
 }
 
 /// What changed in each version, by language (see the file's header).
@@ -335,6 +372,78 @@ mod tests {
             let counts: Vec<usize> = ["ko", "en"].iter().map(|l| notes.get(*l).map_or(0, Vec::len)).collect();
             assert!(counts[0] > 0 && counts[0] == counts[1], "{version}: ko and en must both list the changes: {counts:?}");
         }
+    }
+
+    /// A fresh key pair: (secret key, public key file text).
+    fn pair() -> (minisign::SecretKey, String) {
+        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        (kp.sk, kp.pk.to_box().unwrap().into_string())
+    }
+
+    #[test]
+    fn the_repositorys_public_key_parses() {
+        let text = std::fs::read_to_string(crate::root().join(PUBLIC_KEY)).unwrap();
+        public_key_from_text(&text).unwrap();
+    }
+
+    #[test]
+    fn public_keys_parse_as_pub_file_or_bare_line() {
+        let (_, pub_file) = pair();
+        let bare = pub_file.lines().last().unwrap();
+        assert_eq!(public_key_from_text(&pub_file).unwrap().keynum(), public_key_from_text(bare).unwrap().keynum());
+        assert!(public_key_from_text("").is_err());
+        assert!(public_key_from_text("untrusted comment: nothing else\n").is_err());
+        assert!(public_key_from_text("not a key").is_err());
+    }
+
+    #[test]
+    fn a_feed_signed_with_another_key_is_refused() {
+        let (sk, pk_text) = pair();
+        let (other_sk, _) = pair();
+        let pk = public_key_from_text(&pk_text).unwrap();
+        let text = "{\"version\": \"1.0.0\"}\n";
+        let good = sign_feed(text, &sk, "1.0.0").unwrap();
+        check_signature(text, &good, &pk).unwrap();
+        let wrong = sign_feed(text, &other_sk, "1.0.0").unwrap();
+        assert!(check_signature(text, &wrong, &pk).is_err(), "another key's signature");
+        assert!(check_signature("{\"version\": \"6.6.6\"}\n", &good, &pk).is_err(), "tampered feed");
+        assert!(check_signature(text, "garbage", &pk).is_err(), "not a signature");
+    }
+
+    #[test]
+    fn publish_with_a_mismatched_key_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("xtask-publish-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dist, site) = (dir.join("dist"), dir.join("site"));
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(dist.join("prism-9.9.9-macos-aarch64.app.zip"), b"pkg").unwrap();
+        std::fs::write(dir.join("changes.toml"), "").unwrap();
+        let (sk, pk_text) = pair();
+        let (_, other_pk_text) = pair();
+        let sk_path = dir.join("test.key");
+        std::fs::write(&sk_path, sk.to_box(None).unwrap().into_string()).unwrap();
+        let (good_pub, other_pub) = (dir.join("test.pub"), dir.join("other.pub"));
+        std::fs::write(&good_pub, pk_text).unwrap();
+        std::fs::write(&other_pub, other_pk_text).unwrap();
+        let args = |public: &Path| -> Vec<String> {
+            [
+                "--site", site.to_str().unwrap(), "--dist", dist.to_str().unwrap(), "--version", "9.9.9",
+                "--changes", dir.join("changes.toml").to_str().unwrap(), "--secret", sk_path.to_str().unwrap(),
+                "--public", public.to_str().unwrap(),
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        };
+
+        let bad = args(&other_pub);
+        let err = publish(&crate::root(), &bad.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_err();
+        assert!(err.contains("doesn't match"), "{err}");
+        assert!(!site.join("stable/latest.json").exists(), "nothing written for a mismatched key");
+
+        let good = args(&good_pub);
+        publish(&crate::root(), &good.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+        assert!(site.join("stable/latest.json").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
