@@ -7,6 +7,14 @@
 # language Prism ships (`ko`, `en`): plain text, no Markdown, at most 24 lines of 300 characters.
 # Write the table in the same change as the feature, or at the latest before publishing.
 
+["1.6.3"]
+ko = [
+  "자동 업데이트가 새 서명 키를 써요. 1.6.2 이하에서는 이 버전을 한 번 직접 설치해야 하고, 그다음부터는 앱이 스스로 업데이트해요.",
+]
+en = [
+  "In-app updates use a new signing key. Install this version by hand once from 1.6.2 or earlier; Prism updates itself from then on.",
+]
+
 ["1.6.2"]
 ko = [
   "조정 레이어의 마스크에 Photoshop처럼 직접 칠하고 채울 수 있어요.",
