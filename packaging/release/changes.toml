@@ -7,6 +7,24 @@
 # language Prism ships (`ko`, `en`): plain text, no Markdown, at most 24 lines of 300 characters.
 # Write the table in the same change as the feature, or at the latest before publishing.
 
+["1.6.4"]
+ko = [
+  "속성 패널에서 슬라이더를 한 번 드래그하면 히스토리에 한 단계만 남아, 실행 취소 한 번으로 되돌려져요.",
+  "속성 패널의 불투명도와 칠 슬라이더가 놓은 위치의 값으로 끝나요.",
+  "떠 있는 문서 창이 1x와 2x 디스플레이 사이에서 튀지 않아요(macOS).",
+  "흰 화살표 커서가 1x에서 정확히 끝으로 클릭해요.",
+  "자르기, 마술봉, 사각형 선택 커서의 테두리가 잘리지 않아요.",
+  "패널 탭과 홈 버튼에 이름이 붙어 스크린 리더와 자동화 도구가 찾을 수 있어요.",
+]
+en = [
+  "One slider drag in the Properties panel is one history step, so one Undo takes it back.",
+  "The Properties panel's Opacity and Fill sliders end at the value where you let go.",
+  "Floating document windows no longer jump between a 1x and a 2x display (macOS).",
+  "The white arrow cursor clicks exactly at its tip at 1x.",
+  "The Crop, Magic Wand and marquee cursors no longer have their outline cut off.",
+  "Panel tabs and the Home button are named, so screen readers and automation can find them.",
+]
+
 ["1.6.3"]
 ko = [
   "자동 업데이트가 새 서명 키를 써요. 1.6.2 이하에서는 이 버전을 한 번 직접 설치해야 하고, 그다음부터는 앱이 스스로 업데이트해요.",
