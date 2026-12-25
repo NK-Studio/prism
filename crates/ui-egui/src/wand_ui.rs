@@ -32,7 +32,7 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
         widgets::dropdown(ui, "wand-sample-size", &mut o.sample_size, &sizes, 112.0);
     })
     .response
-    .on_hover_text(tl!("Number of pixels averaged under the click"));
+    .on_hover_text(tl!("Size of the area whose colours a click picks up"));
     let label = opt_label(ui, tl!("Tolerance"));
     let dragged = scrub_label(ui, &label, &mut o.tolerance, &(0.0..=255.0));
     let field = widgets::value_field(ui, &mut o.tolerance, 0.0..=255.0, "", 48.0).on_hover_text(tl!("How far a colour may be from the clicked one"));

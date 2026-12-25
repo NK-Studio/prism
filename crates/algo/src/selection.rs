@@ -247,18 +247,14 @@ struct Marks {
     y: (usize, usize),
 }
 
-/// The pixels of `img` (`w × h` over `area`) that pass `similar`: the 4-connected region around
-/// `seed`, or all of them. `None` if there are none.
-fn flood(img: &[[u8; 4]], w: usize, h: usize, seed: (i32, i32), area: Rect, contiguous: bool, similar: impl Fn([u8; 4]) -> bool + Sync) -> Option<Marks> {
+/// The pixels of `img` (`w × h`) that pass `similar`: the 4-connected regions around `seeds`
+/// (which must pass it), or all of them. `None` if there are none.
+fn flood(img: &[[u8; 4]], w: usize, h: usize, seeds: Vec<(usize, usize)>, contiguous: bool, similar: impl Fn([u8; 4]) -> bool + Sync) -> Option<Marks> {
     let mut marks = vec![0u8; w * h];
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
     if contiguous {
         // Span fill: fill a run, then scan the rows above and below it for new seeds.
-        let mut stack = vec![((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize)];
-        // A seed that does not match its own sample (an averaged sample) starts no region.
-        if !similar(*img.get((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize)?) {
-            stack.clear();
-        }
+        let mut stack = seeds;
         while let Some((x, y)) = stack.pop() {
             let row = y * w;
             if marks[row + x] != 0 {
@@ -324,7 +320,8 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
     let target = img[(seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize];
     let tol = (tolerance + 1e-3).floor().max(0.0) as i32;
     let similar = |p: [u8; 4]| (0..4).all(|c| (p[c] as i32 - target[c] as i32).abs() <= tol);
-    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, seed, area, contiguous, similar)?;
+    let click = ((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize);
+    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, vec![click], contiguous, similar)?;
     // One pixel of fringe for anti-aliasing, clamped to the area.
     let pad = anti_alias as usize;
     let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
@@ -369,7 +366,7 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
     Some(Region { bbox, mask })
 }
 
-/// Photoshop's Sample Size choices: the side of the averaged square (1 = Point Sample).
+/// Photoshop's Sample Size choices: the side of the sampled square (1 = Point Sample).
 pub const WAND_SAMPLE_SIZES: [u32; 7] = [1, 3, 5, 11, 31, 51, 101];
 
 /// The Magic Wand's options (Photoshop's options bar).
@@ -379,34 +376,44 @@ pub struct Wand {
     pub tolerance: f32,
     pub contiguous: bool,
     pub anti_alias: bool,
-    /// Side of the square averaged around the click (1 = Point Sample).
+    /// Side of the square sampled around the click (1 = Point Sample).
     pub sample_size: u32,
 }
 
-/// The colour a wand compares against: `None` for transparency.
-fn wand_sample(img: &[[u8; 4]], w: usize, h: usize, (x, y): (usize, usize), side: u32) -> Option<[i32; 3]> {
+/// What a wand compares: red, green, blue and the three differences between them.
+fn wand_axes(p: [u8; 4]) -> [i32; 6] {
+    let [r, g, b] = [i32::from(p[0]), i32::from(p[1]), i32::from(p[2])];
+    [r, g, b, r - g, r - b, g - b]
+}
+
+/// The lowest and highest of each of [`wand_axes`] over the opaque pixels of the sampled square
+/// (clipped to the image); `None` if it holds only transparency.
+fn wand_sample(img: &[[u8; 4]], w: usize, h: usize, (x, y): (usize, usize), side: u32) -> Option<[(i32, i32); 6]> {
     let half = (side.clamp(1, 101) as usize - 1) / 2;
-    let (mut sum, mut n) = ([0u32; 3], 0u32);
+    let mut range: Option<[(i32, i32); 6]> = None;
     for yy in y.saturating_sub(half)..(y + half + 1).min(h) {
         for p in img.get(yy * w + x.saturating_sub(half)..yy * w + (x + half + 1).min(w)).unwrap_or_default() {
             if p[3] == 0 {
                 continue;
             }
-            sum.iter_mut().zip(p).for_each(|(s, c)| *s += u32::from(*c));
-            n += 1;
+            let v = wand_axes(*p);
+            let range = range.get_or_insert_with(|| v.map(|c| (c, c)));
+            range.iter_mut().zip(v).for_each(|((lo, hi), c)| (*lo, *hi) = (c.min(*lo), c.max(*hi)));
         }
     }
-    (n > 0).then(|| sum.map(|s| ((s + n / 2) / n) as i32))
+    range
 }
 
 /// The Magic Wand as Photoshop 2026 behaves (measured; docs/magic-wand-analysis.md). `img` is
 /// straight RGBA8 over `area`. `None` if the click is outside or nothing matches.
 ///
-/// A pixel's distance from the sampled colour is how far its channel differences reach on both
-/// sides of zero (so +16 red and −16 green are 32 apart); partial alpha is ignored and fully
-/// transparent pixels only match a transparent sample. With `anti_alias`, the unselected pixels
-/// around the selection (diagonals included) are part-selected, by a ramp as wide as they are far
-/// on average.
+/// A larger Sample Size does not average the square around the click: it keeps the range of each
+/// channel and of each difference between two channels, and a pixel's distance is how far it
+/// falls outside the worst of those. For one sampled colour that is how far its channel
+/// differences reach on both sides of zero (so +16 red and −16 green are 32 apart). Partial alpha
+/// is ignored; fully transparent pixels are left out of the sample and only match a square that
+/// holds nothing else. With `anti_alias`, the unselected pixels around the selection (diagonals
+/// included) are part-selected, by a ramp as wide as they are far on average.
 pub fn wand_select(img: &[[u8; 4]], area: Rect, seed: (i32, i32), wand: &Wand) -> Option<Region> {
     if !area.contains(seed.0, seed.1) {
         return None;
@@ -415,7 +422,8 @@ pub fn wand_select(img: &[[u8; 4]], area: Rect, seed: (i32, i32), wand: &Wand) -
     if w.checked_mul(h).is_none_or(|n| img.len() < n) {
         return None;
     }
-    let target = wand_sample(img, w, h, ((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize), wand.sample_size);
+    let click = ((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize);
+    let target = wand_sample(img, w, h, click, wand.sample_size);
     let tol = (wand.tolerance + 1e-3).floor().clamp(0.0, 255.0) as i32;
     let tol = if wand.tolerance.is_nan() { 0 } else { tol };
     // `None`: one side is transparent and the other isn't, at any tolerance.
@@ -424,13 +432,20 @@ pub fn wand_select(img: &[[u8; 4]], area: Rect, seed: (i32, i32), wand: &Wand) -
         if p[3] == 0 {
             return None;
         }
-        let (lo, hi) = (0..3).fold((0, 0), |(lo, hi), c| {
-            let d = i32::from(p[c]) - t[c];
-            (d.min(lo), d.max(hi))
-        });
-        Some(hi - lo)
+        Some(wand_axes(p).iter().zip(&t).fold(0, |d, (v, (lo, hi))| d.max(lo - v).max(v - hi)))
     };
-    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, seed, area, wand.contiguous, |p| distance(p).is_some_and(|d| d <= tol))?;
+    let similar = |p: [u8; 4]| distance(p).is_some_and(|d| d <= tol);
+    // The clicked pixel starts the region. A clear one among painted pixels cannot, so the
+    // matching pixels of the sampled square do.
+    let matches = |&(x, y): &(usize, usize)| img.get(y * w + x).is_some_and(|p| similar(*p));
+    let seeds = if matches(&click) {
+        vec![click]
+    } else {
+        let half = (wand.sample_size.clamp(1, 101) as usize - 1) / 2;
+        let xs = click.0.saturating_sub(half)..(click.0 + half + 1).min(w);
+        (click.1.saturating_sub(half)..(click.1 + half + 1).min(h)).flat_map(|y| xs.clone().map(move |x| (x, y))).filter(matches).collect()
+    };
+    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, seeds, wand.contiguous, similar)?;
     // One pixel of fringe for anti-aliasing, clamped to the area.
     let pad = wand.anti_alias as usize;
     let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
@@ -1110,22 +1125,110 @@ mod tests {
         assert_eq!(around([grey, grey, grey, grey, clear, grey, grey, grey, grey]), [0, 0, 0, 0, 255, 0, 0, 0, 0]);
     }
 
-    /// Sample Size matches against the average around the click, not the clicked pixel.
+    /// Clicks the middle of a 3 × 3 square with a 3 × 3 sample and returns the coverage of
+    /// `probes`, laid out apart from the square.
+    fn sampled(square: [[u8; 4]; 9], probes: &[[u8; 4]], tolerance: f32) -> Vec<u8> {
+        let w = 4 + probes.len();
+        let far = rgb(0, 0, 255);
+        let mut img = vec![far; w * 3];
+        for (i, p) in square.into_iter().enumerate() {
+            img[i / 3 * w + i % 3] = p;
+        }
+        for (i, p) in probes.iter().enumerate() {
+            img[w + 4 + i] = *p;
+        }
+        let wand = Wand { sample_size: 3, contiguous: false, ..wand(tolerance, false, false) };
+        coverage(&img, Rect::new(0, 0, w as i32, 3), (1, 1), wand)[w + 4..2 * w].to_vec()
+    }
+
+    /// A larger Sample Size does not average: every value between the lowest and highest in the
+    /// square matches, and Tolerance reaches beyond both ends (Photoshop values).
     #[test]
-    fn wand_select_sample_size_averages_around_the_click() {
-        let dark = rgb(100, 100, 100);
-        let light = rgb(140, 140, 140);
-        let img = vec![dark, light, dark, light, dark, light, dark, light, dark];
-        let a = Rect::new(0, 0, 3, 3);
-        let point = wand(10.0, false, false);
-        assert_eq!(coverage(&img, a, (1, 1), point).iter().filter(|v| **v > 0).count(), 5);
-        // The 3 × 3 average is (5·100 + 4·140) / 9 ≈ 118: neither grey is within 10 of it.
-        let avg = Wand { sample_size: 3, ..point };
-        assert!(wand_select(&img, a, (1, 1), &avg).is_none());
-        let near = Wand { sample_size: 3, tolerance: 22.0, ..point };
-        assert_eq!(coverage(&img, a, (1, 1), near), [255; 9]);
-        // The window is clipped at the canvas edge (four pixels at a corner: average 120).
-        assert_eq!(coverage(&img, a, (0, 0), Wand { sample_size: 3, tolerance: 20.0, ..point }), [255; 9]);
+    fn wand_select_sample_size_takes_the_range_around_the_click() {
+        let grey = |v| rgb(v, v, v);
+        let mut square = [grey(100); 9];
+        square[8] = grey(200);
+        let probes = [89, 90, 99, 100, 150, 200, 210, 211].map(grey);
+        assert_eq!(sampled(square, &probes, 10.0), [0, 255, 255, 255, 255, 255, 255, 0]);
+        assert_eq!(sampled(square, &probes, 0.0), [0, 0, 0, 255, 255, 255, 0, 0]);
+    }
+
+    /// The range is kept for each channel and for each difference between two channels.
+    #[test]
+    fn wand_select_sample_range_covers_channel_differences() {
+        let c = |r, g| rgb(r, g, 80);
+        let mut greys = [c(100, 100); 9];
+        greys[5..].fill(c(140, 140));
+        let probes = [c(150, 150), c(90, 90), c(145, 95), c(150, 100), c(151, 151), c(89, 89)];
+        assert_eq!(sampled(greys, &probes, 10.0), [255, 255, 0, 0, 0, 0]);
+        let mut mixed = [c(100, 50); 9];
+        mixed[5..].fill(c(50, 100));
+        let probes = [c(75, 75), c(100, 100), c(50, 50), c(101, 50), c(75, 101)];
+        assert_eq!(sampled(mixed, &probes, 0.0), [255, 255, 255, 0, 0]);
+    }
+
+    /// Clear pixels in the square add nothing to the range; partial alpha counts in full.
+    #[test]
+    fn wand_select_sample_range_skips_clear_pixels() {
+        let mut square = [rgb(100, 100, 100); 9];
+        square[5..].fill([30, 30, 30, 0]);
+        let probes = [rgb(30, 30, 30), rgb(100, 100, 100), [100, 100, 100, 0], [100, 100, 100, 1]];
+        assert_eq!(sampled(square, &probes, 0.0), [0, 255, 0, 255]);
+        square[5..].fill([200, 200, 200, 128]);
+        assert_eq!(sampled(square, &[rgb(150, 150, 150)], 0.0), [255]);
+    }
+
+    /// Clicking a clear pixel with painted ones in the square starts from those.
+    #[test]
+    fn wand_select_contiguous_from_a_clear_click_starts_at_the_sample() {
+        let (c, o, clear) = (rgb(160, 160, 160), rgb(0, 0, 255), [0, 0, 0, 0]);
+        #[rustfmt::skip]
+        let img = vec![
+            c, c,     c, o, o, o,
+            c, clear, c, c, o, c,
+            c, c,     c, o, o, o,
+        ];
+        let w = Wand { sample_size: 3, ..wand(0.0, true, false) };
+        let got = coverage(&img, Rect::new(0, 0, 6, 3), (1, 1), w);
+        #[rustfmt::skip]
+        assert_eq!(got, [
+            255, 255, 255, 0, 0, 0,
+            255, 0,   255, 255, 0, 0,
+            255, 255, 255, 0, 0, 0,
+        ]);
+    }
+
+    /// Anti-alias measures its neighbours from the sampled range (Photoshop values).
+    #[test]
+    fn wand_select_anti_alias_ramps_from_the_sample_range() {
+        let v = |v| rgb(v, v, 100);
+        let (a, b, hi, lo) = (v(100), v(140), v(172), v(90));
+        #[rustfmt::skip]
+        let img = vec![
+            hi, hi, hi, hi, lo,
+            hi, a,  a,  a,  lo,
+            hi, a,  a,  b,  lo,
+            hi, b,  b,  b,  lo,
+            lo, lo, lo, lo, lo,
+        ];
+        let w = Wand { sample_size: 3, ..wand(0.0, true, true) };
+        let got = coverage(&img, Rect::new(0, 0, 5, 5), (2, 2), w);
+        #[rustfmt::skip]
+        assert_eq!(got, [
+            61,  61,  61,  61,  194,
+            61,  255, 255, 255, 194,
+            61,  255, 255, 255, 194,
+            61,  255, 255, 255, 194,
+            194, 194, 194, 194, 194,
+        ]);
+    }
+
+    /// The sample square is clipped at the canvas edge.
+    #[test]
+    fn wand_select_sample_square_stops_at_the_canvas_edge() {
+        let (img, a) = row(&[rgb(90, 90, 90), rgb(80, 80, 80), rgb(100, 100, 100), rgb(120, 120, 120)]);
+        let w = Wand { sample_size: 3, contiguous: false, ..wand(0.0, false, false) };
+        assert_eq!(coverage(&img, a, (0, 0), w), [255, 255, 0, 0]);
     }
 
     #[test]

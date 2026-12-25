@@ -9,6 +9,8 @@ was analysed.
 Small RGB and RGBA images generated for the purpose were opened in Photoshop through
 ExtendScript, clicked with the `set selection` event at chosen points, tolerances and checkbox
 states, and the resulting selection was saved out as a mask and compared pixel by pixel.
+The larger Sample Sizes were measured with real mouse clicks, because the event ignores that
+option.
 
 ## Observed
 
@@ -27,7 +29,18 @@ states, and the resulting selection was saved out as a mask and compared pixel b
     down** (4.5 → 4, 4.75 → 5);
   - in the mean, `e` is at most 127, and a transparent neighbour counts as 127 while staying at 0;
   - nothing two pixels away changes, and a transparent click keeps a hard edge.
-- **Sample Size** offers Point Sample and 3, 5, 11, 31, 51 and 101 squares.
+- **Sample Size** offers Point Sample and 3, 5, 11, 31, 51 and 101 squares. The menu calls them
+  averages, but the wand does **not** average. Over the opaque pixels of the square it keeps the
+  lowest and highest of six quantities: R, G, B, R−G, R−B and G−B. A pixel's distance is the
+  most it falls outside any of those ranges, which for one sampled colour is the formula above.
+  - So at tolerance 0 a square holding greys 100 and 200 selects every grey in between, and a
+    grey square does not reach a tinted colour that lies within each channel's range.
+  - Partly transparent pixels count with their colour; fully transparent ones are left out.
+  - Clicking a clear pixel with painted ones in the square selects from their range, the clear
+    pixel excluded, also with Contiguous on.
+  - Anti-alias measures its neighbours' distance from the same ranges.
+  - Measured with real clicks at 3 x 3 (tolerance 0 and 10) and 5 x 5 (tolerance 0); Prism
+    matches those selections to the pixel.
 - A scripted `set selection` click always samples one pixel, whatever Sample Size is set to.
 
 ## Where Prism differs from the measurements
@@ -42,9 +55,10 @@ Checked against 72 saved selections: 55 match to the level.
 
 ## Assumed (not yet measured)
 
-- Sample Size averages the non-transparent pixels of the square, clipped to the canvas, rounding
-  half up; a square with none counts as a transparent click. Measuring it needs a real pointer
-  click in Photoshop.
+- 11 x 11 and larger follow the same rule as 3 x 3 and 5 x 5.
+- A square holding only transparency counts as a transparent click.
+- Where a clear click's painted pixels do not touch it, Contiguous starts from all of the
+  square's matching pixels.
 - The mode button lights while Shift or Alt is held.
 - The Tolerance label scrubs when dragged.
 

@@ -463,7 +463,7 @@ pub struct ToolOptions {
     pub contiguous: bool,
     pub anti_alias: bool,
     pub sample_all_layers: bool,
-    /// Magic Wand › Sample Size: the side of the averaged square (1 = Point Sample).
+    /// Magic Wand › Sample Size: the side of the sampled square (1 = Point Sample).
     pub sample_size: u32,
     pub feather: f32,
     /// linear | radial | angle | reflected | diamond

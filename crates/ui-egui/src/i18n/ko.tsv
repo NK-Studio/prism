@@ -4108,7 +4108,7 @@ refusal	the area to clone has not been defined (Option-click to define a source 
 	Device	장치
 	Cloud	클라우드
 	Prism processes images on this computer only	Prism은 이 컴퓨터에서만 이미지를 처리합니다
-	Number of pixels averaged under the click	클릭한 위치에서 평균을 내는 픽셀 수
+	Size of the area whose colours a click picks up	클릭할 때 색을 읽어 들이는 영역의 크기
 	How far a colour may be from the clicked one	클릭한 색과 얼마나 달라도 선택할지 정합니다
 	Softens the edge of the selection	선택 영역 가장자리를 부드럽게 만듭니다
 	Selects only pixels connected to the click	클릭한 곳과 이어진 픽셀만 선택합니다

@@ -653,7 +653,7 @@ mod tests {
         let mut averaged = click.clone();
         averaged["sampleSize"] = json!(3);
         s.execute("select.magicWand", averaged).unwrap();
-        assert_eq!((coverage(&s, 19, 21), coverage(&s, 19, 20)), (1.0, 1.0), "3 × 3 average");
+        assert_eq!((coverage(&s, 19, 21), coverage(&s, 19, 20)), (1.0, 1.0), "3 × 3 range: both greys");
         for bad in [json!(0), json!(2), json!(7), json!(103), json!(-3), json!(1.5), json!("3"), json!(null)] {
             let mut p = click.clone();
             p["sampleSize"] = bad.clone();
