@@ -93,6 +93,7 @@ pub mod hold_keys;
 pub mod i18n;
 mod icon_data;
 pub mod icons;
+mod invert_overlay;
 pub mod jobs_ui;
 pub mod lasso_ui;
 pub mod layer_menu_ui;
@@ -729,7 +730,12 @@ impl PrismApp {
         let tile = self.session.prefs().performance.cache_tile_size;
         // Escaped driver/setup panics must leave the session and CPU canvas alive.
         self.perf.gpu_info.set_adapter(&rs.adapter.get_info());
-        let gpu = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gpu_canvas::GpuCanvas::with_tile(&rs, Some(tile)))) {
+        let start = || {
+            let gpu = gpu_canvas::GpuCanvas::with_tile(&rs, Some(tile));
+            invert_overlay::register(&rs);
+            gpu
+        };
+        let gpu = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(start)) {
             Ok(gpu) => gpu,
             Err(payload) => {
                 let detail = payload

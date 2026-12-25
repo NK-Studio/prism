@@ -35,6 +35,8 @@ pub(crate) enum Art {
     CrossRect,
     Lasso,
     LassoPolygon,
+    /// The polygonal lasso under a horseshoe magnet (Magnetic Lasso).
+    LassoMagnetic,
     Wand,
     Crop,
     Eyedropper,
@@ -54,7 +56,7 @@ pub(crate) enum Art {
 
 impl Art {
     #[cfg(test)]
-    pub(crate) const ALL: [Art; 23] = [
+    pub(crate) const ALL: [Art; 24] = [
         Art::Arrow,
         Art::ArrowWhite,
         Art::Move,
@@ -67,6 +69,7 @@ impl Art {
         Art::CrossRect,
         Art::Lasso,
         Art::LassoPolygon,
+        Art::LassoMagnetic,
         Art::Wand,
         Art::Crop,
         Art::Eyedropper,
@@ -94,6 +97,7 @@ impl Art {
             Art::CrossRect => include_bytes!("../../../../assets/cursors/cross-rect.svg"),
             Art::Lasso => include_bytes!("../../../../assets/cursors/lasso.svg"),
             Art::LassoPolygon => include_bytes!("../../../../assets/cursors/lasso-polygon.svg"),
+            Art::LassoMagnetic => include_bytes!("../../../../assets/cursors/lasso-magnetic.svg"),
             Art::Wand => include_bytes!("../../../../assets/cursors/wand.svg"),
             Art::Crop => include_bytes!("../../../../assets/cursors/crop.svg"),
             Art::Eyedropper => include_bytes!("../../../../assets/cursors/eyedropper.svg"),
@@ -112,7 +116,7 @@ impl Art {
     /// crosshair's or a lens's centre, the wand's end, the pipette's mouth, the I-beam's baseline.
     pub(super) fn hotspot(self) -> [f32; 2] {
         match self {
-            Art::Arrow | Art::Move | Art::Lasso | Art::LassoPolygon => [3.2, 2.5],
+            Art::Arrow | Art::Move | Art::Lasso | Art::LassoPolygon | Art::LassoMagnetic => [3.2, 2.5],
             // On the outlined tip's first dark pixel at 1x (2.7 floored onto the halo above it).
             Art::ArrowWhite => [3.2, 3.0],
             Art::Hand | Art::HandClosed => [16.0, 17.0],
@@ -172,6 +176,7 @@ impl Art {
             1462 => Art::Text,
             1474 => Art::TextVertical,
             1480..=1483 => Art::LassoPolygon,
+            1490..=1493 => Art::LassoMagnetic,
             1500 => Art::ArrowWhite,
             1800..=1803 => Art::CrossRect,
             _ => return None,

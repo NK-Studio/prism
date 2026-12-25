@@ -461,6 +461,7 @@ fn roles_map_to_their_drawings_and_selection_modes_share_one() {
         assert_eq!(role(Tool::EllipseMarquee, badge), Some(Art::Cross));
         assert_eq!(role(Tool::Lasso, badge), Some(Art::Lasso));
         assert_eq!(role(Tool::PolygonLasso, badge), Some(Art::LassoPolygon));
+        assert_eq!(role(Tool::MagneticLasso, badge), Some(Art::LassoMagnetic));
         assert_eq!(role(Tool::MagicWand, badge), Some(Art::Wand));
         assert_eq!(role(Tool::ObjectSelection, badge), Some(Art::CrossRect));
     }

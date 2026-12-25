@@ -12,7 +12,7 @@
 //! The border closes through `select.magneticLasso` with `"trace": false`: the selection is exactly
 //! the outline drawn, in one history step, and an action replays that outline.
 
-use egui::{Color32, Key, Modifiers, Pos2, Rect, Stroke, vec2};
+use egui::{Color32, Key, Modifiers, Pos2, Stroke, vec2};
 use prism_algo::magnetic::{self, Settings};
 use prism_engine::magnetic_cmds::EdgeSource;
 use serde::{Deserialize, Serialize};
@@ -410,33 +410,34 @@ pub fn keys(app: &mut PrismApp, ctx: &egui::Context) -> bool {
     true
 }
 
-/// The border being drawn, its fastening points, and the closing mark when the pointer is over the
-/// first point.
+/// The border being drawn and its fastening points, as Photoshop draws them: a still line and
+/// small squares that invert what is beneath, the newest point filled; and the closing mark when
+/// the pointer is over the first point.
 pub fn draw(app: &PrismApp, painter: &egui::Painter, xf: &ViewXform, hover: Option<Pos2>) {
     let m = &app.ui.magnetic;
     if !m.active() {
         return;
     }
     let screen = |q: &[f64; 2]| xf.to_screen(q[0] as f32, q[1] as f32);
-    let pts: Vec<Pos2> = m.path.iter().chain(m.live.iter().skip(1)).map(screen).collect();
-    crate::tool_feedback::draw_ants(painter, &pts, false);
-    for p in m.anchors.iter().filter_map(|&i| m.path.get(i)).map(screen) {
-        let r = Rect::from_center_size(p, vec2(5.0, 5.0));
-        painter.rect_filled(r, 0.0, Color32::WHITE);
-        painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
-    }
+    let border: Vec<Pos2> = m.path.iter().chain(m.live.iter().skip(1)).map(screen).collect();
+    let anchors: Vec<Pos2> = m.anchors.iter().filter_map(|&i| m.path.get(i)).map(screen).collect();
+    let gpu = app.gpu.as_ref().is_some_and(|g| g.fault().is_none());
+    crate::invert_overlay::paint(painter, gpu, &border, &anchors);
     if let Some(h) = hover
         && near_start(app, xf.to_doc(h))
     {
-        // Photoshop's closing cursor: a small circle beside the pointer.
-        let c = h + vec2(12.0, 12.0);
+        // Photoshop's closing cursor: a small circle beside the tool's drawing, or beside the
+        // precise crosshair.
+        let precise = app.session.prefs().cursors.other == prism_engine::prefs::OtherCursor::Precise;
+        let c = h + if precise { vec2(12.0, 12.0) } else { vec2(29.0, 25.0) };
         painter.circle_stroke(c, 4.0, Stroke::new(3.0, Color32::from_black_alpha(200)));
         painter.circle_stroke(c, 4.0, Stroke::new(1.2, Color32::WHITE));
     }
 }
 
-/// The cursor over the canvas: a crosshair; Preferences › Cursors › Other Cursors › Precise also
-/// shows the detection width around it.
+/// The cursor over the canvas: the tool's drawing (`canvas` swaps it in for the crosshair);
+/// Preferences › Cursors › Other Cursors › Precise keeps the crosshair and also shows the
+/// detection width around it.
 pub fn cursor(app: &PrismApp, painter: &egui::Painter, p: Pos2, zoom: f32) -> egui::CursorIcon {
     if app.session.prefs().cursors.other == prism_engine::prefs::OtherCursor::Precise {
         let r = (app.ui.tool_options.magnetic_width.clamp(1.0, 256.0) * zoom).max(2.0);
