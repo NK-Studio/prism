@@ -868,6 +868,34 @@ pub fn select_tool_preset(app: &mut PrismApp, name: &str) {
     }
 }
 
+/// Name an icon button, so screen readers, tests and agents can find it.
+fn named(resp: egui::Response, label: &str) -> egui::Response {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, resp.enabled(), label));
+    resp
+}
+
+/// The options bar's Tool Preset picker: the tool's icon and a ▾ that open the presets.
+pub fn tool_preset_picker(app: &mut PrismApp, ui: &mut egui::Ui) {
+    let t = Tokens::get(ui.ctx());
+    let icon = crate::icons::tool_icon(app.ui.tool);
+    let resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let button = crate::icons::button(ui, icon, if t.pro { 26.0 } else { 28.0 }, !t.pro, "");
+            let (r, arrow) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::click());
+            crate::icons::paint(ui, r, "chevron-down", 10.0, if arrow.hovered() { t.text } else { t.text_faint });
+            button | arrow
+        })
+        .inner
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tl!("Tool Preset Picker"));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Tool Preset Picker")));
+    egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(240.0);
+        tool_presets_panel(app, ui);
+    });
+}
+
 pub fn tool_presets_panel(app: &mut PrismApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
     let only = app.ui.presets_ui.current_tool_only;
@@ -930,12 +958,12 @@ pub fn tool_presets_panel(app: &mut PrismApp, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
         crate::widgets::checkbox(ui, &mut app.ui.presets_ui.current_tool_only, tl!("Current Tool Only"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::icons::button(ui, "trash", 24.0, false, tl!("Delete tool preset")).clicked()
+            if named(crate::icons::button(ui, "trash", 24.0, false, tl!("Delete tool preset")), tl!("Delete tool preset")).clicked()
                 && let Some(n) = selected.clone()
             {
                 action = Some(("tool.presets.edit".into(), json!({"action": "delete", "preset": n})));
             }
-            if crate::icons::button(ui, "plus", 24.0, false, tl!("Create new tool preset")).clicked() {
+            if named(crate::icons::button(ui, "plus", 24.0, false, tl!("Create new tool preset")), tl!("Create new tool preset")).clicked() {
                 let label = cur.label().to_string();
                 let opts = json!({"toolOptions": serde_json::to_value(&app.ui.tool_options).unwrap_or_default()});
                 action = Some(("tool.presets.new".into(), json!({"name": label, "tool": tool_id(cur), "options": opts})));

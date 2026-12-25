@@ -142,6 +142,10 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("opt-brush-settings", include_bytes!("../../../assets/icons/options/brush-settings.svg")),
     ("opt-pressure-opacity", include_bytes!("../../../assets/icons/options/pressure-opacity.svg")),
     ("opt-pressure-size", include_bytes!("../../../assets/icons/options/pressure-size.svg")),
+    ("opt-selection-add", include_bytes!("../../../assets/icons/options/selection-add.svg")),
+    ("opt-selection-intersect", include_bytes!("../../../assets/icons/options/selection-intersect.svg")),
+    ("opt-selection-new", include_bytes!("../../../assets/icons/options/selection-new.svg")),
+    ("opt-selection-subtract", include_bytes!("../../../assets/icons/options/selection-subtract.svg")),
     ("opt-smoothing-options", include_bytes!("../../../assets/icons/options/smoothing-options.svg")),
     ("opt-symmetry", include_bytes!("../../../assets/icons/options/symmetry.svg")),
     // Layers panel footer glyphs: original artwork, see assets/icons/layers/LICENSE.txt.

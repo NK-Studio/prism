@@ -184,6 +184,7 @@ pub mod update_ui;
 mod variables_ui;
 pub mod vector_ui;
 pub mod view_cmds;
+mod wand_ui;
 pub mod wheel_nav;
 pub mod wide_angle_ui;
 pub mod widgets;

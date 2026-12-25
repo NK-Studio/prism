@@ -674,15 +674,14 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                     widgets::vline(ui, 22.0);
                 }
                 // While a transform box is open it is the tool (Photoshop shows its icon here).
-                let (icon, label) = if crate::transform_tool::modal(app) {
-                    ("scaling", tl!("Free Transform"))
+                if crate::transform_tool::modal(app) {
+                    let _ = icons::button(ui, "scaling", if t.pro { 26.0 } else { 28.0 }, !t.pro, tl!("Free Transform"));
+                    if t.pro {
+                        let (r, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
+                        icons::paint(ui, r, "chevron-down", 10.0, t.text_faint);
+                    }
                 } else {
-                    (icons::tool_icon(app.ui.tool), tl!(app.ui.tool.label()))
-                };
-                let _ = icons::button(ui, icon, if t.pro { 26.0 } else { 28.0 }, !t.pro, label);
-                if t.pro {
-                    let (r, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
-                    icons::paint(ui, r, "chevron-down", 10.0, t.text_faint);
+                    crate::preset_panels::tool_preset_picker(app, ui);
                 }
                 widgets::vline(ui, 22.0);
                 if app.ui.transform.is_some() {
@@ -795,24 +794,7 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                         widgets::checkbox(ui, &mut b.mixer.sample_all_layers, tl!("Sample All Layers"));
                     }
                     Tool::RectMarquee | Tool::EllipseMarquee if t.pro => {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        for (i, (icon, tip)) in [
-                            ("square", tl!("New selection").to_string()),
-                            ("plus", crate::i18n::fmt(tl!("Add to selection  ({key})"), &[("key", &crate::shortcuts::pretty("Shift"))])),
-                            ("minus", crate::i18n::fmt(tl!("Subtract from selection  ({key})"), &[("key", &crate::shortcuts::pretty("Alt"))])),
-                            (
-                                "squares-subtract",
-                                crate::i18n::fmt(tl!("Intersect with selection  ({key})"), &[("key", &crate::shortcuts::pretty("Shift+Alt"))]),
-                            ),
-                        ]
-                        .iter()
-                        .enumerate()
-                        {
-                            if icons::button(ui, icon, 24.0, app.ui.selection_mode == i as u8, tip).clicked() {
-                                app.ui.selection_mode = i as u8;
-                            }
-                        }
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        selection_mode_buttons(app, ui);
                         widgets::vline(ui, 22.0);
                         let o = &mut app.ui.tool_options;
                         opt_label(ui, tl!("Feather"));
@@ -892,22 +874,7 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                             );
                         }
                     }
-                    Tool::MagicWand => {
-                        selection_mode_buttons(app, ui);
-                        widgets::vline(ui, 22.0);
-                        opt_label(ui, tl!("Tolerance"));
-                        widgets::value_field(ui, &mut app.ui.tool_options.tolerance, 0.0..=255.0, "", 58.0);
-                        widgets::checkbox(ui, &mut app.ui.tool_options.anti_alias, tl!("Anti-alias"));
-                        widgets::checkbox(ui, &mut app.ui.tool_options.contiguous, tl!("Contiguous"));
-                        widgets::checkbox(ui, &mut app.ui.tool_options.sample_all_layers, tl!("Sample All Layers"));
-                        widgets::vline(ui, 22.0);
-                        if widgets::secondary_button(ui, tl!("Select Subject"), 0.0).clicked() {
-                            let _ = app.run("select.subject", json!({}));
-                        }
-                        if widgets::secondary_button(ui, tl!("Select and Mask…"), 0.0).clicked() {
-                            let _ = crate::menus::invoke(app, ui.ctx(), "select.selectAndMask", json!({}));
-                        }
-                    }
+                    Tool::MagicWand => crate::wand_ui::options_bar(app, ui),
                     Tool::PaintBucket if t.pro => {
                         opt_label(ui, tl!("Fill"));
                         let mut src = u8::from(app.ui.tool_options.bucket_fill_pattern);
@@ -1176,7 +1143,7 @@ fn body_text_width(ui: &egui::Ui, s: &str) -> f32 {
 }
 
 /// Options-bar label: Photoshop writes "Size:" with a colon.
-fn opt_label(ui: &mut egui::Ui, s: &str) -> egui::Response {
+pub(crate) fn opt_label(ui: &mut egui::Ui, s: &str) -> egui::Response {
     let t = Tokens::get(ui.ctx());
     let text = if t.pro && !s.ends_with(':') { format!("{s}:") } else { s.to_string() };
     ui.label(RichText::new(tl!(&text)).color(t.text_dim))
@@ -1195,15 +1162,12 @@ fn scrub_delta(dx: f32, shift: bool, alt: bool) -> f32 {
     }
 }
 
-/// An options-bar percentage as Photoshop draws it: a scrubby label (drag it sideways to change
-/// the value) and a number field whose ▾ opens a pop-up slider. `value` is in percent; returns
-/// whether it changed.
-fn scrubby_percent(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
-    let text = opt_label(ui, label);
+/// Makes the label `text` scrubby: dragging it sideways changes `value` in whole units, as
+/// Photoshop's option labels do. Returns whether a drag is under way.
+pub(crate) fn scrub_label(ui: &mut egui::Ui, text: &egui::Response, value: &mut f32, range: &std::ops::RangeInclusive<f32>) -> bool {
     let scrub = ui.interact(text.rect, text.id.with("scrub"), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    let before = *value;
     let (lo, hi) = (*range.start(), *range.end());
-    // The drag's own running value: the field moves in whole percents, and a slow (Alt) drag
+    // The drag's own running value: the field moves in whole units, and a slow (Alt) drag
     // would never get anywhere if each frame's fraction were rounded away.
     let run = scrub.id.with("value");
     if scrub.drag_started() {
@@ -1217,13 +1181,24 @@ fn scrubby_percent(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::
         if lo <= hi && v.is_finite() {
             let v = v.clamp(lo, hi);
             ui.data_mut(|d| d.insert_temp(run, v));
-            // Rounded before the field below draws it, so no fraction shows mid-drag.
+            // Rounded before the field draws it, so no fraction shows mid-drag.
             *value = v.round().clamp(lo, hi);
         }
     }
+    scrub.dragged()
+}
+
+/// An options-bar percentage as Photoshop draws it: a scrubby label (drag it sideways to change
+/// the value) and a number field whose ▾ opens a pop-up slider. `value` is in percent; returns
+/// whether it changed.
+fn scrubby_percent(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
+    let text = opt_label(ui, label);
+    let before = *value;
+    let (lo, hi) = (*range.start(), *range.end());
+    let dragged = scrub_label(ui, &text, value, &range);
     let field = widgets::popup_value_field(ui, label, value, range, "%", width + widgets::POPUP_ARROW_W).changed;
     // Whole percents only, however the value was set (Photoshop's fields show no decimals).
-    if (field || scrub.dragged()) && lo <= hi && value.is_finite() {
+    if (field || dragged) && lo <= hi && value.is_finite() {
         *value = value.round().clamp(lo, hi);
     }
     *value != before
@@ -3028,19 +3003,31 @@ fn effect_rows(app: &mut PrismApp, ui: &mut egui::Ui, l: &Layer, depth: usize, a
     }
 }
 
-/// New / add / subtract / intersect selection buttons (shared by selection tools).
-fn selection_mode_buttons(app: &mut PrismApp, ui: &mut egui::Ui) {
+/// New / add / subtract / intersect selection buttons (shared by selection tools). Held keys light
+/// the mode they would use, as in Photoshop, without changing the chosen one.
+pub(crate) fn selection_mode_buttons(app: &mut PrismApp, ui: &mut egui::Ui) {
+    let held = ui.input(|i| i.modifiers);
+    let shown = match crate::tool_feedback::document_selection_mode(app, app.ui.tool, held) {
+        "add" => 1,
+        "subtract" => 2,
+        "intersect" => 3,
+        _ => 0,
+    };
     ui.spacing_mut().item_spacing.x = 2.0;
+    let keyed = |text: &str, key: &str| crate::i18n::fmt(text, &[("key", &crate::shortcuts::pretty(key))]);
     for (i, (icon, tip)) in [
-        ("square", tl!("New selection").to_string()),
-        ("plus", crate::i18n::fmt(tl!("Add to selection  ({key})"), &[("key", &crate::shortcuts::pretty("Shift"))])),
-        ("minus", crate::i18n::fmt(tl!("Subtract from selection  ({key})"), &[("key", &crate::shortcuts::pretty("Alt"))])),
-        ("squares-subtract", crate::i18n::fmt(tl!("Intersect with selection  ({key})"), &[("key", &crate::shortcuts::pretty("Shift+Alt"))])),
+        ("opt-selection-new", tl!("New selection").to_string()),
+        ("opt-selection-add", keyed(tl!("Add to selection  ({key})"), "Shift")),
+        ("opt-selection-subtract", keyed(tl!("Subtract from selection  ({key})"), "Alt")),
+        ("opt-selection-intersect", keyed(tl!("Intersect with selection  ({key})"), "Shift+Alt")),
     ]
-    .iter()
+    .into_iter()
     .enumerate()
     {
-        if icons::button(ui, icon, 24.0, app.ui.selection_mode == i as u8, tip).clicked() {
+        let lit = shown == i;
+        let resp = icons::mode_button(ui, icon, 24.0, lit, &tip);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), lit, &tip));
+        if resp.clicked() {
             app.ui.selection_mode = i as u8;
         }
     }

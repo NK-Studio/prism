@@ -71,8 +71,16 @@ pub(crate) fn sample_rgba8(s: &Session, all_layers: bool) -> Result<(Rect, Vec<[
 
 fn magic_wand(s: &mut Session, p: &Value) -> Result<Value> {
     let (x, y) = (f(p, "x", 0.0).floor() as i32, f(p, "y", 0.0).floor() as i32);
+    let sample_size = match p.get("sampleSize") {
+        None => 1,
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| sel::WAND_SAMPLE_SIZES.iter().copied().find(|s| u64::from(*s) == n))
+            .ok_or_else(|| EngineError::BadParams { cmd: "select.magicWand".into(), msg: "sampleSize must be 1, 3, 5, 11, 31, 51 or 101".into() })?,
+    };
+    let wand = sel::Wand { tolerance: f(p, "tolerance", 32.0), contiguous: b(p, "contiguous", true), anti_alias: b(p, "antiAlias", true), sample_size };
     let (area, img) = sample_rgba8(s, b(p, "sampleAllLayers", false))?;
-    let region = sel::wand_region(&img, area, (x, y), f(p, "tolerance", 32.0), b(p, "contiguous", true), b(p, "antiAlias", true));
+    let region = sel::wand_select(&img, area, (x, y), &wand);
     drop(img);
     let m = mode(p);
     let selected = s.edit("Magic Wand", |doc, _| {
@@ -541,7 +549,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "select.magicWand",
             "Magic Wand",
             [],
-            r##"{"x":px,"y":px,"tolerance":0..255=32,"contiguous":bool=true,"antiAlias":bool=true,"sampleAllLayers":bool=false,"mode":"replace|add|subtract|intersect"="replace"}"##,
+            r##"{"x":px,"y":px,"tolerance":0..255=32,"contiguous":bool=true,"antiAlias":bool=true,"sampleAllLayers":bool=false,"sampleSize":1|3|5|11|31|51|101=1,"mode":"replace|add|subtract|intersect"="replace"}"##,
             has_doc,
             magic_wand
         ),
@@ -624,6 +632,44 @@ mod tests {
         assert_eq!(coverage(&s, 10, 10), 0.0);
         s.execute("select.magicWand", json!({"x": 7, "y": 7, "contiguous": false, "antiAlias": false})).unwrap();
         assert_eq!(coverage(&s, 30, 10), 1.0);
+    }
+
+    #[test]
+    fn magic_wand_sample_size_and_photoshop_tolerance() {
+        let mut s = session();
+        // 3 × 3 checker of 100 and 140 greys on white.
+        s.edit("paint", |doc, _| {
+            let bg = doc.layers[0].surface_mut().unwrap();
+            for (x, y) in (0..3).flat_map(|y| (0..3).map(move |x| (x, y))) {
+                let v = if (x + y) % 2 == 0 { 100.0 / 255.0 } else { 140.0 / 255.0 };
+                bg.fill_rect(Rect::new(18 + x, 20 + y, 19 + x, 21 + y), &[v, v, v, 1.0]);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let click = json!({"x": 19, "y": 21, "tolerance": 22, "antiAlias": false});
+        s.execute("select.magicWand", click.clone()).unwrap();
+        assert_eq!((coverage(&s, 19, 21), coverage(&s, 19, 20)), (1.0, 0.0), "point sample");
+        let mut averaged = click.clone();
+        averaged["sampleSize"] = json!(3);
+        s.execute("select.magicWand", averaged).unwrap();
+        assert_eq!((coverage(&s, 19, 21), coverage(&s, 19, 20)), (1.0, 1.0), "3 × 3 average");
+        for bad in [json!(0), json!(2), json!(7), json!(103), json!(-3), json!(1.5), json!("3"), json!(null)] {
+            let mut p = click.clone();
+            p["sampleSize"] = bad.clone();
+            assert!(s.execute("select.magicWand", p).is_err(), "sampleSize {bad}");
+        }
+        // Red 255 against (255, 40, 0): within 40 one way; (215, 40, 0) is 80 apart in all.
+        s.edit("paint", |doc, _| {
+            let bg = doc.layers[0].surface_mut().unwrap();
+            bg.fill_rect(Rect::new(0, 0, 1, 1), &[215.0 / 255.0, 40.0 / 255.0, 0.0, 1.0]);
+            Ok(())
+        })
+        .unwrap();
+        s.execute("select.magicWand", json!({"x": 7, "y": 7, "tolerance": 79, "contiguous": false, "antiAlias": false})).unwrap();
+        assert_eq!(coverage(&s, 0, 0), 0.0);
+        s.execute("select.magicWand", json!({"x": 7, "y": 7, "tolerance": 80, "contiguous": false, "antiAlias": false})).unwrap();
+        assert_eq!(coverage(&s, 0, 0), 1.0);
     }
 
     #[test]

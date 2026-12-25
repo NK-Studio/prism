@@ -4095,3 +4095,21 @@ refusal	the initial bounding rectangle is empty	처음 테두리 사각형이 �
 refusal	the image contains only one brightness value	이미지에 명도 값이 하나뿐이므로
 refusal	the area to clone has not been defined (Alt-click to define a source point)	복제할 영역이 정의되지 않았으므로(Alt 키를 누른 채 클릭하여 원본 지점 지정)
 refusal	the area to clone has not been defined (Option-click to define a source point)	복제할 영역이 정의되지 않았으므로(Option 키를 누른 채 클릭하여 원본 지점 지정)
+	Tool Preset Picker	도구 사전 설정 선택
+	Sample Size	샘플 크기
+	Point Sample	포인트 샘플
+	3 x 3 Average	3 x 3 평균값
+	5 x 5 Average	5 x 5 평균값
+	11 x 11 Average	11 x 11 평균값
+	31 x 31 Average	31 x 31 평균값
+	51 x 51 Average	51 x 51 평균값
+	101 x 101 Average	101 x 101 평균값
+	Select Subject Processing	피사체 처리 선택
+	Device	장치
+	Cloud	클라우드
+	Prism processes images on this computer only	Prism은 이 컴퓨터에서만 이미지를 처리합니다
+	Number of pixels averaged under the click	클릭한 위치에서 평균을 내는 픽셀 수
+	How far a colour may be from the clicked one	클릭한 색과 얼마나 달라도 선택할지 정합니다
+	Softens the edge of the selection	선택 영역 가장자리를 부드럽게 만듭니다
+	Selects only pixels connected to the click	클릭한 곳과 이어진 픽셀만 선택합니다
+	Samples colours from all visible layers	보이는 모든 레이어에서 색을 가져옵니다

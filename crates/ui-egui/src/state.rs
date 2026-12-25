@@ -463,6 +463,8 @@ pub struct ToolOptions {
     pub contiguous: bool,
     pub anti_alias: bool,
     pub sample_all_layers: bool,
+    /// Magic Wand › Sample Size: the side of the averaged square (1 = Point Sample).
+    pub sample_size: u32,
     pub feather: f32,
     /// linear | radial | angle | reflected | diamond
     pub gradient_style: String,
@@ -633,6 +635,7 @@ impl Default for ToolOptions {
             contiguous: true,
             anti_alias: true,
             sample_all_layers: false,
+            sample_size: 1,
             feather: 0.0,
             gradient_style: "linear".into(),
             gradient_reverse: false,

@@ -240,22 +240,25 @@ impl Region {
     }
 }
 
-/// Magic wand on 8-bit pixels: a scanline flood fill (or a global match) that only allocates a
-/// byte mark per pixel, then anti-aliases just the edges inside the touched bounding box.
-/// Matches [`magic_wand`] for 8-bit sources. `None` if the seed is outside `area`.
-pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32, contiguous: bool, anti_alias: bool) -> Option<Region> {
-    if !area.contains(seed.0, seed.1) {
-        return None;
-    }
-    let (w, h) = (area.width() as usize, area.height() as usize);
-    let target = img[(seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize];
-    let tol = (tolerance + 1e-3).floor().max(0.0) as i32;
-    let similar = |p: [u8; 4]| (0..4).all(|c| (p[c] as i32 - target[c] as i32).abs() <= tol);
+/// The pixels a wand picked (255 in `marks`) and the box around them (inclusive).
+struct Marks {
+    marks: Vec<u8>,
+    x: (usize, usize),
+    y: (usize, usize),
+}
+
+/// The pixels of `img` (`w × h` over `area`) that pass `similar`: the 4-connected region around
+/// `seed`, or all of them. `None` if there are none.
+fn flood(img: &[[u8; 4]], w: usize, h: usize, seed: (i32, i32), area: Rect, contiguous: bool, similar: impl Fn([u8; 4]) -> bool + Sync) -> Option<Marks> {
     let mut marks = vec![0u8; w * h];
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
     if contiguous {
         // Span fill: fill a run, then scan the rows above and below it for new seeds.
         let mut stack = vec![((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize)];
+        // A seed that does not match its own sample (an averaged sample) starts no region.
+        if !similar(*img.get((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize)?) {
+            stack.clear();
+        }
         while let Some((x, y)) = stack.pop() {
             let row = y * w;
             if marks[row + x] != 0 {
@@ -307,9 +310,21 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
             }
         }
     }
-    if bx0 == usize::MAX {
+    (bx0 != usize::MAX).then_some(Marks { marks, x: (bx0, bx1), y: (by0, by1) })
+}
+
+/// Magic wand on 8-bit pixels: a scanline flood fill (or a global match) that only allocates a
+/// byte mark per pixel, then anti-aliases just the edges inside the touched bounding box.
+/// Matches [`magic_wand`] for 8-bit sources. `None` if the seed is outside `area`.
+pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32, contiguous: bool, anti_alias: bool) -> Option<Region> {
+    if !area.contains(seed.0, seed.1) {
         return None;
     }
+    let (w, h) = (area.width() as usize, area.height() as usize);
+    let target = img[(seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize];
+    let tol = (tolerance + 1e-3).floor().max(0.0) as i32;
+    let similar = |p: [u8; 4]| (0..4).all(|c| (p[c] as i32 - target[c] as i32).abs() <= tol);
+    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, seed, area, contiguous, similar)?;
     // One pixel of fringe for anti-aliasing, clamped to the area.
     let pad = anti_alias as usize;
     let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
@@ -350,6 +365,115 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
         mask.par_chunks_mut(bw).enumerate().for_each(|(yy, row)| fill_row(yy, row));
     }
 
+    let bbox = Rect::new(area.x0 + x0 as i32, area.y0 + y0 as i32, area.x0 + x1 as i32, area.y0 + y1 as i32);
+    Some(Region { bbox, mask })
+}
+
+/// Photoshop's Sample Size choices: the side of the averaged square (1 = Point Sample).
+pub const WAND_SAMPLE_SIZES: [u32; 7] = [1, 3, 5, 11, 31, 51, 101];
+
+/// The Magic Wand's options (Photoshop's options bar).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wand {
+    /// Tolerance in 8-bit levels (0–255).
+    pub tolerance: f32,
+    pub contiguous: bool,
+    pub anti_alias: bool,
+    /// Side of the square averaged around the click (1 = Point Sample).
+    pub sample_size: u32,
+}
+
+/// The colour a wand compares against: `None` for transparency.
+fn wand_sample(img: &[[u8; 4]], w: usize, h: usize, (x, y): (usize, usize), side: u32) -> Option<[i32; 3]> {
+    let half = (side.clamp(1, 101) as usize - 1) / 2;
+    let (mut sum, mut n) = ([0u32; 3], 0u32);
+    for yy in y.saturating_sub(half)..(y + half + 1).min(h) {
+        for p in img.get(yy * w + x.saturating_sub(half)..yy * w + (x + half + 1).min(w)).unwrap_or_default() {
+            if p[3] == 0 {
+                continue;
+            }
+            sum.iter_mut().zip(p).for_each(|(s, c)| *s += u32::from(*c));
+            n += 1;
+        }
+    }
+    (n > 0).then(|| sum.map(|s| ((s + n / 2) / n) as i32))
+}
+
+/// The Magic Wand as Photoshop 2026 behaves (measured; docs/magic-wand-analysis.md). `img` is
+/// straight RGBA8 over `area`. `None` if the click is outside or nothing matches.
+///
+/// A pixel's distance from the sampled colour is how far its channel differences reach on both
+/// sides of zero (so +16 red and −16 green are 32 apart); partial alpha is ignored and fully
+/// transparent pixels only match a transparent sample. With `anti_alias`, the unselected pixels
+/// around the selection (diagonals included) are part-selected, by a ramp as wide as they are far
+/// on average.
+pub fn wand_select(img: &[[u8; 4]], area: Rect, seed: (i32, i32), wand: &Wand) -> Option<Region> {
+    if !area.contains(seed.0, seed.1) {
+        return None;
+    }
+    let (w, h) = (area.width() as usize, area.height() as usize);
+    if w.checked_mul(h).is_none_or(|n| img.len() < n) {
+        return None;
+    }
+    let target = wand_sample(img, w, h, ((seed.0 - area.x0) as usize, (seed.1 - area.y0) as usize), wand.sample_size);
+    let tol = (wand.tolerance + 1e-3).floor().clamp(0.0, 255.0) as i32;
+    let tol = if wand.tolerance.is_nan() { 0 } else { tol };
+    // `None`: one side is transparent and the other isn't, at any tolerance.
+    let distance = |p: [u8; 4]| -> Option<i32> {
+        let Some(t) = target else { return (p[3] == 0).then_some(0) };
+        if p[3] == 0 {
+            return None;
+        }
+        let (lo, hi) = (0..3).fold((0, 0), |(lo, hi), c| {
+            let d = i32::from(p[c]) - t[c];
+            (d.min(lo), d.max(hi))
+        });
+        Some(hi - lo)
+    };
+    let Marks { marks, x: (bx0, bx1), y: (by0, by1) } = flood(img, w, h, seed, area, wand.contiguous, |p| distance(p).is_some_and(|d| d <= tol))?;
+    // One pixel of fringe for anti-aliasing, clamped to the area.
+    let pad = wand.anti_alias as usize;
+    let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
+    let (x1, y1) = ((bx1 + 1 + pad).min(w), (by1 + 1 + pad).min(h));
+    let bw = x1 - x0;
+    let mut mask = vec![0u8; bw * (y1 - y0)];
+    // For an unselected pixel touching the selection (8 ways): how far past the tolerance it is,
+    // in half levels rounded up, 0 if it matches and `CLEAR` if it is transparent.
+    const CLEAR: u32 = u32::MAX;
+    let fringe = |x: usize, y: usize| -> Option<u32> {
+        let selected = |x: usize, y: usize| marks.get(y * w + x).is_some_and(|m| *m != 0);
+        if selected(x, y) || !(y.saturating_sub(1)..(y + 2).min(h)).any(|b| (x.saturating_sub(1)..(x + 2).min(w)).any(|a| selected(a, b))) {
+            return None;
+        }
+        Some(distance(*img.get(y * w + x)?).map_or(CLEAR, |d| u32::try_from((d - tol + 1) / 2).unwrap_or(0)))
+    };
+    // A transparent sample keeps a hard edge. Otherwise the ramp is `2 · mean + 1` half levels,
+    // where a clear pixel counts as the farthest and the mean rounds half down.
+    let ramp = if wand.anti_alias && target.is_some() {
+        use rayon::prelude::*;
+        let (sum, n) = (y0..y1)
+            .into_par_iter()
+            .map(|y| (x0..x1).filter_map(|x| fringe(x, y)).fold((0u64, 0u64), |(s, n), e| (s + u64::from(e.min(127)), n + 1)))
+            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        (n > 0).then(|| (2 * ((sum + (n - 1) / 2) / n) + 1).min(128) as u32)
+    } else {
+        None
+    };
+    {
+        use rayon::prelude::*;
+        mask.par_chunks_mut(bw).enumerate().for_each(|(yy, row)| {
+            let y = y0 + yy;
+            for (xx, o) in row.iter_mut().enumerate() {
+                let x = x0 + xx;
+                *o = marks.get(y * w + x).copied().unwrap_or(0);
+                if let Some(n) = ramp
+                    && let Some(e) = fringe(x, y)
+                {
+                    *o = ((2 * 255 * n.saturating_sub(e) + n) / (2 * n)) as u8;
+                }
+            }
+        });
+    }
     let bbox = Rect::new(area.x0 + x0 as i32, area.y0 + y0 as i32, area.x0 + x1 as i32, area.y0 + y1 as i32);
     Some(Region { bbox, mask })
 }
@@ -869,6 +993,148 @@ mod tests {
         let px = img(10, 1, |x, _| [x as f32 * 10.0 / 255.0, 0.0, 0.0, 1.0]);
         let m = magic_wand(&px, Rect::new(0, 0, 10, 1), (0, 0), 25.0, true, false);
         assert_eq!(m.iter().filter(|v| **v > 0.0).count(), 3);
+    }
+
+    /// An image from a list of RGBA pixels, one row.
+    fn row(px: &[[u8; 4]]) -> (Vec<[u8; 4]>, Rect) {
+        (px.to_vec(), Rect::new(0, 0, px.len() as i32, 1))
+    }
+
+    fn wand(tolerance: f32, contiguous: bool, anti_alias: bool) -> Wand {
+        Wand { tolerance, contiguous, anti_alias, sample_size: 1 }
+    }
+
+    /// 8-bit coverage of every pixel of `area`, row-major.
+    fn coverage(img: &[[u8; 4]], area: Rect, seed: (i32, i32), w: Wand) -> Vec<u8> {
+        let r = wand_select(img, area, seed, &w).unwrap();
+        (area.y0..area.y1).flat_map(|y| (area.x0..area.x1).map(move |x| (x, y))).map(|(x, y)| (r.at(x, y) * 255.0).round() as u8).collect()
+    }
+
+    const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
+        [r, g, b, 255]
+    }
+
+    /// Tolerance bounds how far the channel differences reach from zero in both directions, so
+    /// opposite changes add up. Values observed in Photoshop 2026 at tolerance 32.
+    #[test]
+    fn wand_select_tolerance_adds_up_opposite_channel_differences() {
+        let (img, a) = row(&[rgb(100, 100, 100), rgb(132, 100, 100), rgb(133, 100, 100), rgb(132, 132, 132), rgb(68, 100, 100), rgb(120, 120, 80)]);
+        assert_eq!(coverage(&img, a, (0, 0), wand(32.0, false, false)), [255, 255, 0, 255, 255, 0]);
+        let (img, a) = row(&[rgb(128, 128, 128), rgb(144, 112, 128), rgb(145, 112, 128)]);
+        assert_eq!(coverage(&img, a, (0, 0), wand(32.0, false, false)), [255, 255, 0]);
+    }
+
+    /// Partial alpha is ignored; fully transparent pixels only match other transparent ones.
+    #[test]
+    fn wand_select_alpha_only_matters_when_fully_transparent() {
+        let (img, a) = row(&[rgb(100, 100, 100), [100, 100, 100, 1], [100, 100, 100, 0], [255, 255, 255, 0]]);
+        assert_eq!(coverage(&img, a, (0, 0), wand(32.0, false, false)), [255, 255, 0, 0]);
+        assert_eq!(coverage(&img, a, (2, 0), wand(32.0, false, false)), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn wand_select_contiguous_is_four_connected() {
+        let w = rgb(255, 255, 255);
+        let r = rgb(255, 0, 0);
+        let img = vec![r, w, w, r];
+        let a = Rect::new(0, 0, 2, 2);
+        assert_eq!(coverage(&img, a, (0, 0), wand(32.0, true, false)), [255, 0, 0, 0]);
+        assert_eq!(coverage(&img, a, (0, 0), wand(32.0, false, false)), [255, 0, 0, 255]);
+    }
+
+    /// Anti-alias keeps the selected pixels whole and part-selects the rejected neighbours by how
+    /// close their colour is. Photoshop values: a green field next to two greys.
+    #[test]
+    fn wand_select_anti_alias_part_selects_close_neighbours() {
+        let g = rgb(10, 200, 10);
+        let (img, a) = row(&[rgb(100, 100, 100), g, g, rgb(132, 100, 100)]);
+        assert_eq!(coverage(&img, a, (1, 0), wand(32.0, true, true)), [98, 255, 255, 66]);
+    }
+
+    /// The ramp widens with how far the rejected neighbours are on average.
+    #[test]
+    fn wand_select_anti_alias_ramp_follows_the_neighbours() {
+        let base = rgb(128, 128, 128);
+        let (img, a) = row(&[rgb(168, 128, 128), base, rgb(192, 128, 128)]);
+        assert_eq!(coverage(&img, a, (1, 0), wand(32.0, true, true)), [206, 255, 61]);
+    }
+
+    /// A neighbour far past the tolerance stays out: hard edges between unlike colours.
+    #[test]
+    fn wand_select_anti_alias_leaves_unlike_edges_hard() {
+        let blue = rgb(0, 0, 255);
+        let (img, a) = row(&[rgb(10, 200, 10), blue, blue, rgb(10, 200, 10)]);
+        assert_eq!(coverage(&img, a, (1, 0), wand(32.0, true, true)), [0, 255, 255, 0]);
+    }
+
+    /// A 3 × 3 image clicked in the middle with Contiguous and Anti-alias at tolerance 32.
+    fn around(img: [[u8; 4]; 9]) -> Vec<u8> {
+        coverage(&img, Rect::new(0, 0, 3, 3), (1, 1), wand(32.0, true, true))
+    }
+
+    /// The fringe includes the diagonals, and the ramp is shared by all eight (Photoshop values).
+    #[test]
+    fn wand_select_anti_alias_reaches_diagonal_neighbours() {
+        let (c, n, d) = (rgb(128, 128, 128), rgb(168, 128, 128), rgb(228, 128, 128));
+        assert_eq!(around([d, n, d, n, c, n, d, n, d]), [33, 229, 33, 229, 255, 229, 33, 229, 33]);
+    }
+
+    /// The mean distance behind the ramp rounds half down: 4.5 gives 4, 4.75 gives 5.
+    #[test]
+    fn wand_select_anti_alias_rounds_the_mean_half_down() {
+        let (c, a, b) = (rgb(128, 128, 128), rgb(168, 128, 128), rgb(170, 128, 128));
+        assert_eq!(around([b, a, b, a, c, a, b, a, b]), [113, 142, 113, 142, 255, 142, 113, 142, 113]);
+        assert_eq!(around([b, b, b, a, c, a, b, b, b]), [139, 139, 139, 162, 255, 162, 139, 139, 139]);
+    }
+
+    /// Clear and far-off neighbours get nothing but still widen the ramp, as the largest distance.
+    #[test]
+    fn wand_select_anti_alias_counts_clear_and_far_neighbours() {
+        let (c, six, seven, clear) = (rgb(128, 128, 128), rgb(172, 128, 128), rgb(174, 128, 128), [128, 128, 128, 0]);
+        assert_eq!(around([clear, six, clear, six, c, six, seven, six, seven]), [0, 234, 0, 234, 255, 234, 231, 234, 231]);
+        let (c, near, far, d) = (rgb(200, 50, 128), rgb(200, 90, 128), rgb(64, 186, 128), rgb(200, 128, 128));
+        assert_eq!(around([d, far, d, near, c, near, d, far, d]), [186, 0, 186, 243, 255, 243, 186, 0, 186]);
+    }
+
+    /// A diagonal that matches but is not 4-connected comes out whole, as part of the fringe.
+    #[test]
+    fn wand_select_anti_alias_takes_a_matching_diagonal_whole() {
+        let (c, edge, other) = (rgb(60, 60, 60), rgb(228, 228, 228), rgb(128, 128, 128));
+        assert_eq!(around([other, edge, other, edge, c, edge, other, edge, c]), [200, 46, 200, 46, 255, 46, 200, 46, 255]);
+    }
+
+    /// Clicking on transparency keeps a hard edge against everything painted.
+    #[test]
+    fn wand_select_anti_alias_leaves_a_clear_selection_hard() {
+        let (clear, grey) = ([0, 0, 0, 0], rgb(200, 200, 200));
+        assert_eq!(around([grey, grey, grey, grey, clear, grey, grey, grey, grey]), [0, 0, 0, 0, 255, 0, 0, 0, 0]);
+    }
+
+    /// Sample Size matches against the average around the click, not the clicked pixel.
+    #[test]
+    fn wand_select_sample_size_averages_around_the_click() {
+        let dark = rgb(100, 100, 100);
+        let light = rgb(140, 140, 140);
+        let img = vec![dark, light, dark, light, dark, light, dark, light, dark];
+        let a = Rect::new(0, 0, 3, 3);
+        let point = wand(10.0, false, false);
+        assert_eq!(coverage(&img, a, (1, 1), point).iter().filter(|v| **v > 0).count(), 5);
+        // The 3 × 3 average is (5·100 + 4·140) / 9 ≈ 118: neither grey is within 10 of it.
+        let avg = Wand { sample_size: 3, ..point };
+        assert!(wand_select(&img, a, (1, 1), &avg).is_none());
+        let near = Wand { sample_size: 3, tolerance: 22.0, ..point };
+        assert_eq!(coverage(&img, a, (1, 1), near), [255; 9]);
+        // The window is clipped at the canvas edge (four pixels at a corner: average 120).
+        assert_eq!(coverage(&img, a, (0, 0), Wand { sample_size: 3, tolerance: 20.0, ..point }), [255; 9]);
+    }
+
+    #[test]
+    fn wand_select_outside_the_image_and_odd_options() {
+        let (img, a) = row(&[rgb(1, 2, 3)]);
+        assert!(wand_select(&img, a, (5, 0), &wand(32.0, true, true)).is_none());
+        assert!(wand_select(&img, Rect::new(0, 0, 4, 4), (0, 0), &wand(32.0, true, true)).is_none(), "image smaller than the area");
+        let odd = Wand { tolerance: f32::NAN, contiguous: true, anti_alias: true, sample_size: u32::MAX };
+        assert_eq!(coverage(&img, a, (0, 0), odd), [255]);
     }
 
     #[test]

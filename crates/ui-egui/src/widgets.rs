@@ -1145,6 +1145,37 @@ pub fn checker(painter: &egui::Painter, rect: Rect, cell: f32) {
     }
 }
 
+/// An options-bar checkbox as Photoshop draws it: a light box with a dark tick when on, an
+/// outlined dark box when off.
+pub fn bar_checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let t = Tokens::get(ui.ctx());
+    let mut resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 7.0;
+            let (rect, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+            let p = ui.painter();
+            if *on {
+                p.rect_filled(rect, 2.0, t.text);
+                let a = rect.left_center() + vec2(3.0, 0.5);
+                let b = rect.center_bottom() + vec2(-1.0, -3.5);
+                let c = rect.right_top() + vec2(-3.0, 3.5);
+                p.line_segment([a, b], Stroke::new(1.8, t.chrome));
+                p.line_segment([b, c], Stroke::new(1.8, t.chrome));
+            } else {
+                p.rect_filled(rect, 2.0, t.field);
+                p.rect_stroke(rect, 2.0, Stroke::new(1.0, if resp.hovered() { t.text } else { t.text_faint }), StrokeKind::Inside);
+            }
+            let l = ui.add(egui::Label::new(egui::RichText::new(tl!(label)).color(t.text_dim)).selectable(false).sense(Sense::click()));
+            resp.union(l)
+        })
+        .inner;
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    resp
+}
+
 /// Spectrum-style checkbox (blue when checked).
 pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = Tokens::get(ui.ctx());

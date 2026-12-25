@@ -157,6 +157,23 @@ pub fn button(ui: &mut egui::Ui, name: &str, box_size: f32, selected: bool, tool
     if tooltip.is_empty() { resp } else { resp.on_hover_text(tl!(tooltip)) }
 }
 
+/// One of a set of options-bar modes (the selection modes): as in Photoshop, the chosen one sits
+/// on a darker field, with no accent.
+pub fn mode_button(ui: &mut egui::Ui, name: &str, box_size: f32, on: bool, tooltip: &str) -> Response {
+    let t = Tokens::get(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(box_size), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if on {
+        ui.painter().rect_filled(rect, t.radius_sm, t.field);
+        ui.painter().rect_stroke(rect, t.radius_sm, egui::Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, t.radius_sm, t.hover);
+    }
+    let tint = if ui.is_enabled() { t.text } else { t.text_faint };
+    paint(ui, rect, name, (box_size * 0.75).round(), tint);
+    resp.on_hover_text(tl!(tooltip))
+}
+
 /// Rail toggle: "on" gets a quiet filled background and full-strength icon (no accent).
 pub fn rail_button(ui: &mut egui::Ui, name: &str, box_size: f32, on: bool, tooltip: &str) -> Response {
     let t = Tokens::get(ui.ctx());
@@ -186,7 +203,19 @@ mod tests {
 
     #[test]
     fn options_bar_glyphs_exist() {
-        for name in ["airbrush", "angle", "brush-settings", "pressure-opacity", "pressure-size", "smoothing-options", "symmetry"] {
+        for name in [
+            "airbrush",
+            "angle",
+            "brush-settings",
+            "pressure-opacity",
+            "pressure-size",
+            "smoothing-options",
+            "symmetry",
+            "selection-new",
+            "selection-add",
+            "selection-subtract",
+            "selection-intersect",
+        ] {
             assert!(exists(&format!("opt-{name}")), "{name}");
         }
     }
