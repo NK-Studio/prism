@@ -211,6 +211,7 @@ mod tests {
             "airbrush",
             "angle",
             "brush-settings",
+            "home",
             "pressure-opacity",
             "pressure-size",
             "smoothing-options",

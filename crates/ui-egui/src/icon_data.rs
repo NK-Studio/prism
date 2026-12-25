@@ -140,6 +140,7 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("opt-airbrush", include_bytes!("../../../assets/icons/options/airbrush.svg")),
     ("opt-angle", include_bytes!("../../../assets/icons/options/angle.svg")),
     ("opt-brush-settings", include_bytes!("../../../assets/icons/options/brush-settings.svg")),
+    ("opt-home", include_bytes!("../../../assets/icons/options/home.svg")),
     ("opt-pressure-opacity", include_bytes!("../../../assets/icons/options/pressure-opacity.svg")),
     ("opt-pressure-size", include_bytes!("../../../assets/icons/options/pressure-size.svg")),
     ("opt-selection-add", include_bytes!("../../../assets/icons/options/selection-add.svg")),

@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M17.17 11.81A7.5 7.5 0 1 1 12.19 6.83"/>
-  <circle cx="10" cy="14" r="4.6" fill="currentColor" fill-opacity="0.45" stroke="none"/>
-  <path d="M11.5 12.5 14.68 11.44 12.56 9.32z" fill="currentColor" stroke-width="1"/>
-  <path d="M15.25 10.87 13.13 8.75 19.63 2.25 21.75 4.37z" fill="currentColor" stroke-width="1"/>
+  <clipPath id="disc"><circle cx="10.2" cy="13.6" r="8.4"/></clipPath>
+  <circle cx="10.2" cy="13.6" r="8.4" fill="currentColor" fill-opacity="0.14" stroke="none"/>
+  <path d="M1.8 5.2h2.1v2.1h-2.1zM6 5.2h2.1v2.1h-2.1zM10.2 5.2h2.1v2.1h-2.1zM14.4 5.2h2.1v2.1h-2.1zM3.9 7.3h2.1v2.1h-2.1zM8.1 7.3h2.1v2.1h-2.1zM12.3 7.3h2.1v2.1h-2.1zM16.5 7.3h2.1v2.1h-2.1zM1.8 9.4h2.1v2.1h-2.1zM6 9.4h2.1v2.1h-2.1zM10.2 9.4h2.1v2.1h-2.1zM14.4 9.4h2.1v2.1h-2.1zM3.9 11.5h2.1v2.1h-2.1zM8.1 11.5h2.1v2.1h-2.1zM12.3 11.5h2.1v2.1h-2.1zM16.5 11.5h2.1v2.1h-2.1zM1.8 13.6h2.1v2.1h-2.1zM6 13.6h2.1v2.1h-2.1zM10.2 13.6h2.1v2.1h-2.1zM14.4 13.6h2.1v2.1h-2.1zM3.9 15.7h2.1v2.1h-2.1zM8.1 15.7h2.1v2.1h-2.1zM12.3 15.7h2.1v2.1h-2.1zM16.5 15.7h2.1v2.1h-2.1zM1.8 17.8h2.1v2.1h-2.1zM6 17.8h2.1v2.1h-2.1zM10.2 17.8h2.1v2.1h-2.1zM14.4 17.8h2.1v2.1h-2.1zM3.9 19.9h2.1v2.1h-2.1zM8.1 19.9h2.1v2.1h-2.1zM12.3 19.9h2.1v2.1h-2.1zM16.5 19.9h2.1v2.1h-2.1z" clip-path="url(#disc)" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M19 10.9A9.2 9.2 0 1 1 12.7 4.7" stroke-width="1.2"/>
+  <path d="M9.4 14.9 L10.65 11.69 L12.69 13.89Z" fill="currentColor" stroke-width="0.5"/>
+  <path d="M11.16 11.21 L18.33 4.54 L20.38 6.74 L13.2 13.41Z" fill="currentColor" stroke-width="0.5"/>
+  <path d="M19.14 3.79 L20.53 2.5 L22.57 4.69 L21.18 5.99Z" fill="currentColor" stroke-width="0.5"/>
 </svg>
