@@ -231,7 +231,8 @@ fn lasso_and_crop_previews_show_while_dragging() {
             let p = screen(&h, x, y) * ppp;
             img.luma(p.x as i64, p.y as i64).unwrap_or(0)
         };
-        assert!(px(200.0, 150.0) > 240, "inside the crop frame stays as is");
+        // Off the document's centre line, where a smart guide can show.
+        assert!(px(170.0, 150.0) > 240, "inside the crop frame stays as is");
         assert!(px(50.0, 40.0) < 180 && px(350.0, 260.0) < 180, "outside the crop frame is dimmed mid-drag");
         button(&mut h, 300.0, 220.0, false);
         h.run_steps(2);

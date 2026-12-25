@@ -485,6 +485,15 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
             Ok(Value::Null)
         }
         t if t.starts_with("window.toggle.") => {
+            // A group in an icon list opens its flyout, as in Photoshop.
+            if let Some(g) = crate::dock::Group::from_key(&t["window.toggle.".len()..]).filter(|g| crate::dock_float::in_iconic(app, *g)) {
+                let pro = crate::prefs_ui::layout(app) == crate::theme::Layout::Compact;
+                let tabs = app.ui.dock.tabs_of(g, pro);
+                if let Some(p) = app.ui.dock.active_panel(g, &tabs, &app.ui.dock_tabs, pro) {
+                    crate::dock_float::menu_panel(app, ctx, p, pro, None);
+                    return Ok(Value::Null);
+                }
+            }
             // A shown but collapsed dock group is expanded rather than hidden (#129).
             if let Some(g) = crate::dock::Group::from_key(&t["window.toggle.".len()..]).filter(|g| g.shown(&app.ui.panels) && app.ui.dock.is_collapsed(*g)) {
                 crate::dock::reveal(app, g);
@@ -1261,6 +1270,9 @@ pub fn apply_workspace(app: &mut PrismApp) {
     p.tool_sliders = style == WorkspaceStyle::ClipStudio;
     if style == WorkspaceStyle::ClipStudio {
         crate::csp_tools::apply_workspace_layout(app);
+    } else {
+        // History and the type panels sit in an icon column, as in Photoshop.
+        crate::dock_model::add_icon_column(&mut app.ui);
     }
 }
 

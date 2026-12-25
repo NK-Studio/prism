@@ -484,7 +484,9 @@ fn run(app: &mut PrismApp, ctx: &egui::Context, id: &str, p: &Value) -> Result<V
         // panel dragged into another group, column or floating window is found there.
         let pro = crate::prefs_ui::layout(app) == crate::theme::Layout::Compact;
         let force = id.starts_with("type.panels.").then_some(true);
-        let visible = panel_id(id).is_some_and(|p| crate::dock_model::toggle_panel(&mut app.ui, p, pro, force));
+        let visible = panel_id(id).is_some_and(|p| {
+            crate::dock_float::menu_panel(app, ctx, p, pro, force).unwrap_or_else(|| crate::dock_model::toggle_panel(&mut app.ui, p, pro, force))
+        });
         return Ok(json!({"panel": panel, "tab": tab, "visible": visible}));
     }
     if id == "view.rotateView" {

@@ -113,6 +113,11 @@ pub fn load(app: &mut PrismApp) {
     }
     crate::first_run_ui::open_on_first_launch(app, had_prefs_file);
     crate::dock::restore(app);
+    // A launch with no remembered layout starts on the Essentials arrangement.
+    let remembered = app.session.prefs().workspace.remember_workspace_changes && app.session.prefs().panel_layout.get("dock").is_some();
+    if has_loader && !remembered && crate::workspace_ui::style(app) == prism_engine::prefs::WorkspaceStyle::Photoshop {
+        crate::dock_model::add_icon_column(&mut app.ui);
+    }
     app.sync_recent();
     app.prefs_rt.saved_rev = app.session.prefs.rev();
     app.prefs_rt.saved_value = Some(app.session.prefs_value());

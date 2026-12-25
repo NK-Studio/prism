@@ -235,6 +235,8 @@ pub struct Column {
     pub size: f32,
     /// Collapsed to icons («).
     pub iconic: bool,
+    /// Width while collapsed to icons (0 = icons only; wider shows the panel names).
+    pub icon_width: f32,
 }
 
 /// A floating panel window: groups stacked top to bottom under a small title bar.
@@ -429,7 +431,7 @@ impl DockLayout {
         }
         let groups: Vec<Group> = groups.into_iter().map(|tabs| self.new_group(tabs)).collect();
         let id = self.new_id();
-        self.columns.insert(0, Column { id, side, groups, size, iconic: false });
+        self.columns.insert(0, Column { id, side, groups, size, iconic: false, icon_width: 0.0 });
         id
     }
 
@@ -639,7 +641,7 @@ impl DockLayout {
             }
             DropTarget::Column { side, index } => {
                 let id = self.new_id();
-                let col = Column { id, side, groups, size: side.default_size(), iconic: false };
+                let col = Column { id, side, groups, size: side.default_size(), iconic: false, icon_width: 0.0 };
                 let at = self.columns.iter().enumerate().filter(|(_, c)| c.side == side).nth(index).map_or(self.columns.len(), |(i, _)| i);
                 self.columns.insert(at, col);
             }
@@ -653,6 +655,20 @@ impl DockLayout {
         self.cleanup();
         Ok(true)
     }
+}
+
+/// Photoshop's Essentials arrangement: a column collapsed to icons left of the panel column,
+/// holding History | Actions | Layer Comps and Character | Paragraph. Does nothing when the
+/// layout already has columns of its own.
+pub fn add_icon_column(ui: &mut UiState) {
+    if !ui.dock.columns.is_empty() {
+        return;
+    }
+    ui.panels.history = true;
+    ui.panels.character = true;
+    let id = ui.dock.new_id();
+    let groups = vec![Group::History, Group::Character];
+    ui.dock.columns.push(Column { id, side: Side::Right, groups, size: Side::Right.default_size(), iconic: true, icon_width: 0.0 });
 }
 
 /// Is group `g` shown? Essentials groups follow their `Panels` flag (Studio floats Properties

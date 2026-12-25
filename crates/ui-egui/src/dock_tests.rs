@@ -191,6 +191,13 @@ fn dragging_the_splitter_resizes_and_survives_a_ui_state_round_trip() {
     assert_eq!(app4.ui.dock, DockLayout::default());
 }
 
+/// What Reset Workspace (Essentials) leaves: the default panel column and the icon column.
+fn essentials() -> DockLayout {
+    let mut ui = crate::state::UiState::default();
+    crate::dock_model::add_icon_column(&mut ui);
+    ui.dock
+}
+
 #[test]
 fn reset_workspace_restores_the_default_layout_and_new_workspaces_keep_theirs() {
     let (app, _, _) = app_with_layers();
@@ -202,7 +209,7 @@ fn reset_workspace_restores_the_default_layout_and_new_workspaces_keep_theirs() 
     crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.newWorkspace", json!({"name": "Tall Layers"})).unwrap();
     let mine = h.state().ui.dock.clone();
     crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.essentials", json!({})).unwrap();
-    assert_eq!(h.state().ui.dock, DockLayout::default());
+    assert_eq!(h.state().ui.dock, essentials());
     h.state_mut().ui.dock.heights.insert(Group::Color, 300.0);
     crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.resetWorkspace", json!({})).unwrap();
     h.run_steps(3);
@@ -295,7 +302,7 @@ fn the_rail_and_window_menu_never_lose_a_panel() {
     app.ui.dock.set_collapsed(Group::Properties, true);
     crate::menus::invoke(&mut app, &ctx, "window.workspace.resetWorkspace", json!({})).unwrap();
     assert!(app.ui.panels.layers && app.ui.panels.properties && app.ui.panels.color);
-    assert_eq!(app.ui.dock, DockLayout::default());
+    assert_eq!(app.ui.dock, essentials());
     assert_eq!(app.ui.dock_tabs.layers, 0);
 }
 
@@ -450,12 +457,13 @@ fn window_character_opens_its_own_group_and_keeps_properties() {
         h.run_steps(3);
         assert!(!h.state().ui.panels.character && h.state().ui.panels.properties, "{theme:?}");
         assert!(!last_rects(&h.ctx).iter().any(|(g, _)| *g == Group::Character));
-        // Type › Panels › Character Panel always shows it; Reset Workspace closes it.
+        // Type › Panels › Character Panel always shows it; Reset Workspace puts it in the icon column.
         crate::menus::invoke(h.state_mut(), &ctx, "type.panels.character", json!({})).unwrap();
         crate::menus::invoke(h.state_mut(), &ctx, "type.panels.character", json!({})).unwrap();
         assert!(h.state().ui.panels.character);
         crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.resetWorkspace", json!({})).unwrap();
-        assert!(!h.state().ui.panels.character && h.state().ui.panels.properties);
+        assert!(h.state().ui.panels.character && h.state().ui.panels.properties);
+        assert!(h.state().ui.dock.columns.iter().any(|c| c.iconic && c.groups.contains(&Group::Character)), "{theme:?}");
     }
     // A layout saved before the group existed keeps Layers last.
     let old = DockLayout { order: vec![Group::Color, Group::Properties, Group::Navigator, Group::History, Group::Layers], ..Default::default() };
@@ -486,7 +494,7 @@ fn tab_strips_never_overlap_the_menu_button() {
                                     return;
                                 }
                                 let mut s = sel;
-                                let r = crate::widgets::card_ex(ui, "t", tabs, &mut s, false, |ui, _| {
+                                let r = crate::widgets::card_ex(ui, "t", tabs, &mut s, false, 0.0, |ui, _| {
                                     ui.label("body");
                                 });
                                 *out = Some((r.tabs, r.menu.rect, r.chevron, ui.max_rect()));
@@ -553,7 +561,7 @@ fn dock_strips_fit_and_the_chevron_menu_switches_tabs() {
             if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
                 return;
             }
-            let _ = crate::widgets::card_ex(ui, "color", &["Color", "Swatches", "Gradients", "Patterns"], sel, false, |ui, _| {
+            let _ = crate::widgets::card_ex(ui, "color", &["Color", "Swatches", "Gradients", "Patterns"], sel, false, 0.0, |ui, _| {
                 ui.label("body");
             });
         },

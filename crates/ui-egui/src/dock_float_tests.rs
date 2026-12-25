@@ -165,7 +165,16 @@ fn columns_collapse_to_icons_and_open_flyouts() {
     // The flyout opens left of the icon column, and draws the group.
     let r = group_rect(&h, Group::Layers);
     assert!(r.right() <= row.left(), "{r:?} beside {row:?}");
-    // A click elsewhere closes it.
+    // It stays through a click elsewhere, and its icon closes it.
+    let canvas = h.state().last_canvas_rect;
+    click(&mut h, canvas.center());
+    assert!(crate::dock_float::open_flyout(&h.ctx).is_some());
+    click(&mut h, row.center());
+    assert!(crate::dock_float::open_flyout(&h.ctx).is_none());
+    // With Auto-Collapse Icon Panels a click elsewhere closes it too.
+    h.state_mut().session.prefs.edit(|p| p.workspace.auto_collapse_icon_panels = true);
+    click(&mut h, row.center());
+    assert!(crate::dock_float::open_flyout(&h.ctx).is_some());
     let canvas = h.state().last_canvas_rect;
     click(&mut h, canvas.center());
     assert!(crate::dock_float::open_flyout(&h.ctx).is_none());
@@ -223,7 +232,9 @@ fn the_layout_is_remembered_across_launches() {
     // Reset Workspace brings back the Photoshop arrangement.
     let ctx = h.ctx.clone();
     crate::menus::invoke(h.state_mut(), &ctx, "window.workspace.resetWorkspace", json!({})).unwrap();
-    assert_eq!(h.state().ui.dock, crate::dock::DockLayout::default());
+    let mut essentials = crate::state::UiState::default();
+    crate::dock_model::add_icon_column(&mut essentials);
+    assert_eq!(h.state().ui.dock, essentials.dock);
 }
 
 #[test]
@@ -313,4 +324,120 @@ fn tool_sliders_docks_between_the_panel_groups_and_the_icon_rail() {
     h.state_mut().ui.panels.dock = false;
     h.run_steps(3);
     assert!(h.get_by_label("Tool Sliders").rect().left() >= h.state().last_canvas_rect.right() - 1.0);
+}
+
+/// A workspace with the icon column, as Reset Workspace leaves it.
+fn icon_column_harness() -> Harness<'static, PrismApp> {
+    let mut a = app();
+    crate::dock_model::add_icon_column(&mut a.ui);
+    harness(a)
+}
+
+fn icon(h: &Harness<'static, PrismApp>, panel: PanelId) -> egui::Rect {
+    crate::dock_float::last_icons(&h.ctx).iter().find(|(_, p, _)| *p == panel).map(|(_, _, r)| *r).expect("an icon")
+}
+
+fn icon_panels(h: &Harness<'static, PrismApp>) -> Vec<PanelId> {
+    crate::dock_float::last_icons(&h.ctx).iter().map(|(_, p, _)| *p).collect()
+}
+
+#[test]
+fn the_icon_column_sits_left_of_the_panel_column() {
+    let h = icon_column_harness();
+    let history = icon(&h, PanelId::History);
+    assert!(history.width() <= crate::dock_float::ICONIC_W, "{history:?}");
+    assert!(history.left() >= h.state().last_canvas_rect.right() - 1.0, "{history:?}");
+    assert!(history.right() <= group_rect(&h, Group::Color).left(), "{history:?}");
+    assert_eq!(icon_panels(&h), [PanelId::History, PanelId::Actions, PanelId::LayerComps, PanelId::Character, PanelId::Paragraph]);
+}
+
+#[test]
+fn an_icon_dragged_out_floats_as_an_icon_and_drops_back_into_a_group() {
+    let mut h = icon_column_harness();
+    let canvas = h.state().last_canvas_rect;
+    let from = icon(&h, PanelId::Actions).center();
+    drag(&mut h, from, canvas.center());
+    let dock = &h.state().ui.dock;
+    assert_eq!(dock.floats.len(), 1, "{dock:?}");
+    assert!(dock.floats[0].iconic, "{dock:?}");
+    // Back onto the middle of the Character group: it joins that group.
+    let from = icon(&h, PanelId::Actions).center();
+    let to = icon(&h, PanelId::Character).center();
+    drag(&mut h, from, to);
+    let dock = &h.state().ui.dock;
+    assert!(dock.floats.is_empty(), "{dock:?}");
+    assert!(dock.tabs_of(Group::Character, true).contains(&PanelId::Actions), "{dock:?}");
+}
+
+#[test]
+fn an_emptied_icon_column_disappears_and_the_canvas_takes_its_place() {
+    let mut h = icon_column_harness();
+    let before = h.state().last_canvas_rect;
+    for panel in [PanelId::History, PanelId::Character] {
+        // The group's grip is just above its first icon.
+        let grip = icon(&h, panel).center_top() - egui::vec2(0.0, crate::dock_float::GRIP_ROW / 2.0);
+        let canvas = h.state().last_canvas_rect;
+        drag(&mut h, grip, Pos2::new(canvas.center().x - 100.0, canvas.center().y));
+    }
+    let dock = &h.state().ui.dock;
+    assert!(dock.columns.is_empty(), "{dock:?}");
+    assert_eq!(dock.floats.len(), 2, "{dock:?}");
+    assert!(dock.floats.iter().all(|f| f.iconic), "{dock:?}");
+    assert!(h.state().last_canvas_rect.right() > before.right() + 20.0, "{before:?}");
+}
+
+#[test]
+fn window_menu_opens_the_flyout_of_a_panel_in_the_icon_column() {
+    let mut h = icon_column_harness();
+    let ctx = h.ctx.clone();
+    crate::menus::invoke(h.state_mut(), &ctx, "window.panel.actions", json!({})).unwrap();
+    h.run_steps(3);
+    assert_eq!(crate::dock_float::open_flyout(&h.ctx).map(|f| f.group), Some(Group::History));
+    assert!(group_rect(&h, Group::History).right() <= icon(&h, PanelId::Actions).left());
+    crate::menus::invoke(h.state_mut(), &ctx, "window.panel.actions", json!({})).unwrap();
+    h.run_steps(3);
+    assert!(crate::dock_float::open_flyout(&h.ctx).is_none());
+    assert!(h.state().ui.panels.history, "closing the flyout keeps the icon");
+}
+
+#[test]
+fn the_icon_column_widens_by_its_edge_and_follows_a_stored_width() {
+    let mut h = icon_column_harness();
+    let narrow = icon(&h, PanelId::History);
+    let edge = Pos2::new(narrow.left() - 1.0, narrow.center().y + 200.0);
+    drag(&mut h, edge, edge - egui::vec2(90.0, 0.0));
+    let wide = icon(&h, PanelId::History).width();
+    assert!(wide > narrow.width() + 60.0, "{wide}");
+    assert!(h.state().ui.dock.columns[0].icon_width > 100.0);
+    // A width that arrives with a workspace or `ui.set` applies too.
+    h.state_mut().ui.dock.columns[0].icon_width = 0.0;
+    h.run_steps(3);
+    assert!(icon(&h, PanelId::History).width() <= crate::dock_float::ICONIC_W);
+    h.state_mut().ui.dock.columns[0].icon_width = 150.0;
+    h.run_steps(3);
+    assert!(icon(&h, PanelId::History).width() > 120.0);
+}
+
+#[test]
+fn an_icon_column_with_too_many_icons_scrolls() {
+    let mut h = icon_column_harness();
+    let dock = &mut h.state_mut().ui.dock;
+    for g in [Group::Color, Group::Properties, Group::Navigator, Group::Layers] {
+        dock.columns[0].groups.push(g);
+    }
+    h.set_size(egui::vec2(1200.0, 420.0));
+    h.run_steps(4);
+    let last = *icon_panels(&h).last().unwrap();
+    let before = icon(&h, last);
+    assert!(before.bottom() > 420.0, "{before:?}");
+    h.event(egui::Event::PointerMoved(icon(&h, PanelId::History).center()));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(20);
+    let after = icon(&h, last);
+    assert!(after.bottom() <= 420.0 && after.top() < before.top(), "{before:?} {after:?}");
 }

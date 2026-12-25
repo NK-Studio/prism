@@ -527,7 +527,7 @@ mod tests {
         // The current workspace can't be deleted.
         assert!(inv(&mut app, "window.workspace.deleteWorkspace", json!({"name": "Retouch"})).is_err());
         inv(&mut app, "window.workspace.painting", json!({})).unwrap();
-        assert!(!app.ui.panels.history);
+        assert!(!app.ui.panels.navigator);
         app.session.prefs.edit(|p| p.shortcuts.clear());
         // Switching back restores the panels and the captured shortcuts.
         inv(&mut app, "window.workspace.select", json!({"name": "Retouch"})).unwrap();

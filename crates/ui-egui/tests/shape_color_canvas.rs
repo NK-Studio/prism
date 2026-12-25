@@ -49,7 +49,8 @@ fn pixel(h: &mut Harness) -> [u8; 3] {
     let a = h.state();
     let v = &a.ui.views[0];
     let p = ViewXform { rect: prism_ui_egui::rulers::content_rect(a, a.last_canvas_rect), zoom: v.zoom, center: v.center, flip: false, rotation: 0.0 }
-        .to_screen(80.0, 120.0);
+        // Left of the centred colour dialogs.
+        .to_screen(60.0, 120.0);
     let img = h.render().unwrap();
     let p = img.get_pixel(p.x.round() as u32, p.y.round() as u32).0;
     [p[0], p[1], p[2]]

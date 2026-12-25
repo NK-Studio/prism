@@ -26,6 +26,8 @@ pub struct Drag {
     pub label: String,
     /// Size of what is dragged (the ghost is a smaller copy).
     pub size: Vec2,
+    /// Dragged out of an icon list: the icons the ghost shows. What it makes stays icons.
+    pub icons: Vec<&'static str>,
 }
 
 fn drag_id() -> egui::Id {
@@ -39,6 +41,17 @@ pub fn current(ctx: &egui::Context) -> Option<Drag> {
 
 /// Start a drag (ignored while the workspace is locked).
 pub fn begin(app: &mut PrismApp, ctx: &egui::Context, payload: Payload, grab: Vec2, label: String, size: Vec2) {
+    start(app, ctx, Drag { payload, grab, label, size, icons: Vec::new() });
+}
+
+/// Start a drag out of an icon list or icon window.
+pub fn begin_icons(app: &mut PrismApp, ctx: &egui::Context, payload: Payload, grab: Vec2, label: String, icons: Vec<&'static str>) {
+    let size = vec2(crate::dock_float::ICONIC_W, icons.len() as f32 * crate::dock_float::CELL_H + crate::dock_float::GRIP_ROW);
+    start(app, ctx, Drag { payload, grab, label, size, icons });
+}
+
+fn start(app: &mut PrismApp, ctx: &egui::Context, drag: Drag) {
+    let Drag { payload, grab, .. } = drag;
     if app.session.prefs().workspace_locked {
         return;
     }
@@ -51,7 +64,7 @@ pub fn begin(app: &mut PrismApp, ctx: &egui::Context, payload: Payload, grab: Ve
         _ => grab,
     };
     let grab = if grab.is_finite() { grab } else { Vec2::ZERO };
-    ctx.data_mut(|d| d.insert_temp(drag_id(), Drag { payload, grab, label, size }));
+    ctx.data_mut(|d| d.insert_temp(drag_id(), Drag { grab, ..drag }));
     ctx.request_repaint();
 }
 
@@ -69,6 +82,11 @@ pub enum ZoneKind {
     Body { group: Group, horizontal: bool },
     /// An edge of the work area or of a dock column: a new dock column.
     Edge { side: Side, index: usize },
+    /// A group in an icon list: its top or bottom edge stacks a new group there, the rest joins
+    /// it; `rows` are its icons.
+    Icons { group: Group, rows: Vec<Rect> },
+    /// The empty part of an icon column below its last group, which ends at `y`.
+    IconsEnd { group: Group, y: f32 },
 }
 
 /// A drop zone registered this frame.
@@ -125,6 +143,8 @@ pub struct Hit {
 
 /// How thick the edge zones and marks are (points).
 pub const EDGE: f32 = 28.0;
+/// How close to an icon group's top or bottom a drop makes a group of its own.
+const ICON_EDGE: f32 = 6.0;
 
 /// The zone under `p` that takes a `kind` drag (`float`: the window being dragged, whose own
 /// zones don't count). Later zones win.
@@ -160,6 +180,24 @@ pub fn resolve(zones: &[Zone], p: Pos2, kind: DragKind, float: Option<u32>) -> O
                     (true, true) => Rect::from_min_max(pos2(r.right() - 1.0, r.top()), pos2(r.right() + 3.0, r.bottom())),
                 };
                 Hit { target: DropTarget::Stack { anchor: *group, after }, mark, outline: false, caret: None }
+            }
+            ZoneKind::Icons { group, rows } => {
+                let r = z.rect;
+                let line = |y: f32| Rect::from_min_max(pos2(r.left(), y - 2.0), pos2(r.right(), y + 2.0));
+                if p.y < r.top() + ICON_EDGE {
+                    Hit { target: DropTarget::Stack { anchor: *group, after: false }, mark: line(r.top()), outline: false, caret: None }
+                } else if p.y > r.bottom() - ICON_EDGE {
+                    Hit { target: DropTarget::Stack { anchor: *group, after: true }, mark: line(r.bottom()), outline: false, caret: None }
+                } else {
+                    let index = rows.iter().position(|row| p.y < row.center().y).unwrap_or(rows.len());
+                    // The group is boxed and its grip row filled.
+                    let grip = Rect::from_min_size(r.min, vec2(r.width(), crate::dock_float::GRIP_ROW));
+                    Hit { target: DropTarget::Tabs { group: *group, index }, mark: r, outline: true, caret: Some(grip) }
+                }
+            }
+            ZoneKind::IconsEnd { group, y } => {
+                let mark = Rect::from_min_max(pos2(z.rect.left(), y - 2.0), pos2(z.rect.right(), y + 2.0));
+                Hit { target: DropTarget::Stack { anchor: *group, after: true }, mark, outline: false, caret: None }
             }
             ZoneKind::Edge { side, index } => {
                 let r = z.rect;
@@ -221,6 +259,21 @@ fn paint_hit(ctx: &egui::Context, hit: &Hit) {
 
 fn paint_ghost(ctx: &egui::Context, drag: &Drag, p: Pos2) {
     let t = Tokens::get(ctx);
+    if !drag.icons.is_empty() {
+        let r = Rect::from_min_size(p - drag.grab, drag.size);
+        let area = egui::Area::new(drag_id().with("ghost")).order(egui::Order::Tooltip).fixed_pos(r.min).constrain(false).interactable(false);
+        area.show(ctx, |ui| {
+            ui.set_opacity(0.6);
+            ui.painter().rect_filled(r, t.radius_sm, t.card);
+            ui.painter().rect_stroke(r, t.radius_sm, Stroke::new(1.0, t.card_border), egui::StrokeKind::Inside);
+            for (i, name) in drag.icons.iter().enumerate() {
+                let y = r.top() + crate::dock_float::GRIP_ROW + (i as f32 + 0.5) * crate::dock_float::CELL_H;
+                let cell = Rect::from_center_size(pos2(r.center().x, y), Vec2::splat(18.0));
+                crate::icons::paint(ui, cell, name, 16.0, t.text);
+            }
+        });
+        return;
+    }
     let size = vec2(drag.size.x.clamp(60.0, 220.0), drag.size.y.clamp(24.0, 120.0));
     let grab = vec2(drag.grab.x.clamp(0.0, size.x), drag.grab.y.clamp(0.0, 20.0));
     let r = Rect::from_min_size(p - grab, size);
@@ -277,11 +330,23 @@ pub fn finish(app: &mut PrismApp, ctx: &egui::Context) {
         }
     };
     let mut dt = app.ui.dock_tabs;
+    let columns: Vec<u32> = app.ui.dock.columns.iter().map(|c| c.id).collect();
+    let floats: Vec<u32> = app.ui.dock.floats.iter().map(|f| f.id).collect();
     if let Err(e) = app.ui.dock.apply_drop(drag.payload, target, &mut dt, pro) {
         app.ui.status = e;
         app.ui.status_error = true;
     }
     app.ui.dock_tabs = dt;
+    // Icons dragged out stay icons, in whatever column or window they make.
+    if !drag.icons.is_empty() {
+        for c in app.ui.dock.columns.iter_mut().filter(|c| !columns.contains(&c.id)) {
+            c.iconic = c.side != Side::Bottom;
+        }
+        for f in app.ui.dock.floats.iter_mut().filter(|f| !floats.contains(&f.id)) {
+            f.iconic = true;
+        }
+        return;
+    }
     // A floating window that got its size from a docked group fits the dragged group.
     if let (None, DropTarget::Float { .. }) = (float, target)
         && let Some(f) = app.ui.dock.floats.last_mut()

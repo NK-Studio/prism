@@ -1349,33 +1349,33 @@ pub fn right_dock(app: &mut PrismApp, ui: &mut egui::Ui) {
         }
         crate::tool_sliders::beside_panels(app, ui);
     }
-    // Narrow icon rail (always visible): shows, expands or collapses panel groups.
-    let (rw, rb) = if t.pro { (36.0, 28.0) } else { (44.0, 32.0) };
-    egui::Panel::right("rail").resizable(false).exact_size(rw).frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(4, 8))).show(
-        ui,
-        |ui| {
-            let r = ui.max_rect();
-            ui.painter().line_segment([r.left_top() - vec2(6.0, 8.0), r.left_bottom() + vec2(-6.0, 8.0)], Stroke::new(1.0, t.separator));
-            ui.spacing_mut().item_spacing.y = 4.0;
-            use crate::dock::Group;
-            let entries: [(&str, &str, Group); 5] = [
-                ("sliders-horizontal", tl!("Properties"), Group::Properties),
-                ("navigation", tl!("Navigator"), Group::Navigator),
-                ("palette", tl!("Color & Swatches"), Group::Color),
-                ("layers", tl!("Layers"), Group::Layers),
-                ("clock", tl!("History"), Group::History),
-            ];
-            for (icon, name, g) in entries {
-                // Studio floats Properties outside the dock.
-                let docked = t.pro || g != Group::Properties;
-                let on = g.shown(&p) && !(docked && app.ui.dock.is_collapsed(g));
-                if icons::rail_button(ui, icon, rb, on, name).clicked() {
-                    crate::dock::rail_click(app, g, docked);
-                }
-            }
-        },
-    );
     if !t.pro {
+        // Studio's own icon rail: shows, expands or collapses panel groups. The Photoshop
+        // layout has none; its icons are a dock column collapsed to icons (`dock_float`).
+        egui::Panel::right("rail").resizable(false).exact_size(44.0).frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(4, 8))).show(
+            ui,
+            |ui| {
+                let r = ui.max_rect();
+                ui.painter().line_segment([r.left_top() - vec2(6.0, 8.0), r.left_bottom() + vec2(-6.0, 8.0)], Stroke::new(1.0, t.separator));
+                ui.spacing_mut().item_spacing.y = 4.0;
+                use crate::dock::Group;
+                let entries: [(&str, &str, Group); 5] = [
+                    ("sliders-horizontal", tl!("Properties"), Group::Properties),
+                    ("navigation", tl!("Navigator"), Group::Navigator),
+                    ("palette", tl!("Color & Swatches"), Group::Color),
+                    ("layers", tl!("Layers"), Group::Layers),
+                    ("clock", tl!("History"), Group::History),
+                ];
+                for (icon, name, g) in entries {
+                    // Studio floats Properties outside the dock.
+                    let docked = g != Group::Properties;
+                    let on = g.shown(&p) && !(docked && app.ui.dock.is_collapsed(g));
+                    if icons::rail_button(ui, icon, 32.0, on, name).clicked() {
+                        crate::dock::rail_click(app, g, docked);
+                    }
+                }
+            },
+        );
         crate::tool_sliders::beside_panels(app, ui);
         if tools_here {
             toolbar(app, ui);
@@ -1405,10 +1405,21 @@ fn dock_panels(app: &mut PrismApp, ui: &mut egui::Ui, _p: &crate::state::Panels,
         return;
     }
     let iconic = app.ui.dock.main_iconic;
-    let margin = if t.pro { 2 } else { 8 };
+    let margin = if iconic {
+        0
+    } else if t.pro {
+        2
+    } else {
+        8
+    };
     let mut panel = egui::Panel::right("dock").resizable(true).default_size(if t.pro { 290.0 } else { 300.0 }).size_range(DOCK_WIDTH);
     if iconic {
-        panel = panel.resizable(false).exact_size(crate::dock_float::ICONIC_W);
+        use crate::dock_float::{ICONIC_W, ICONIC_W_MAX};
+        let w = app.ui.dock.main_icon_width;
+        let w = if w.is_finite() { w.clamp(ICONIC_W, ICONIC_W_MAX) } else { ICONIC_W };
+        let locked = app.session.prefs().workspace_locked;
+        panel = egui::Panel::right("dock-icons").resizable(!locked).default_size(w).size_range(ICONIC_W..=ICONIC_W_MAX);
+        panel = crate::dock_float::follow_width(ui.ctx(), panel, egui::Id::new("dock-icons"), w);
     } else if let Some(w) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(dock_width_id())) {
         panel = panel.exact_size(w);
     }
@@ -1431,10 +1442,16 @@ fn dock_panels(app: &mut PrismApp, ui: &mut egui::Ui, _p: &crate::state::Panels,
             crate::dock::show(app, ui, &shown, panel_body);
         }
         // Its left edge takes a new dock column beside it.
-        let edge = Rect::from_min_max(pos2(full.left() - 4.0, full.top()), pos2(full.left() + 8.0, full.bottom()));
+        let inner = if iconic { 4.0 } else { 8.0 };
+        let edge = Rect::from_min_max(pos2(full.left() - 4.0, full.top()), pos2(full.left() + inner, full.bottom()));
         let kind = crate::dock_drag::ZoneKind::Edge { side: crate::dock_model::Side::Right, index: 0 };
         crate::dock_drag::add_zone(ui.ctx(), crate::dock_drag::Zone { rect: edge, kind, float: None });
     });
+    if iconic && app.ui.dock.main_iconic {
+        let w = shown_panel.response.rect.width();
+        app.ui.dock.main_icon_width = w;
+        crate::dock_float::drew_width(ui.ctx(), egui::Id::new("dock-icons"), w);
+    }
     // Where Window › Tools docks beside the groups (`tools_window::drop_target_at`).
     crate::tools_window::set_panels_edge(ui.ctx(), shown_panel.response.rect.left());
 }

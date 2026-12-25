@@ -238,6 +238,9 @@ pub struct DockLayout {
     /// The main dock column is collapsed to icons («).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_iconic: bool,
+    /// The main column's width while collapsed to icons (0 = icons only).
+    #[serde(skip_serializing_if = "is_zero_width")]
+    pub main_icon_width: f32,
     /// Next id for a custom group, column or floating window.
     #[serde(skip_serializing_if = "is_zero")]
     pub next_id: u32,
@@ -245,6 +248,10 @@ pub struct DockLayout {
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+fn is_zero_width(w: &f32) -> bool {
+    *w == 0.0
 }
 
 /// Gap between groups; it is also the splitter's grab area.
@@ -465,7 +472,12 @@ pub struct StackOpts {
     pub horizontal: bool,
     /// The floating window holding the stack, if any.
     pub float: Option<u32>,
+    /// The stack is a flyout from an icon list: its tab strip has a » that closes it.
+    pub flyout: bool,
 }
+
+/// Width of the » button on a flyout's tab strip.
+const CLOSER_W: f32 = 18.0;
 
 /// One group's tab content.
 pub type Body<'a> = dyn FnMut(&mut PrismApp, &mut egui::Ui, PanelId) + 'a;
@@ -520,7 +532,8 @@ pub fn show_stack(app: &mut PrismApp, ui: &mut egui::Ui, area: Rect, groups: &[G
         let before = active.and_then(|a| tabs.iter().position(|p| *p == a)).unwrap_or(0);
         let before_tabs = app.ui.dock_tabs;
         let mut sel = before;
-        let resp = widgets::card_ex(&mut child, &key, &labels, &mut sel, collapsed, |ui, tab| {
+        let trailing = if opts.flyout { CLOSER_W } else { 0.0 };
+        let resp = widgets::card_ex(&mut child, &key, &labels, &mut sel, collapsed, trailing, |ui, tab| {
             let Some(panel) = tabs.get(tab).copied() else { return };
             let inner = ui.available_height().max(0.0);
             if panel.fills() {
@@ -534,6 +547,15 @@ pub fn show_stack(app: &mut PrismApp, ui: &mut egui::Ui, area: Rect, groups: &[G
                     .show(ui, |ui| body(app, ui, panel));
             }
         });
+        if opts.flyout {
+            let r = Rect::from_center_size(pos2(resp.menu.rect.left() - CLOSER_W / 2.0, resp.menu.rect.center().y), vec2(CLOSER_W, 18.0));
+            let close = ui.interact(r, egui::Id::new(("dock-flyout-close", key.as_str())), Sense::click()).on_hover_text(tl!("Collapse to Icons"));
+            close.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Collapse to Icons")));
+            crate::icons::paint(ui, r, "chevrons-right", 10.0, if close.hovered() { t.text } else { t.text_faint });
+            if close.clicked() {
+                crate::dock_float::close_flyout(ui.ctx());
+            }
+        }
         dock_drag::frame_push(ui.ctx(), rects_id(), (g, rect));
         dock_drag::frame_push(ui.ctx(), strips_id(), StripRects { group: g, tabs: resp.tabs.clone(), menu: resp.menu.rect, chevron: resp.chevron });
         // Drop zones: the group (above or below it) and its tab strip (into the group).
