@@ -29,7 +29,7 @@ env:
 jobs:
   macos:
     name: macOS Apple Silicon
-    runs-on: macos-15
+    runs-on: macos-26  # as release.yml: linked with the macOS 26 SDK
     environment: macos-signing
     timeout-minutes: 120
     steps:
@@ -45,7 +45,7 @@ jobs:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: build-macos-aarch64
+          key: build-macos-aarch64-macos26
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Signing and notarization secrets come from the `macos-signing` environment (allowed on
       # `main` and `release`; it holds only the Apple secrets), the same ones release.yml uses: APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD,

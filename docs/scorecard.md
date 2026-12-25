@@ -240,7 +240,7 @@ Never-crash attribute on 29 of 29 crate roots.
 
 | Id | Target | Status | Issue | Note |
 |---|---|---|---|---|
-| DIST-1 | macOS universal build (aarch64 + x86_64), signed and notarized | done |  | release.yml:66,75,93 (macos-15); 0.2.0 shipped notarized |
+| DIST-1 | macOS universal build (aarch64 + x86_64), signed and notarized | done |  | release.yml:66,75,93 (macos-26); 0.2.0 shipped notarized |
 | DIST-2 | Windows x64 and x86 builds | partial |  | release.yml:113-114; signing skipped with a warning until the signing material exists |
 | DIST-6 | FreeBSD 14 x86_64 tar.gz (/usr/local tree) built in a FreeBSD VM | partial |  | release.yml (freebsd job) + packaging/freebsd/package.sh; relocated desktop metadata passes --dry-run on macOS, native FreeBSD release run remains unverified |
 | DIST-220-1 | Help > Check for Updates plus an opt-out periodic release-feed check on all desktops | partial | [#220](https://github.com/storytold/photocraft/issues/220) | crates/updater + update_ui.rs: signed feed, daily opt-out check, in-app install (macOS bundle swap, Windows MSI); FreeBSD gets a download link; feed URL and key not configured yet, Windows install unverified on hardware |

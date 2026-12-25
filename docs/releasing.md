@@ -54,7 +54,7 @@ packaging scripts, which the `Build` workflow and local packaging share.
 
 | Platform | Artifacts | Built on |
 |---|---|---|
-| macOS 11+ (universal: Apple silicon + Intel) | `prism-<v>-macos-universal.dmg`, `prism-cli-<v>-macos-universal.zip` | `macos-15` |
+| macOS 11+ (universal: Apple silicon + Intel) | `prism-<v>-macos-universal.dmg`, `prism-cli-<v>-macos-universal.zip` | `macos-26` |
 | Windows 10+ x64 | `prism-<v>-windows-x64.msi`, `prism-<v>-windows-x64-portable.zip` | `windows-latest` |
 | Windows 10+ x86 (32-bit) | `prism-<v>-windows-x86.msi`, `prism-<v>-windows-x86-portable.zip` | `windows-latest` |
 | FreeBSD 14 x86_64 | `prism-<v>-freebsd-x86_64.tar.gz` | FreeBSD 14.3 VM on `ubuntu-latest` |
@@ -75,6 +75,11 @@ in `ci.yml`. Rules: `../craftrules/standards/fonts.md`; build option: `docs/deve
 
 `packaging/macos/package.sh` builds `aarch64-apple-darwin` and `x86_64-apple-darwin` with
 `MACOSX_DEPLOYMENT_TARGET=11.0`, joins them with `lipo`, and assembles `Prism.app`:
+
+- **SDK:** AppKit draws Liquid Glass (the unsaved-changes alert, system menus and panels) only for
+  apps linked with the macOS 26 SDK or later, so `release.yml` and `build.yml` run on `macos-26`
+  (Xcode 26). The script reads the SDK back from the binary: an older one fails the build on
+  GitHub Actions and is a warning locally. It doesn't change the minimum macOS, which stays 11.
 
 - `Info.plist` is generated from `Info.plist.in`. The bundle id is `com.nkstudio.prism`.
   The plist sets `LSMinimumSystemVersion` 11.0, `NSHighResolutionCapable`, and document types:
