@@ -165,6 +165,7 @@ pub mod stylus;
 pub mod sub_tool_panel;
 pub mod sut_panel;
 pub mod swatches_ui;
+pub mod system_alert;
 mod tab_strip;
 pub mod theme;
 pub mod tiff_options_ui;
@@ -316,6 +317,9 @@ pub struct Services {
     pub import: Option<ImportFn>,
     /// Encode a document for a file name (format chosen by extension).
     pub export: Option<ExportFn>,
+    /// Show an alert drawn by the system without waiting for it (see [`system_alert`]). Without one
+    /// Prism draws its own.
+    pub alert: Option<system_alert::AlertFn>,
     /// Show an Open or Save dialog without waiting for it (see `file_dialog`).
     pub file_dialog: Option<FileDialogFn>,
     /// Write bytes to a path.
@@ -1290,6 +1294,7 @@ impl eframe::App for PrismApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
         self.poll_file_dialog(ctx, Some(frame));
+        discard_ui::restore_host(self, ctx);
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -1491,6 +1496,7 @@ impl eframe::App for PrismApp {
         }
         // Menus and buttons in this frame may have asked for a file dialog.
         self.poll_file_dialog(&ctx, Some(frame));
+        discard_ui::poll_alert(self, &ctx, Some(frame));
     }
 }
 

@@ -38,6 +38,8 @@ mod gpu_startup;
 mod location_panel;
 mod logging;
 #[cfg(target_os = "macos")]
+mod mac_alert;
+#[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
 mod mac_window;
@@ -438,6 +440,7 @@ fn main() -> eframe::Result {
                 app.services.quit = Some(Box::new(mac_window::terminate_later));
                 app.services.application_active = Some(Box::new(mac_window::application_active));
                 app.services.window_opacity = Some(mac_window::opacity_service());
+                app.services.alert = Some(Box::new(mac_alert::show));
                 // The macOS menu bar, installed now so winit's default menu doesn't stay up.
                 if !in_window_menus {
                     app.services.native_menu = mac_menu::install(&cc.egui_ctx, &app);

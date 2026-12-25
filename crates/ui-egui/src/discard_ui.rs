@@ -4,12 +4,17 @@
 //! egui is immediate-mode, so the action is parked in [`Prompt`] while the modal is up and re-run
 //! once every affected document has been answered. Cancel at any point drops it. Documents are
 //! tracked by id, not tab index, so closing one elsewhere while the prompt is up can't retarget it.
+//!
+//! On macOS the question is the system's own alert (Liquid Glass on macOS 26 and later), a sheet on
+//! the originating window ([`poll_alert`]). Prism draws it itself elsewhere, and for an app started
+//! with a control channel: agents can neither see nor press a system alert.
 
 use egui::Key;
 use prism_doc::DocId;
 use serde_json::{Value, json};
 
 use crate::PrismApp;
+use crate::system_alert::{AlertButton, AlertKey, AlertRequest, Shown};
 use crate::widgets::{ButtonRole, DialogButton};
 
 const EXIT: &str = "file.exit";
@@ -26,6 +31,10 @@ pub struct Prompt {
     window: Option<u64>,
     presented: bool,
     entry: Entry,
+    /// The system alert asking about a document, while it is up.
+    alert: Option<(DocId, Shown)>,
+    /// The system alert couldn't be shown: Prism draws this one.
+    drawn: bool,
 }
 
 /// How the prompt appears. In a window of its own it shows at once, opaque, as soon as it is laid
@@ -97,6 +106,8 @@ pub fn intercept(app: &mut PrismApp, id: &str, params: &Value) -> bool {
         window: if id == EXIT { None } else { app.ui.active_window },
         presented: false,
         entry: Entry::default(),
+        alert: None,
+        drawn: false,
     };
     match &app.discard {
         None => app.discard = Some(prompt),
@@ -308,7 +319,156 @@ fn focus_prompt(app: &mut PrismApp, ctx: &egui::Context) -> bool {
     false
 }
 
+/// Whether the prompt is the system's alert rather than drawn here.
+fn native(app: &PrismApp) -> bool {
+    app.services.alert.is_some() && app.control_rx.is_none() && app.discard.as_ref().is_some_and(|p| !p.drawn)
+}
+
+/// Whether window `host` is minimised, and whether it has the focus.
+fn host_state(ctx: &egui::Context, host: egui::ViewportId) -> (bool, bool) {
+    ctx.input(|i| i.raw.viewports.get(&host).map_or((false, false), |v| (v.minimized == Some(true), v.focused == Some(true))))
+}
+
+/// Brings back a minimised window that a system alert is about to be shown on (called every frame,
+/// also while the main window is hidden and draws nothing).
+pub(crate) fn restore_host(app: &PrismApp, ctx: &egui::Context) {
+    if !native(app) || app.file_dialog_open() || app.tiff_options.is_some() {
+        return;
+    }
+    let Some(p) = app.discard.as_ref().filter(|p| p.alert.is_none()) else { return };
+    let host = crate::doc_windows::viewport(p.window);
+    if host_state(ctx, host).0 {
+        ctx.send_viewport_cmd_to(host, egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(host, egui::ViewportCommand::Visible(true));
+    }
+}
+
+/// Called at the end of every frame of the main window, which has the OS window (`frame`) a prompt
+/// over it belongs to: shows the system alert for the next document and takes its answer.
+pub(crate) fn poll_alert(app: &mut PrismApp, ctx: &egui::Context, frame: Option<&eframe::Frame>) {
+    // Save can ask for a path and then TIFF Options; the prompt comes back if they are cancelled.
+    if !native(app) || app.file_dialog_open() || app.tiff_options.is_some() {
+        return;
+    }
+    let Some(&doc) = app.discard.as_ref().and_then(|p| p.docs.first()) else { return };
+    let Some(question) = question(app, doc, true) else {
+        // Closed by something else while the prompt was up: nothing left to ask about.
+        return advance(app, ctx);
+    };
+    let active = crate::doc_windows::application_active(app, ctx);
+    let Some(p) = app.discard.as_mut() else { return };
+    if let Some((_, alert)) = p.alert.as_mut().filter(|(asked, _)| *asked == doc) {
+        let Some(pressed) = alert.poll() else { return };
+        p.alert = None;
+        p.presented = false;
+        let answer = pressed.and_then(|i| question.buttons.get(i)).map_or(Answer::Cancel, |b| b.4);
+        answered(app, ctx, doc, answer);
+        // The next question, or this one again after a failed save.
+        ctx.request_repaint();
+        return;
+    }
+    p.alert = None;
+    let host = crate::doc_windows::viewport(p.window);
+    let (minimized, focused) = host_state(ctx, host);
+    if minimized {
+        // `restore_host` is bringing it back.
+        ctx.request_repaint();
+        return;
+    }
+    if !p.presented {
+        // The window it belongs to comes forward first and the alert follows next frame, but
+        // never while another application is in front.
+        p.presented = true;
+        if active && !focused {
+            ctx.send_viewport_cmd_to(host, egui::ViewportCommand::Focus);
+            ctx.request_repaint();
+            return;
+        }
+    }
+    let child = p.window.and_then(|_| eframe::native_viewport_window(ctx, host));
+    let window = if p.window.is_some() { child.as_deref() } else { frame.and_then(eframe::Frame::winit_window).map(AsRef::as_ref) };
+    let shown = app.services.alert.as_mut().and_then(|show| Shown::new(show, &question.alert(), window, ctx));
+    if shown.is_none() {
+        p.presented = false;
+        p.drawn = true;
+        ctx.request_repaint();
+    }
+    p.alert = shown.map(|alert| (doc, alert));
+}
+
+type QuestionButton = (ButtonRole, &'static str, Option<Key>, f32, Answer);
+
+/// What the prompt asks about a document, in the UI language (button labels are translated where
+/// they are shown).
+struct Question {
+    title: String,
+    message: String,
+    buttons: Vec<QuestionButton>,
+}
+
+impl Question {
+    /// As a system alert, with macOS's own keys: ↩, ⌘D and Esc.
+    fn alert(&self) -> AlertRequest {
+        let key = |role: ButtonRole| match role {
+            ButtonRole::Default => AlertKey::Return,
+            ButtonRole::Alternate | ButtonRole::Apply => AlertKey::Command('d'),
+            ButtonRole::Cancel => AlertKey::Escape,
+        };
+        let buttons = self.buttons.iter().map(|b| AlertButton { label: tl!(b.1).to_string(), key: key(b.0) }).collect();
+        AlertRequest { title: self.title.clone(), message: self.message.clone(), buttons }
+    }
+}
+
+/// The question about `doc` for the parked action; `None` once the document is closed.
+fn question(app: &PrismApp, doc: DocId, mac: bool) -> Option<Question> {
+    let p = app.discard.as_ref()?;
+    let (exits, reverts) = (p.id == EXIT, p.id == "file.revert");
+    let name = index_of(app, doc).and_then(|i| app.session.documents().get(i)).map(|d| d.doc.name.clone())?;
+    let (title, message) = if reverts {
+        ("Revert", crate::i18n::fmt(tl!("Revert “{name}” to the last saved version? Your changes will be lost."), &[("name", &name)]))
+    } else {
+        let template = if exits {
+            tl!("Do you want to save the changes you made to “{name}” before quitting?")
+        } else {
+            tl!("Do you want to save the changes you made to “{name}” before closing?")
+        };
+        (tl!("Unsaved changes"), crate::i18n::fmt(template, &[("name", &name)]))
+    };
+    // The answers in the platform's words; `dialog_buttons` puts them in its order. Windows (and
+    // Linux) ask Yes / No / Cancel with Y, N and Esc, as Photoshop does there; macOS stacks
+    // Save / Don't Save / Cancel like its own alerts. Esc always cancels (the modal closes on it).
+    let cancel = (ButtonRole::Cancel, "Cancel", mac.then_some(Key::C), 84.0, Answer::Cancel);
+    let buttons = if reverts {
+        vec![(ButtonRole::Default, "Revert", Some(Key::R), 84.0, Answer::Discard), cancel]
+    } else if mac {
+        vec![
+            (ButtonRole::Default, "Save", Some(Key::S), 84.0, Answer::Save),
+            (ButtonRole::Alternate, "Don't Save", Some(Key::D), 100.0, Answer::Discard),
+            cancel,
+        ]
+    } else {
+        vec![(ButtonRole::Default, "Yes", Some(Key::Y), 84.0, Answer::Save), (ButtonRole::Alternate, "No", Some(Key::N), 84.0, Answer::Discard), cancel]
+    };
+    Some(Question { title: tl!(&title).to_string(), message, buttons })
+}
+
+/// Carries out the user's answer about `doc`.
+fn answered(app: &mut PrismApp, ctx: &egui::Context, doc: DocId, answer: Answer) {
+    match answer {
+        Answer::Cancel => app.discard = None,
+        Answer::Discard => advance(app, ctx),
+        Answer::Save => {
+            if save(app, ctx, doc) {
+                advance(app, ctx);
+            }
+        }
+    }
+}
+
 pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
+    if native(app) {
+        return;
+    }
     // Save can ask for a path and then TIFF Options. Wait for both; cancellation brings us back.
     if app.file_dialog_open() || app.tiff_options.is_some() {
         if let Some(p) = &mut app.discard {
@@ -337,41 +497,14 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
     let focus = focus_prompt(app, ctx);
     let Some(p) = &app.discard else { return };
     let Some(&doc) = p.docs.first() else { return };
-    let (exits, reverts) = (p.id == EXIT, p.id == "file.revert");
-    let Some(name) = index_of(app, doc).map(|i| app.session.documents()[i].doc.name.clone()) else {
+    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
+    let Some(Question { title, message, buttons }) = question(app, doc, mac) else {
         // Closed by something else while the prompt was up: nothing left to ask about.
         advance(app, ctx);
         return;
     };
-    let (title, message) = if reverts {
-        ("Revert", crate::i18n::fmt(tl!("Revert “{name}” to the last saved version? Your changes will be lost."), &[("name", &name)]))
-    } else {
-        let template = if exits {
-            tl!("Do you want to save the changes you made to “{name}” before quitting?")
-        } else {
-            tl!("Do you want to save the changes you made to “{name}” before closing?")
-        };
-        (tl!("Unsaved changes"), crate::i18n::fmt(template, &[("name", &name)]))
-    };
-    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-    // The answers in the platform's words; `dialog_buttons` puts them in its order. Windows (and
-    // Linux) ask Yes / No / Cancel with Y, N and Esc, as Photoshop does there; macOS stacks
-    // Save / Don't Save / Cancel like its own alerts. Esc always cancels (the modal closes on it).
-    let cancel = (ButtonRole::Cancel, "Cancel", mac.then_some(Key::C), 84.0, Answer::Cancel);
-    let buttons = if reverts {
-        vec![(ButtonRole::Default, "Revert", Some(Key::R), 84.0, Answer::Discard), cancel]
-    } else if mac {
-        vec![
-            (ButtonRole::Default, "Save", Some(Key::S), 84.0, Answer::Save),
-            (ButtonRole::Alternate, "Don't Save", Some(Key::D), 100.0, Answer::Discard),
-            cancel,
-        ]
-    } else {
-        vec![(ButtonRole::Default, "Yes", Some(Key::Y), 84.0, Answer::Save), (ButtonRole::Alternate, "No", Some(Key::N), 84.0, Answer::Discard), cancel]
-    };
     let labels: Vec<String> = buttons.iter().map(|b| b.2.map_or_else(|| tl!(b.1).to_string(), |k| mnemonic(b.1, k))).collect();
     let row: Vec<DialogButton> = buttons.iter().zip(&labels).map(|(b, label)| DialogButton::new(b.0, label, b.3)).collect();
-    let title = tl!(&title).to_string();
     let mut answer = None;
     crate::floating_window::show(app, ctx, id, viewport(), title.clone(), |app, ctx| {
         let own_window = !ctx.embed_viewports();
@@ -470,11 +603,8 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
         (!sizing).then_some(modal.response.rect)
     });
     // Answered back in the host window's pass: closing documents acts on their windows.
-    match answer {
-        Some(Answer::Cancel) => app.discard = None,
-        Some(Answer::Discard) => advance(app, ctx),
-        Some(Answer::Save) if save(app, ctx, doc) => advance(app, ctx),
-        _ => {}
+    if let Some(answer) = answer {
+        answered(app, ctx, doc, answer);
     }
 }
 
@@ -938,6 +1068,142 @@ mod tests {
             app.discard = None;
             own_window_frame(&mut app, &ctx);
         }
+    }
+
+    /// A system alert the test is holding open: what it asked, and its unsent reply.
+    type OpenAlerts = std::rc::Rc<std::cell::RefCell<Vec<(AlertRequest, crate::system_alert::AlertReply)>>>;
+
+    /// `n` unsaved documents behind a system alert service; also counts the alerts taken down.
+    fn app_with_alerts(n: usize) -> (PrismApp, OpenAlerts, std::rc::Rc<std::cell::Cell<usize>>) {
+        let mut app = app_with_docs(n);
+        for i in 0..n {
+            make_dirty(&mut app, i);
+        }
+        let (open, dismissed): (OpenAlerts, std::rc::Rc<std::cell::Cell<usize>>) = Default::default();
+        let (held, count) = (open.clone(), dismissed.clone());
+        app.services.alert = Some(Box::new(move |request, _, reply| {
+            held.borrow_mut().push((request.clone(), reply));
+            let count = count.clone();
+            Some(Box::new(move || count.set(count.get() + 1)))
+        }));
+        (app, open, dismissed)
+    }
+
+    fn press(open: &OpenAlerts, button: Option<usize>) {
+        let (_, reply) = open.borrow_mut().pop().expect("an alert is up");
+        reply.send(button);
+    }
+
+    #[test]
+    fn a_system_alert_asks_about_each_document_and_its_buttons_answer() {
+        let (mut app, open, dismissed) = app_with_alerts(3);
+        let ctx = egui::Context::default();
+        assert!(intercept(&mut app, "file.closeAll", &Value::Null));
+        for _ in 0..3 {
+            poll_alert(&mut app, &ctx, None);
+        }
+        assert_eq!(open.borrow().len(), 1, "one alert, however many frames pass");
+        let request = open.borrow()[0].0.clone();
+        let name = app.session.documents()[0].doc.name.clone();
+        assert!(request.message.contains(&name), "{request:?}");
+        let keys: Vec<_> = request.buttons.iter().map(|b| (b.label.as_str(), b.key)).collect();
+        assert_eq!(keys, [("Save", AlertKey::Return), ("Don't Save", AlertKey::Command('d')), ("Cancel", AlertKey::Escape)]);
+        // Don't Save: the document closes and the next one is asked about.
+        press(&open, Some(1));
+        poll_alert(&mut app, &ctx, None);
+        assert_eq!(app.session.documents().len(), 2);
+        poll_alert(&mut app, &ctx, None);
+        assert_eq!(open.borrow().len(), 1);
+        // Cancel keeps the rest.
+        press(&open, Some(2));
+        poll_alert(&mut app, &ctx, None);
+        assert!(app.discard.is_none());
+        assert_eq!(app.session.documents().len(), 2);
+        assert_eq!(dismissed.get(), 0, "answered alerts close by themselves");
+    }
+
+    #[test]
+    fn a_system_alert_that_goes_away_unanswered_cancels() {
+        for lost in [false, true] {
+            let (mut app, open, _) = app_with_alerts(1);
+            let ctx = egui::Context::default();
+            assert!(intercept(&mut app, "file.close", &Value::Null));
+            poll_alert(&mut app, &ctx, None);
+            if lost { open.borrow_mut().clear() } else { press(&open, None) }
+            poll_alert(&mut app, &ctx, None);
+            assert!(app.discard.is_none());
+            assert_eq!(app.session.documents().len(), 1);
+        }
+    }
+
+    #[test]
+    fn saving_from_a_system_alert_waits_for_the_save_dialog_and_asks_again_if_it_is_cancelled() {
+        let (mut app, open, _) = app_with_alerts(1);
+        let ctx = egui::Context::default();
+        let (show, asked) = crate::file_dialog::fake(vec![None]);
+        app.services.file_dialog = Some(show);
+        assert!(intercept(&mut app, "file.close", &Value::Null));
+        poll_alert(&mut app, &ctx, None);
+        press(&open, Some(0));
+        poll_alert(&mut app, &ctx, None);
+        assert!(app.file_dialog_open());
+        poll_alert(&mut app, &ctx, None);
+        assert!(open.borrow().is_empty(), "no alert over the save dialog");
+        app.poll_file_dialog(&ctx, None);
+        assert_eq!(asked.borrow().len(), 1);
+        poll_alert(&mut app, &ctx, None);
+        assert_eq!(open.borrow().len(), 1, "cancelled: asked again");
+        assert_eq!(app.session.documents().len(), 1);
+    }
+
+    #[test]
+    fn quitting_takes_down_a_pending_close_alert() {
+        let (mut app, open, dismissed) = app_with_alerts(1);
+        let ctx = egui::Context::default();
+        assert!(intercept(&mut app, "file.close", &Value::Null));
+        poll_alert(&mut app, &ctx, None);
+        assert!(intercept(&mut app, EXIT, &Value::Null));
+        assert_eq!(dismissed.get(), 1);
+        poll_alert(&mut app, &ctx, None);
+        assert!(open.borrow()[1].0.message.contains("before quitting"));
+    }
+
+    #[test]
+    fn prism_draws_the_prompt_when_the_system_alert_cant_be_used() {
+        // The service fails (no window): this prompt is drawn from then on.
+        let (mut app, _, _) = app_with_alerts(1);
+        app.services.alert = Some(Box::new(|_, _, _| None));
+        assert!(intercept(&mut app, "file.close", &Value::Null));
+        assert!(native(&app));
+        poll_alert(&mut app, &egui::Context::default(), None);
+        assert!(!native(&app) && app.discard.is_some());
+        // Driven over a control channel: agents can't answer a system alert.
+        let (mut app, open, _) = app_with_alerts(1);
+        app = app.with_control(std::sync::mpsc::channel().1);
+        assert!(intercept(&mut app, "file.close", &Value::Null));
+        poll_alert(&mut app, &egui::Context::default(), None);
+        assert!(!native(&app) && open.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_minimised_window_comes_back_before_its_alert() {
+        let (mut app, open, _) = app_with_alerts(1);
+        assert!(intercept(&mut app, EXIT, &Value::Null));
+        let ctx = egui::Context::default();
+        let mut frame = |minimized: bool| {
+            let mut raw = egui::RawInput::default();
+            raw.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { minimized: Some(minimized), focused: Some(!minimized), ..Default::default() });
+            let mut out = ctx.run_ui(raw, |ui| {
+                restore_host(&app, ui.ctx());
+                poll_alert(&mut app, ui.ctx(), None);
+            });
+            out.textures_delta.clear();
+            out.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::Minimized(false))
+        };
+        assert!(frame(true));
+        assert!(open.borrow().is_empty());
+        assert!(!frame(false));
+        assert_eq!(open.borrow().len(), 1);
     }
 
     #[test]
