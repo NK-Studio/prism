@@ -2899,6 +2899,10 @@ pub fn canvas_view(app: &mut PrismApp, ui: &mut egui::Ui, idx: usize, rect: Rect
         draw_drag_preview(app, &painter, &xf);
         crate::zoom_tool::draw(&ctx, &painter);
         let resizing = crate::brush_resize::draw(app, &painter, &xf);
+        let hover = response.hover_pos().filter(|p| !transform_controls_rect(app, &xf).is_some_and(|r| transform_controls_hit(r, *p)));
+        let held = crate::workspace_ui::sticky_mods(app, mods);
+        crate::move_hover::update(app, &ctx, tool, hover.map(|p| xf.to_doc(p)), held);
+        crate::move_hover::draw(app, &painter, &xf);
         draw_transform_controls(app, &painter, &xf);
         crate::layer_pick_ui::show(app, &ctx);
         crate::canvas_tool_menu::show(app, &ctx);

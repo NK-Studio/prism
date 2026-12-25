@@ -112,6 +112,7 @@ pub mod menu_catalog;
 pub mod menu_nav;
 pub mod menus;
 pub mod monitor_status;
+pub mod move_hover;
 pub mod move_mods;
 pub mod move_ui;
 mod native_dialogs;
@@ -547,6 +548,8 @@ pub struct PrismApp {
     info_sample: Option<((i32, i32, u64), [f32; 4])>,
     /// Guide being dragged (from a ruler or with the Move tool).
     pub(crate) guide_drag: Option<rulers::GuideDrag>,
+    /// The layer under the Move tool's pointer that a press would select (`move_hover`).
+    pub(crate) move_hover: Option<(DocId, prism_doc::LayerId)>,
     /// A special ruler handle being dragged (special_ruler_ui::handles), and the gesture counter
     /// that keys its coalesced edits.
     pub(crate) ruler_drag: Option<special_ruler_ui::handles::RulerDrag>,
@@ -685,6 +688,7 @@ impl PrismApp {
             type_transform_preview: None,
             pen_preview: None,
             guide_drag: None,
+            move_hover: None,
             ruler_drag: None,
             ruler_handle_seq: 0,
             figure_drag: None,
@@ -1890,6 +1894,9 @@ mod transform_undo_tests;
 
 #[cfg(test)]
 mod move_auto_select_tests;
+
+#[cfg(test)]
+mod move_hover_tests;
 
 #[cfg(test)]
 mod hidden_layer_tests;

@@ -2099,7 +2099,8 @@ fn layer_row(
         return;
     }
     let painter = ui.painter_at(rect.expand(1.0));
-    let hovered = !selected && resp.contains_pointer() && app.ui.dialogs.is_empty() && app.discard.is_none();
+    let pointed = resp.contains_pointer() || crate::move_hover::lights(app, doc.id, l.id);
+    let hovered = !selected && pointed && app.ui.dialogs.is_empty() && app.discard.is_none();
     let eye_right = (rect.left() + 30.0).min(rect.right());
     let content = Rect::from_min_max(pos2(eye_right, rect.top()), rect.right_bottom());
     let eye_cell = Rect::from_min_max(rect.left_top(), pos2(eye_right, rect.bottom()));

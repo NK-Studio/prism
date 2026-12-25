@@ -2,7 +2,8 @@
 //! point (Photoshop's options bar "Auto-Select: Layer | Group", ⌘-click with the Move tool, and the
 //! canvas right-click layer list).
 
-use prism_doc::{Document, LayerContent, LayerId};
+use prism_compose::bounds::content_bounds;
+use prism_doc::{Document, Layer, LayerContent, LayerId};
 use prism_geom::Rect;
 use serde_json::{Value, json};
 
@@ -15,6 +16,38 @@ fn has_doc(s: &Session) -> std::result::Result<(), String> {
 
 /// Layers with visible pixels at (x, y), topmost first (hidden layers and hidden groups skipped).
 pub fn layers_at(doc: &Document, x: i32, y: i32) -> Vec<LayerId> {
+    hits(doc, x, y, false)
+}
+
+/// The layer a Move-tool press at (x, y) selects: the topmost one that isn't fully locked, or its
+/// outermost group. Like Photoshop, type is hit anywhere in the box around its glyphs, so the
+/// gaps between letters count, and a fully locked layer (its own Lock All or a locked group's) is
+/// clicked through to the layer under it (#1641).
+pub fn auto_select_at(doc: &Document, x: i32, y: i32, group: bool) -> Option<LayerId> {
+    let hit = hits(doc, x, y, true).into_iter().find(|id| !doc.effective_locks(*id).all)?;
+    Some(if group { top_group(doc, hit) } else { hit })
+}
+
+/// What a box around layer `id` encloses: its pixels, the visible layers in a group, or the whole
+/// board or canvas for an artboard or a layer without pixels of its own (fills).
+pub fn outline(doc: &Document, id: LayerId) -> Option<Rect> {
+    fn content(l: &Layer) -> Rect {
+        match &l.content {
+            LayerContent::Group(g) => g.children.iter().filter(|c| c.visible).map(content).fold(Rect::EMPTY, |a, b| a.union(&b)),
+            _ => l.surface().map_or(Rect::EMPTY, content_bounds),
+        }
+    }
+    let l = doc.layer(id)?;
+    let r = match (&l.content, l.artboard()) {
+        (_, Some(a)) => a.rect,
+        (LayerContent::Fill(_), _) => doc.bounds(),
+        _ => content(l),
+    };
+    (!r.is_empty()).then_some(r)
+}
+
+/// [`layers_at`]; with `type_boxes`, a type layer is hit anywhere in the box around its glyphs.
+fn hits(doc: &Document, x: i32, y: i32, type_boxes: bool) -> Vec<LayerId> {
     // A 1×1 read at i32::MAX would be an empty rect (huge `x` params saturate there).
     if x.checked_add(1).is_none() || y.checked_add(1).is_none() {
         return Vec::new();
@@ -43,6 +76,7 @@ pub fn layers_at(doc: &Document, x: i32, y: i32) -> Vec<LayerId> {
         let alpha = match &l.content {
             // Fill layers cover the canvas (their mask limits them).
             LayerContent::Fill(_) => 1.0,
+            LayerContent::Text(_) if type_boxes && l.surface().is_some_and(|s| content_bounds(s).contains(x, y)) => 1.0,
             _ => match l.surface() {
                 Some(s) => {
                     let mut px = [[0.0f32; 4]; 1];
@@ -76,15 +110,13 @@ fn pick(s: &mut Session, p: &Value) -> Result<Value> {
     let x = p.get("x").and_then(Value::as_f64).ok_or_else(|| EngineError::BadParams { cmd: "layer.pickAt".into(), msg: "missing `x`".into() })?.floor() as i32;
     let y = p.get("y").and_then(Value::as_f64).ok_or_else(|| EngineError::BadParams { cmd: "layer.pickAt".into(), msg: "missing `y`".into() })?.floor() as i32;
     let doc = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
-    let hits = layers_at(&doc, x, y);
     if p.get("list").and_then(Value::as_bool).unwrap_or(false) {
-        let names: Vec<Value> = hits.iter().filter_map(|id| doc.layer(*id)).map(|l| json!({"layer": l.id.0, "name": l.name})).collect();
+        let names: Vec<Value> = layers_at(&doc, x, y).iter().filter_map(|id| doc.layer(*id)).map(|l| json!({"layer": l.id.0, "name": l.name})).collect();
         return Ok(json!({ "layers": names }));
     }
-    // Like Photoshop, Auto-Select clicks through a fully locked layer (its own Lock All or a
-    // locked group's) to the layer under it (#1641). The right-click list above still shows it.
-    let Some(&hit) = hits.iter().find(|id| !doc.effective_locks(**id).all) else { return Ok(json!({ "layer": null })) };
-    let target = if p.get("target").and_then(Value::as_str) == Some("group") { top_group(&doc, hit) } else { hit };
+    // The right-click list above still shows the locked layers this passes over.
+    let group = p.get("target").and_then(Value::as_str) == Some("group");
+    let Some(target) = auto_select_at(&doc, x, y, group) else { return Ok(json!({ "layer": null })) };
     if p.get("select").and_then(Value::as_bool).unwrap_or(true) {
         let mode = p.get("mode").and_then(Value::as_str).unwrap_or("replace");
         // Like Photoshop, a plain click on one of several selected layers keeps them all
@@ -258,6 +290,34 @@ mod tests {
         assert_eq!(pick(&mut s), bg.0);
         lock(&mut s, bg.0, json!({"all": true}));
         assert_eq!(pick(&mut s), Value::Null);
+    }
+
+    #[test]
+    fn type_is_picked_between_its_letters() {
+        let mut s = Session::new();
+        s.execute("file.new", json!({"width": 200, "height": 80})).unwrap();
+        let bg = s.active().unwrap().doc.layers[0].id;
+        let id = s.execute("type.create", json!({"x": 10, "y": 60, "text": "I I", "size": 40})).unwrap()["layer"].as_u64().unwrap();
+        let st = s.active().unwrap();
+        let b = outline(&st.doc, LayerId(id)).unwrap();
+        let (x, y) = ((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+        assert_eq!(layers_at(&st.doc, x, y), vec![bg], "no glyph covers the gap");
+        assert_eq!(auto_select_at(&st.doc, x, y, false), Some(LayerId(id)));
+        assert_eq!(auto_select_at(&st.doc, b.x1 + 2, y, false), Some(bg), "past the text");
+        assert_eq!(s.execute("layer.pickAt", json!({"x": x, "y": y})).unwrap()["layer"], id);
+        assert_eq!(s.active().unwrap().active_layer, Some(LayerId(id)));
+    }
+
+    #[test]
+    fn a_groups_outline_is_its_visible_layers() {
+        let (mut s, a, b) = two_squares();
+        s.execute("layer.select", json!({"layer": a.0})).unwrap();
+        s.execute("layer.select", json!({"layer": b.0, "mode": "add"})).unwrap();
+        let g = s.execute("layer.new.groupFromLayers", json!({"name": "G"})).unwrap()["layer"].as_u64().unwrap();
+        assert_eq!(outline(&s.active().unwrap().doc, LayerId(g)), Some(Rect::new(0, 0, 30, 30)));
+        s.execute("layer.setProps", json!({"layer": b.0, "visible": false})).unwrap();
+        assert_eq!(outline(&s.active().unwrap().doc, LayerId(g)), Some(Rect::new(0, 0, 10, 10)));
+        assert_eq!(outline(&s.active().unwrap().doc, LayerId(u64::MAX)), None);
     }
 
     #[test]
