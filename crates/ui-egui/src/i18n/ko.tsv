@@ -822,7 +822,6 @@
 	Click to apply, {key}-click to clear overrides, double-click for Style Options	클릭하여 적용, {key} 키를 누른 채 클릭하여 재정의 지우기, 두 번 클릭하여 스타일 옵션 열기
 	Click to edit the gradient	클릭하여 그레이디언트 편집
 	Click to restore the current colour	클릭하여 현재 색상 복원
-	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	클릭하여 확대 · {key} 키를 누른 채 클릭하여 축소 · 오른쪽/왼쪽으로 드래그하여 확대/축소
 	Click with the Note tool to add a note.	메모 도구로 클릭하여 메모를 추가하세요.
 	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	클릭: 모서리 · 드래그: 곡선 · 첫 점 클릭: 닫기 · {key}: 완료 · Esc: 취소
 	Clip to layer below	아래 레이어에 클리핑
@@ -999,8 +998,11 @@
 	Finger Painting	손가락 페인팅
 	Fisheye	어안
 	Fit	맞추기
-	Fit Screen	화면에 맞추기
+	Fit Screen	화면 맞추기
 	Fill Screen	화면 채우기
+	Resize Windows to Fit	창 크기 조정
+	Zoom All Windows	모든 창 확대/축소
+	Scrubby Zoom	스크러비 확대/축소
 	Fit in View	보기에 맞추기
 	Fixed	고정
 	Fixed Ratio	고정 비율

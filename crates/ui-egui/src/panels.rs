@@ -1061,26 +1061,7 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                             &[("key", &crate::shortcuts::pretty("Alt"))],
                         ),
                     ),
-                    Tool::Zoom => {
-                        widgets::checkbox(ui, &mut app.ui.tool_options.zoom_scrubby, tl!("Scrubby Zoom"));
-                        hint(
-                            ui,
-                            &crate::i18n::fmt(
-                                tl!("Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out"),
-                                &[("key", &crate::shortcuts::pretty("Alt"))],
-                            ),
-                        );
-                        if widgets::secondary_button(ui, tl!("Fit Screen"), 0.0).clicked()
-                            && let Some(i) = app.session.active_index()
-                        {
-                            app.update_view(i, |v| v.fit_pending = true);
-                        }
-                        if widgets::secondary_button(ui, "100%", 0.0).clicked()
-                            && let Some(i) = app.session.active_index()
-                        {
-                            app.update_view(i, |v| v.zoom = 1.0);
-                        }
-                    }
+                    Tool::Zoom => crate::zoom_tool::options_bar(app, ui),
                     Tool::RotateView => {
                         hint(ui, tl!("Drag around the centre to rotate the view  ·  Shift constrains to 15°"));
                         if let Some(i) = app.session.active_index() {

@@ -576,6 +576,15 @@ pub struct ToolOptions {
     /// Zoom tool › Scrubby Zoom: dragging left/right zooms continuously (else a zoom rectangle).
     #[serde(default = "yes")]
     pub zoom_scrubby: bool,
+    /// Zoom tool › − button: a click zooms out (and ⌥-click zooms in).
+    #[serde(default)]
+    pub zoom_out: bool,
+    /// Zoom tool › Resize Windows to Fit: a floating document window follows the zoomed image.
+    #[serde(default = "yes")]
+    pub zoom_resize_windows: bool,
+    /// Zoom tool › Zoom All Windows: every other view zooms by the same ratio.
+    #[serde(default)]
+    pub zoom_all_windows: bool,
     /// Pencil › Auto Erase: a stroke that starts on the foreground colour paints the background colour.
     #[serde(default)]
     pub pencil_auto_erase: bool,
@@ -687,6 +696,9 @@ impl Default for ToolOptions {
             bg_tolerance: 50.0,
             bg_protect_fg: false,
             zoom_scrubby: true,
+            zoom_out: false,
+            zoom_resize_windows: true,
+            zoom_all_windows: false,
             pencil_auto_erase: false,
             magnetic_width: 10.0,
             magnetic_contrast: 10.0,

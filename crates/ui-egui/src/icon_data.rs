@@ -135,6 +135,7 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("wand-sparkles", include_bytes!("../../../assets/icons/wand-sparkles.svg")),
     ("x", include_bytes!("../../../assets/icons/x.svg")),
     ("zoom-in", include_bytes!("../../../assets/icons/zoom-in.svg")),
+    ("zoom-out", include_bytes!("../../../assets/icons/zoom-out.svg")),
     // Options-bar glyphs: original artwork, see assets/icons/options/LICENSE.txt.
     ("opt-airbrush", include_bytes!("../../../assets/icons/options/airbrush.svg")),
     ("opt-angle", include_bytes!("../../../assets/icons/options/angle.svg")),

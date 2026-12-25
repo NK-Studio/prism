@@ -2520,11 +2520,13 @@ pub fn canvas_view(app: &mut PrismApp, ui: &mut egui::Ui, idx: usize, rect: Rect
     {
         crate::pen_input::cancel(app);
     }
-    // Zoom direction: the temporary zoom key decides, else ⌥ (Zoom tool).
-    let zoom_out = |alt: bool| match temporary {
+    // Zoom direction: the temporary zoom key decides, else the options bar's − button, which ⌥
+    // reverses (Zoom tool).
+    let zoom_out_button = app.ui.tool_options.zoom_out;
+    let zoom_out = move |alt: bool| match temporary {
         Some(crate::hold_keys::Temporary::ZoomOut) => true,
         Some(crate::hold_keys::Temporary::ZoomIn) => false,
-        _ => alt,
+        _ => alt != zoom_out_button,
     };
 
     if under_dialog {
@@ -2682,8 +2684,13 @@ pub fn canvas_view(app: &mut PrismApp, ui: &mut egui::Ui, idx: usize, rect: Rect
             (buttons.started, buttons.dragged, buttons.stopped, buttons.clicked) = (false, false, false, false);
         }
         // Zoom tool drags: scrubby zoom or a zoom rectangle (zoom_tool.rs); clicks step below.
-        if tool == Tool::Zoom && crate::zoom_tool::drag(app, &ctx, &mut view, &xf, &buttons, response.interact_pointer_pos()) {
-            (buttons.started, buttons.dragged, buttons.stopped) = (false, false, false);
+        if tool == Tool::Zoom {
+            let before = view.zoom;
+            let out = zoom_out(ui.input(|i| i.modifiers.alt));
+            if crate::zoom_tool::drag(app, &ctx, &mut view, &xf, &buttons, response.interact_pointer_pos(), out) {
+                (buttons.started, buttons.dragged, buttons.stopped) = (false, false, false);
+            }
+            crate::zoom_tool::follow(app, &ctx, &mut view, before, xf.rect, size);
         }
         // A drag is only recognised once the pointer has moved past egui's click distance: the
         // gesture starts where the button went down, not where it is now (#123).
@@ -2816,7 +2823,9 @@ pub fn canvas_view(app: &mut PrismApp, ui: &mut egui::Ui, idx: usize, rect: Rect
                     Tool::Zoom => {
                         let nz = zoom_step(view.zoom, if zoom_out(click_mods.alt) { -1 } else { 1 });
                         let center = app.session.prefs().tools.zoom_clicked_point_to_center;
+                        let before = view.zoom;
                         zoom_about(&mut view, &xf, p, nz, center);
+                        crate::zoom_tool::follow(app, &ctx, &mut view, before, xf.rect, size);
                     }
                     // A click with the (temporary) Hand does nothing, never the tool underneath.
                     Tool::Hand | Tool::RotateView => {}
