@@ -426,12 +426,12 @@ pub fn draw(app: &PrismApp, painter: &egui::Painter, xf: &ViewXform, hover: Opti
     if let Some(h) = hover
         && near_start(app, xf.to_doc(h))
     {
-        // Photoshop's closing cursor: a small circle beside the tool's drawing, or beside the
-        // precise crosshair.
+        // Photoshop's closing cursor: a small circle at the lower right of the tool's drawing, or
+        // beside the precise crosshair; black with a white halo, like the drawing.
         let precise = app.session.prefs().cursors.other == prism_engine::prefs::OtherCursor::Precise;
-        let c = h + if precise { vec2(12.0, 12.0) } else { vec2(29.0, 25.0) };
-        painter.circle_stroke(c, 4.0, Stroke::new(3.0, Color32::from_black_alpha(200)));
-        painter.circle_stroke(c, 4.0, Stroke::new(1.2, Color32::WHITE));
+        let c = h + if precise { vec2(12.0, 12.0) } else { vec2(24.5, 24.5) };
+        painter.circle_stroke(c, 3.5, Stroke::new(3.5, Color32::WHITE));
+        painter.circle_stroke(c, 3.5, Stroke::new(1.3, Color32::BLACK));
     }
 }
 

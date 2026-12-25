@@ -35,7 +35,7 @@ pub(crate) enum Art {
     CrossRect,
     Lasso,
     LassoPolygon,
-    /// The polygonal lasso under a horseshoe magnet (Magnetic Lasso).
+    /// The polygonal lasso with a horseshoe magnet lying over it (Magnetic Lasso).
     LassoMagnetic,
     Wand,
     Crop,
