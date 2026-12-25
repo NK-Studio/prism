@@ -204,9 +204,7 @@ fn equalize(s: &mut Session, p: &Value) -> Result<Value> {
         let Some(lut) = equalize_table(&hist) else {
             if hist.iter().any(|&h| h > 0) {
                 // The edit is dropped: no history step.
-                return Err(EngineError::Other(
-                    "Could not complete the Equalize command because the image contains only one brightness value.".into(),
-                ));
+                return Err(EngineError::Other("Could not complete the Equalize command because the image contains only one brightness value.".into()));
             }
             return Ok(());
         };
@@ -721,7 +719,15 @@ pub fn specs() -> Vec<CommandSpec> {
             })?;
             Ok(json!({"selected": true}))
         }),
-        spec!("image.adjustments.equalize", "Equalize", &["Image", "Adjustments"], None, r#"{"selectedAreaOnly":bool=false} (with a selection: equalize only the selection, or the whole layer from the selection's histogram)"#, has_pixels, equalize),
+        spec!(
+            "image.adjustments.equalize",
+            "Equalize",
+            &["Image", "Adjustments"],
+            None,
+            r#"{"selectedAreaOnly":bool=false} (with a selection: equalize only the selection, or the whole layer from the selection's histogram)"#,
+            has_pixels,
+            equalize
+        ),
         spec!("image.revealAll", "Reveal All", &["Image"], None, "{}", has_doc, |s, _| {
             let d = s.active().ok_or(EngineError::NoDocument)?;
             let all = reveal_all_bounds(&d.doc);

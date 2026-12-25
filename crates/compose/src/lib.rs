@@ -263,7 +263,12 @@ fn render_to_surface_in_bands(doc: &Document, rect: Rect, fmt: prism_color::Pixe
 /// encoded, rendered in parallel. Tiles left equal to the transparent default pixel are left out.
 /// For edits that recomposite scattered tiles and keep the rest (Merge Down shares untouched
 /// tiles of the layer below).
-pub fn render_tiles(doc: &Document, coords: &[prism_geom::TileCoord], clip: Rect, fmt: prism_color::PixelFormat) -> Vec<(prism_geom::TileCoord, std::sync::Arc<prism_raster::Tile>)> {
+pub fn render_tiles(
+    doc: &Document,
+    coords: &[prism_geom::TileCoord],
+    clip: Rect,
+    fmt: prism_color::PixelFormat,
+) -> Vec<(prism_geom::TileCoord, std::sync::Arc<prism_raster::Tile>)> {
     use rayon::prelude::*;
     let mut blank = Surface::new(fmt);
     let mut tiles: Vec<_> = coords.iter().flat_map(|c| blank.take_tiles(c.rect())).collect();

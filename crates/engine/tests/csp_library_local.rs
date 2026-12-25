@@ -47,7 +47,9 @@ fn painted(s: &Session, x0: i32, y0: i32) -> f64 {
 #[test]
 #[ignore = "reads the local CLIP STUDIO user data folder"]
 fn every_local_csp_material_imports_and_paints() {
-    let out = std::path::PathBuf::from(std::env::var_os("PRISM_CSP_CHECK_OUT").unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/csp-check").into()));
+    let out = std::path::PathBuf::from(
+        std::env::var_os("PRISM_CSP_CHECK_OUT").unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/csp-check").into()),
+    );
     std::fs::create_dir_all(&out).unwrap();
     let mut root = json!({});
     if let Some(r) = std::env::var_os("PRISM_TEST_CSP_ROOT") {
@@ -133,7 +135,11 @@ fn every_local_csp_material_imports_and_paints() {
     // Summary.
     let errors = report.iter().filter(|r| r.get("error").is_some()).count();
     let warned = report.iter().filter(|r| r["warnings"].as_array().is_some_and(|w| !w.is_empty())).count();
-    let empty = report.iter().flat_map(|r| r["strokes"].as_array().cloned().unwrap_or_default()).filter(|s| s["coverage"].as_f64().unwrap_or(0.0) < 1.0 || !s["error"].is_null()).count();
+    let empty = report
+        .iter()
+        .flat_map(|r| r["strokes"].as_array().cloned().unwrap_or_default())
+        .filter(|s| s["coverage"].as_f64().unwrap_or(0.0) < 1.0 || !s["error"].is_null())
+        .count();
     println!("report: {} ({} import errors, {} with warnings, {} empty or failed strokes, {} brushes)", path.display(), errors, warned, empty, brushes.len());
 }
 
@@ -238,7 +244,8 @@ fn local_csp_experiment_materials() {
                 mixing_controls.push(json!({"name": preset.name, "catalog": m["catalog"], "type": v("BrushWaterColor")}));
             }
             if fade || !units.is_empty() || mix2 {
-                let values: serde_json::Map<String, Value> = keys.iter().filter(|k| meta.parameters.contains_key(**k)).map(|k| (k.to_string(), json!(v(k)))).collect();
+                let values: serde_json::Map<String, Value> =
+                    keys.iter().filter(|k| meta.parameters.contains_key(**k)).map(|k| (k.to_string(), json!(v(k)))).collect();
                 println!("{:<28} {:<24} fade2={fade:<5} mix2={mix2:<5} units={units:?}", preset.name, m["catalog"].as_str().unwrap_or(""));
                 found.push(json!({
                     "name": preset.name, "uuid": m["uuid"], "catalog": m["catalog"], "fadeType2": fade, "mixingType2": mix2,
@@ -249,7 +256,8 @@ fn local_csp_experiment_materials() {
     }
     let out = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/csp-check"));
     std::fs::create_dir_all(&out).unwrap();
-    std::fs::write(out.join("experiment-materials.json"), serde_json::to_vec_pretty(&json!({"candidates": found, "mixingControls": mixing_controls})).unwrap()).unwrap();
+    std::fs::write(out.join("experiment-materials.json"), serde_json::to_vec_pretty(&json!({"candidates": found, "mixingControls": mixing_controls})).unwrap())
+        .unwrap();
     println!("{} candidates, {} colour-mixing controls (type 0/1, mixing on)", found.len(), mixing_controls.len());
 }
 
@@ -317,8 +325,13 @@ fn local_csp_render_one() {
     let patch: Value = std::env::var("PRISM_CSP_PATCH").ok().map_or(json!({}), |p| serde_json::from_str(&p).unwrap());
     let size: Option<f64> = std::env::var("PRISM_CSP_SIZE").ok().and_then(|v| v.parse().ok());
     let point = |x: f64, y: f64, i: usize| json!([x, y, 1.0, 0.0, 0.0, 0.0, i as f64 * 8.0]);
-    let mut strokes: Vec<Vec<Value>> = [107.0, 247.0, 387.0].iter().map(|y| (0..=300).map(|i| point(200.0 + f64::from(i) * 4.0, *y, i as usize)).collect()).collect();
-    strokes.push((0..=300).map(|i| point(200.0 + f64::from(i) * 4.0, 620.0 + 120.0 * (f64::from(i) * 4.0 / 1200.0 * 2.0 * std::f64::consts::TAU).sin(), i as usize)).collect());
+    let mut strokes: Vec<Vec<Value>> =
+        [107.0, 247.0, 387.0].iter().map(|y| (0..=300).map(|i| point(200.0 + f64::from(i) * 4.0, *y, i as usize)).collect()).collect();
+    strokes.push(
+        (0..=300)
+            .map(|i| point(200.0 + f64::from(i) * 4.0, 620.0 + 120.0 * (f64::from(i) * 4.0 / 1200.0 * 2.0 * std::f64::consts::TAU).sin(), i as usize))
+            .collect(),
+    );
     strokes.extend((0..5).map(|k| vec![point(200.0 + 300.0 * f64::from(k), 840.0, 0)]));
     let started = Instant::now();
     for (k, points) in strokes.into_iter().enumerate() {
@@ -374,6 +387,10 @@ fn local_csp_live_one() {
         frames.sort_by(|a, b| a.total_cmp(b));
         let mean = frames.iter().sum::<f64>() / frames.len().max(1) as f64;
         let p95 = frames[(frames.len() * 95 / 100).min(frames.len() - 1)];
-        println!("round {round}: begin {begin_ms:.1} ms; {} frames at {speed} px/s: mean {mean:.2} p95 {p95:.2} max {:.2} ms", frames.len(), frames[frames.len() - 1]);
+        println!(
+            "round {round}: begin {begin_ms:.1} ms; {} frames at {speed} px/s: mean {mean:.2} p95 {p95:.2} max {:.2} ms",
+            frames.len(),
+            frames[frames.len() - 1]
+        );
     }
 }

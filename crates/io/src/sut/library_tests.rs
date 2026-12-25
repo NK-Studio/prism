@@ -434,18 +434,31 @@ fn folders_favourites_and_own_materials_are_listed_but_installed_defaults_are_no
                 (
                     "MaterialModifier",
                     modifiers,
-                    vec![m("Ruler", "uuid-ruler", ".:05:06:ruler"), m("Mine", "uuid-own", ".:07:08:uuid-own"), m("Default", "uuid-default", ".:Install:Paint001:uuid-default")],
+                    vec![
+                        m("Ruler", "uuid-ruler", ".:05:06:ruler"),
+                        m("Mine", "uuid-own", ".:07:08:uuid-own"),
+                        m("Default", "uuid-default", ".:Install:Paint001:uuid-default"),
+                    ],
                 ),
                 ("CatalogMetaData", meta, vec![d(1, "image", 1, 0), d(2, "image", 0, 1), d(3, "image", 0, 0)]),
                 (
                     "FolderTag",
                     "CREATE TABLE FolderTag(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT DEFAULT NULL)",
-                    vec![vec![Value::Null, text("ダウンロード:Isometric ruler and grid-1758445:Isometric ruler and grid")], vec![Value::Null, text("自作ブラシ:茂み")], vec![Value::Null, text(&long)]],
+                    vec![
+                        vec![Value::Null, text("ダウンロード:Isometric ruler and grid-1758445:Isometric ruler and grid")],
+                        vec![Value::Null, text("自作ブラシ:茂み")],
+                        vec![Value::Null, text(&long)],
+                    ],
                 ),
                 (
                     "TableFolderTagElementMap",
                     "CREATE TABLE TableFolderTagElementMap(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, TagId INTEGER DEFAULT NULL, ElementId INTEGER DEFAULT NULL)",
-                    vec![vec![Value::Null, int(1), int(1)], vec![Value::Null, int(2), int(2)], vec![Value::Null, int(3), int(2)], vec![Value::Null, int(2), int(3)]],
+                    vec![
+                        vec![Value::Null, int(1), int(1)],
+                        vec![Value::Null, int(2), int(2)],
+                        vec![Value::Null, int(3), int(2)],
+                        vec![Value::Null, int(2), int(3)],
+                    ],
                 ),
             ],
             false,
@@ -500,7 +513,10 @@ fn a_gradient_sub_tool_reads_its_node_names_and_gradation_data() {
         ],
         false,
     );
-    let outer = database(&[("Material", "CREATE TABLE Material (MaterialName TEXT, MaterialToolVariantManager BLOB)", vec![vec![text("Warm"), Value::Blob(inner.clone())]])], false);
+    let outer = database(
+        &[("Material", "CREATE TABLE Material (MaterialName TEXT, MaterialToolVariantManager BLOB)", vec![vec![text("Warm"), Value::Blob(inner.clone())]])],
+        false,
+    );
     let m = read(&crate::csp_container::plain_fixture(&outer), &prism_raster::Interrupt::NONE).unwrap();
     assert_eq!(m.groups.len(), 1);
     assert_eq!(m.groups[0].name, None);
@@ -510,7 +526,8 @@ fn a_gradient_sub_tool_reads_its_node_names_and_gradation_data() {
     assert!(m.warnings.iter().any(|w| w.contains("Pen")), "a variant without gradient data is reported");
     // Malformed inputs are errors, never panics.
     let empty = database(&[("Material", "CREATE TABLE Material (MaterialName TEXT, MaterialToolVariantManager BLOB)", vec![])], false);
-    let broken = database(&[("Variant", "CREATE TABLE Variant (VariantID INTEGER, GradationData BLOB)", vec![vec![int(7), Value::Blob(vec![0, 0, 0, 16])]])], false);
+    let broken =
+        database(&[("Variant", "CREATE TABLE Variant (VariantID INTEGER, GradationData BLOB)", vec![vec![int(7), Value::Blob(vec![0, 0, 0, 16])]])], false);
     for bytes in [empty, outer[..100].to_vec(), b"not a material".to_vec(), Vec::new(), broken] {
         assert!(read(&bytes, &prism_raster::Interrupt::NONE).is_err());
     }
@@ -526,12 +543,7 @@ fn a_colour_set_reads_its_colours_in_palette_order() {
         &[(
             "colorsetmaterial",
             SQL,
-            vec![
-                row(2, "", [0, full, 0], 0),
-                row(1, "Sky", [0xDCDC_DCDC, 0, full], 0),
-                row(3, "", [0, 0, 0], 1),
-                row(4, "", [-5, 0, 0], 0),
-            ],
+            vec![row(2, "", [0, full, 0], 0), row(1, "Sky", [0xDCDC_DCDC, 0, full], 0), row(3, "", [0, 0, 0], 1), row(4, "", [-5, 0, 0], 0)],
         )],
         false,
     );
@@ -557,7 +569,11 @@ fn a_pose_material_reads_its_figure() {
     let db = database(
         &[
             ("Material", "CREATE TABLE Material(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MaterialName TEXT DEFAULT NULL)", vec![vec![int(1), text("Pose A")]]),
-            ("File", "CREATE TABLE File(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MainId INTEGER DEFAULT NULL, FileName TEXT DEFAULT NULL, FileData BLOB DEFAULT NULL)", vec![vec![int(1), int(1), text("a.pep"), Value::Blob(pep.as_bytes().to_vec())]]),
+            (
+                "File",
+                "CREATE TABLE File(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MainId INTEGER DEFAULT NULL, FileName TEXT DEFAULT NULL, FileData BLOB DEFAULT NULL)",
+                vec![vec![int(1), int(1), text("a.pep"), Value::Blob(pep.as_bytes().to_vec())]],
+            ),
         ],
         false,
     );
@@ -565,7 +581,10 @@ fn a_pose_material_reads_its_figure() {
     assert_eq!(f.name, "Pose A");
     assert_eq!(f.root.offset, [1.0, 2.0, 3.0]);
     assert_eq!(f.root.find("hips_bb_").unwrap().offset, [0.0, 96.0, 0.0]);
-    let no_file = database(&[("Material", "CREATE TABLE Material(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MaterialName TEXT DEFAULT NULL)", vec![vec![int(1), text("x")]])], false);
+    let no_file = database(
+        &[("Material", "CREATE TABLE Material(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MaterialName TEXT DEFAULT NULL)", vec![vec![int(1), text("x")]])],
+        false,
+    );
     assert!(read(&no_file, "x", &prism_raster::Interrupt::NONE).is_err());
 }
 
@@ -601,17 +620,37 @@ fn local_poses_render() {
             frame(&mut scene, &[], [300.0, 225.0], 400.0, true).unwrap();
             prism_algo::figure3d::orbit(&mut scene, yaw, 10.0);
             frame(&mut scene, &[], [300.0, 225.0], 400.0, false).unwrap();
-            let s = render(&scene, &[], prism_color::PixelFormat::RGBA8, prism_geom::Rect::new(0, 0, 600, 450), RenderOptions { draft: true }, &prism_raster::Interrupt::NONE).unwrap();
+            let s = render(
+                &scene,
+                &[],
+                prism_color::PixelFormat::RGBA8,
+                prism_geom::Rect::new(0, 0, 600, 450),
+                RenderOptions { draft: true },
+                &prism_raster::Interrupt::NONE,
+            )
+            .unwrap();
             let data: Vec<u8> = s.read_region(prism_geom::Rect::new(0, 0, 600, 450)).iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
             let im = prism_codecs::Image::from_raw(600, 450, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, data).unwrap();
-            std::fs::write(out.join(format!("view{k}.png")), prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
+            std::fs::write(
+                out.join(format!("view{k}.png")),
+                prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap(),
+            )
+            .unwrap();
         }
     }
     by_catalog.push(("standing".into(), vec![standing_figure()]));
     for (i, (name, figures)) in by_catalog.into_iter().enumerate() {
         let mut scene = FigureScene { figures, ..Default::default() };
         frame(&mut scene, &[], [300.0, 225.0], 400.0, true).unwrap();
-        let s = render(&scene, &[], prism_color::PixelFormat::RGBA8, prism_geom::Rect::new(0, 0, 600, 450), RenderOptions::default(), &prism_raster::Interrupt::NONE).unwrap();
+        let s = render(
+            &scene,
+            &[],
+            prism_color::PixelFormat::RGBA8,
+            prism_geom::Rect::new(0, 0, 600, 450),
+            RenderOptions::default(),
+            &prism_raster::Interrupt::NONE,
+        )
+        .unwrap();
         let r = prism_geom::Rect::new(0, 0, 600, 450);
         let data: Vec<u8> = s.read_region(r).iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
         let im = prism_codecs::Image::from_raw(600, 450, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, data).unwrap();
@@ -693,7 +732,9 @@ fn hand_strip(f: &prism_doc::figure::Figure, side: &str, path: &std::path::Path)
 fn local_hand_poses_render() {
     use prism_algo::figure3d::hand::{Side, apply_hand_pose};
     use prism_doc::figure::standing_figure;
-    let dir = std::env::var_os("PRISM_TEST_CSP_PAINT_3D").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Program Files\CELSYS\CLIP STUDIO 1.5\CLIP STUDIO PAINT\Settings\PAINT\3D".into());
+    let dir = std::env::var_os("PRISM_TEST_CSP_PAINT_3D")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| r"C:\Program Files\CELSYS\CLIP STUDIO 1.5\CLIP STUDIO PAINT\Settings\PAINT\3D".into());
     let out = std::path::PathBuf::from(std::env::var_os("PRISM_LOOK_OUT").unwrap_or_else(|| "target/csp-hand-poses".into()));
     std::fs::create_dir_all(&out).unwrap();
     let mut seen = 0;
@@ -704,7 +745,9 @@ fn local_hand_poses_render() {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();
-        let super::super::pose::Pose::Hand(h) = super::super::pose::read_any(&bytes, &stem, &prism_raster::Interrupt::NONE).unwrap() else { panic!("{stem}: not a hand pose") };
+        let super::super::pose::Pose::Hand(h) = super::super::pose::read_any(&bytes, &stem, &prism_raster::Interrupt::NONE).unwrap() else {
+            panic!("{stem}: not a hand pose")
+        };
         let from = if h.left { Side::Left } else { Side::Right };
         let mut f = standing_figure();
         for side in [Side::Left, Side::Right] {
@@ -742,7 +785,13 @@ fn local_hand_pose_materials() {
                 if std::env::var_os("PRISM_DUMP_HANDS").is_some() {
                     for (d, j) in h.hand.walk() {
                         let a = 2.0 * j.rotation[0].clamp(-1.0, 1.0).acos().to_degrees();
-                        eprintln!("    {}{} rot {:?} ({a:.1} deg) off {:?}", "  ".repeat(d), j.name, j.rotation.map(|v| (v * 1000.0).round() / 1000.0), j.offset.map(|v| (v * 100.0).round() / 100.0));
+                        eprintln!(
+                            "    {}{} rot {:?} ({a:.1} deg) off {:?}",
+                            "  ".repeat(d),
+                            j.name,
+                            j.rotation.map(|v| (v * 1000.0).round() / 1000.0),
+                            j.offset.map(|v| (v * 100.0).round() / 100.0)
+                        );
                     }
                 }
                 assert_eq!(p.hand, Some(h.left), "{}: the listing tells hand poses apart", p.name);

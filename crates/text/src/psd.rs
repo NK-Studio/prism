@@ -11,7 +11,9 @@
 
 use prism_color::{Color, ColorMode};
 use prism_doc::TextLayer;
-use prism_doc::text::{AntiAlias, Caps, CharPosition, CharStyle, FontFeature, Kerning, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextRun, TextShape, TextWarp};
+use prism_doc::text::{
+    AntiAlias, Caps, CharPosition, CharStyle, FontFeature, Kerning, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextRun, TextShape, TextWarp,
+};
 use prism_geom::Affine;
 use prism_psd::descriptor::{Descriptor, Id, UnicodeString, Value as D, VersionedDescriptor};
 

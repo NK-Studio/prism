@@ -264,7 +264,13 @@ pub struct Auto {
 
 /// A 16-bit table looked up the way Auto's error does: `((x · 32768) << 12 + 0x4000) >> 15`.
 fn lookup16(t: &[i32], x: f64) -> f64 {
-    let v = if x < 0.0 { 0.0 } else if x > 1.0 { 32768.0 } else { x * 32768.0 };
+    let v = if x < 0.0 {
+        0.0
+    } else if x > 1.0 {
+        32768.0
+    } else {
+        x * 32768.0
+    };
     let idx = (((v as u64) << 12) + 0x4000) >> 15;
     f64::from(t.get(idx.min(4096) as usize).copied().unwrap_or(0)) / 32768.0
 }
@@ -351,11 +357,35 @@ pub fn fit(x: &[f64], y: &[f64], w: &[f64], legacy: bool, mean: u8) -> Auto {
     let rms = f.error(p);
     let (mut b, mut c) = (if p[0].is_finite() { p[0] as i32 } else { 0 }, if p[1].is_finite() { p[1] as i32 } else { 0 });
     if legacy {
-        b = if b < -100 { -50 } else if b > 100 { 50 } else { b };
-        c = if c < -100 { -50 } else if c > 100 { 50 } else { c };
+        b = if b < -100 {
+            -50
+        } else if b > 100 {
+            50
+        } else {
+            b
+        };
+        c = if c < -100 {
+            -50
+        } else if c > 100 {
+            50
+        } else {
+            c
+        };
     } else {
-        b = if b < -150 { -75 } else if b > 150 { 75 } else { b };
-        c = if c < -50 { -25 } else if c > 100 { 50 } else { c };
+        b = if b < -150 {
+            -75
+        } else if b > 150 {
+            75
+        } else {
+            b
+        };
+        c = if c < -50 {
+            -25
+        } else if c > 100 {
+            50
+        } else {
+            c
+        };
     }
     Auto { brightness: b, contrast: c, mean, rms }
 }
@@ -480,10 +510,13 @@ mod tests {
 
     #[test]
     fn auto_survives_any_image() {
-        let ramp: Vec<[f32; 4]> = (0..1200).map(|i| [i as f32 / 1199.0 * 0.4 + 0.2; 4]).map(|mut p| {
-            p[3] = 1.0;
-            p
-        }).collect();
+        let ramp: Vec<[f32; 4]> = (0..1200)
+            .map(|i| [i as f32 / 1199.0 * 0.4 + 0.2; 4])
+            .map(|mut p| {
+                p[3] = 1.0;
+                p
+            })
+            .collect();
         let a = auto(&ramp, 40, 30, false);
         assert!(a.contrast > 0, "a narrow ramp gets more contrast: {a:?}");
         for (img, w, h) in [(vec![], 0, 0), (vec![[0.5f32; 4]; 3], 9, 9), (vec![[f32::NAN; 4]; 4], 2, 2)] {

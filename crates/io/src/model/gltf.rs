@@ -58,7 +58,9 @@ pub(super) fn uri_bytes(uri: &str, dir: Option<&Path>) -> Result<Vec<u8>> {
     let name = percent_decode(uri);
     // Stay beside the file: no absolute paths, no climbing out.
     let rel = Path::new(&name);
-    if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir)) {
+    if rel.is_absolute()
+        || rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir))
+    {
         return Err(format!("the glTF refers to a file outside its folder: {name}"));
     }
     let path = dir.join(rel);

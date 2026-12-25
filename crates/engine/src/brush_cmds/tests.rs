@@ -364,7 +364,14 @@ fn post_correction_smooths_the_committed_stroke_only_for_brushes_that_have_it() 
 /// Flags stored only when on are switched off again by the panel's patch (a null).
 #[test]
 fn brush_patch_switches_stored_when_on_flags_off() {
-    let on = BrushSettings { csp_no_snap: true, csp_at_least_1px: true, csp_darken_tips: true, csp_flow_by_spacing: true, csp_size_by_view: true, ..Default::default() };
+    let on = BrushSettings {
+        csp_no_snap: true,
+        csp_at_least_1px: true,
+        csp_darken_tips: true,
+        csp_flow_by_spacing: true,
+        csp_size_by_view: true,
+        ..Default::default()
+    };
     let off = BrushSettings::default();
     for (from, to) in [(&on, &off), (&off, &on)] {
         let patch = brush_patch(from, to);
@@ -548,7 +555,10 @@ fn an_offered_live_stroke_is_its_commit_without_rendering_again() {
     // The same as rendering the stroke from its points (within the preview's rounding).
     plain.execute("paint.stroke", commit_params(&p, &pts, live.seed)).unwrap();
     let (a, b) = (surface(&s), surface(&plain));
-    let worst = (0..100).flat_map(|y| (0..200).map(move |x| (x, y))).map(|(x, y)| (0..4).map(|i| (a.rgba(x, y)[i] - b.rgba(x, y)[i]).abs()).fold(0.0f32, f32::max)).fold(0.0f32, f32::max);
+    let worst = (0..100)
+        .flat_map(|y| (0..200).map(move |x| (x, y)))
+        .map(|(x, y)| (0..4).map(|i| (a.rgba(x, y)[i] - b.rgba(x, y)[i]).abs()).fold(0.0f32, f32::max))
+        .fold(0.0f32, f32::max);
     assert!(worst <= 1.0 / 255.0, "{worst}");
     assert!(b.rgba(20, 50)[3] > 0.0 || b.rgba(100, 50)[3] > 0.0 || a.rgba(180, 50)[0] < 1.0, "the stroke is there");
     // It really is the offer that lands (a marker in the offered pixels shows up).
@@ -922,7 +932,15 @@ fn out_of_range_scatter_is_rejected_and_the_maximum_still_paints() {
 #[test]
 fn csp_spray_command_validation_and_persistence() {
     let mut s = session(48, 48);
-    for spray in [json!({"size": 1e38}), json!({"count": 0}), json!({"count": 257}), json!({"bias": 2}), json!({"angle": 1e39}), json!({"sizeRatio": -1}), json!({"sizeRatio": 1000})] {
+    for spray in [
+        json!({"size": 1e38}),
+        json!({"count": 0}),
+        json!({"count": 257}),
+        json!({"bias": 2}),
+        json!({"angle": 1e39}),
+        json!({"sizeRatio": -1}),
+        json!({"sizeRatio": 1000}),
+    ] {
         let before = s.tools.brush.clone();
         assert!(s.execute("tools.setBrush", json!({"brush": {"cspSpray": spray}})).is_err());
         assert_eq!(before, s.tools.brush);

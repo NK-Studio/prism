@@ -458,7 +458,8 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
         }
         // With a selection, Equalize asks how to use it first.
         "image.adjustments.equalize"
-            if params.as_object().is_none_or(|o| o.is_empty()) && let Some(id) = crate::adjust_ps_more::open_equalize(app, ctx) =>
+            if params.as_object().is_none_or(|o| o.is_empty())
+                && let Some(id) = crate::adjust_ps_more::open_equalize(app, ctx) =>
         {
             Ok(json!({"dialog": id}))
         }
@@ -906,7 +907,8 @@ pub fn menu_bar(app: &mut PrismApp, ui: &mut egui::Ui) -> f32 {
             for (index, top) in TOP_MENUS.into_iter().enumerate() {
                 // egui's menu_button toggles on release; these titles open on the press (one
                 // gesture can press, drag to an item and release), so each drives its popup.
-                let title = ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr(lang, top)).color(t.text_dim)).selected(native_pending == Some(index)));
+                let title =
+                    ui.add(egui::Button::new(egui::RichText::new(crate::i18n::tr(lang, top)).color(t.text_dim)).selected(native_pending == Some(index)));
                 if crate::native_popup::native(app_ref, ui.ctx(), top) {
                     crate::native_popup::title(ui.ctx(), index, &title, title_press(ui.ctx(), &title), app_ref.frame);
                     buttons.push(title);
@@ -1086,7 +1088,10 @@ fn help_search(ui: &mut egui::Ui, items: &[MenuItem], opening: bool, clicked: &m
     let reopened = ctx.data(|d| d.get_temp::<u64>(pass_id)).is_none_or(|p| p + 1 < pass);
     ctx.data_mut(|d| d.insert_temp(pass_id, pass));
     let mut query: String = if reopened { String::new() } else { ctx.data(|d| d.get_temp(text_id)).unwrap_or_default() };
-    let field = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut query).id(text_id.with("field")).hint_text(crate::i18n::tr(lang, "Search menus")).desired_width(220.0));
+    let field = crate::widgets::text_field(
+        ui,
+        egui::TextEdit::singleline(&mut query).id(text_id.with("field")).hint_text(crate::i18n::tr(lang, "Search menus")).desired_width(220.0),
+    );
     // The menu opens on the press; the release a frame later completes a click on the title,
     // outside the field, and egui takes the focus away from it again (#1447, #1438).
     if reopened || opening {

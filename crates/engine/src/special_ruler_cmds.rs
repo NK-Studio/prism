@@ -3,7 +3,9 @@
 //! canvas applies to brush strokes). Rulers are layer data, so edits are history steps that
 //! change no pixels. See `docs/csp-special-rulers.md`.
 
-use prism_doc::special_ruler::{MAX_GUIDES, MAX_VANISHING_POINTS, PerspectiveRuler, RulerKind, RulerRange, SpecialRuler, SpecialRulers, VanishTarget, VanishingPoint, normalize_angle};
+use prism_doc::special_ruler::{
+    MAX_GUIDES, MAX_VANISHING_POINTS, PerspectiveRuler, RulerKind, RulerRange, SpecialRuler, SpecialRulers, VanishTarget, VanishingPoint, normalize_angle,
+};
 use prism_doc::{Document, LayerId};
 use serde_json::{Value, json};
 
@@ -183,7 +185,10 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     let guides = match p.get("guides") {
         None | Some(Value::Null) => None,
         Some(v) => {
-            let a = v.as_array().filter(|a| a.len() <= MAX_GUIDES).ok_or_else(|| bad(cmd, format!("`guides` must be an array of at most {MAX_GUIDES} [x, y] points")))?;
+            let a = v
+                .as_array()
+                .filter(|a| a.len() <= MAX_GUIDES)
+                .ok_or_else(|| bad(cmd, format!("`guides` must be an array of at most {MAX_GUIDES} [x, y] points")))?;
             Some(a.iter().map(|g| point(cmd, g, "guides")).collect::<Result<Vec<_>>>()?)
         }
     };
@@ -194,7 +199,15 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         match &mut ruler.kind {
             RulerKind::Parallel { angle_deg, center: c } => {
-                if eye_level.is_some() || vp.is_some() || x.is_some() || y.is_some() || parallel.is_some() || handle.is_some() || point_snap.is_some() || guides.is_some() {
+                if eye_level.is_some()
+                    || vp.is_some()
+                    || x.is_some()
+                    || y.is_some()
+                    || parallel.is_some()
+                    || handle.is_some()
+                    || point_snap.is_some()
+                    || guides.is_some()
+                {
                     return Err(bad(cmd, "a parallel ruler takes `angle`, `center` and `snap`"));
                 }
                 if let Some(a) = angle {

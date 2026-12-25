@@ -228,7 +228,8 @@ fn bad_drops_and_bad_layouts_are_errors_not_crashes() {
     assert!(serde_json::from_value::<crate::dock::DockLayout>(json!({"order": ["nope"]})).is_err());
     // Garbage columns and windows load and draw nothing (cleanup drops them).
     let mut l: crate::dock::DockLayout =
-        serde_json::from_value(json!({"columns": [{"groups": ["g5", "g5"], "size": "x"}], "floats": [{"groups": ["layers", "layers"], "pos": [1e30, -1e30]}]})).unwrap_or_default();
+        serde_json::from_value(json!({"columns": [{"groups": ["g5", "g5"], "size": "x"}], "floats": [{"groups": ["layers", "layers"], "pos": [1e30, -1e30]}]}))
+            .unwrap_or_default();
     l.cleanup();
     assert!(l.columns.is_empty());
     assert!(l.floats.iter().all(|f| f.groups.len() <= 1));

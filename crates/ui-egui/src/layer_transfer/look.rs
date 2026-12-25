@@ -162,7 +162,16 @@ fn ease_out(t: f32) -> f32 {
 /// top left from the grabbed point (document pixels) and the zoom of the view it came from (a
 /// Move-tool drag; `None`: from the Layers panel).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn carry(ctx: &Context, style: Style, pointer: Pos2, preview: Option<&Preview>, label: &str, count: usize, since: f64, anchor: Option<(egui::Vec2, f32)>) {
+pub(super) fn carry(
+    ctx: &Context,
+    style: Style,
+    pointer: Pos2,
+    preview: Option<&Preview>,
+    label: &str,
+    count: usize,
+    since: f64,
+    anchor: Option<(egui::Vec2, f32)>,
+) {
     match style {
         Style::Card => card(ctx, pointer, preview, label, count, since),
         Style::Ghost => ghost(ctx, pointer, preview, label, count, since, anchor),
@@ -190,7 +199,8 @@ fn card(ctx: &Context, pointer: Pos2, preview: Option<&Preview>, label: &str, co
             let behind = turned(frame.translate(vec2(4.0, 4.0) * k), angle + 0.05 * k);
             p.add(Shape::convex_polygon(behind.to_vec(), t.card.gamma_multiply(0.85 - 0.15 * k), Stroke::new(1.0, t.card_border)));
         }
-        let shadow = egui::Shadow { offset: [0, (8.0 * lift) as i8], blur: (6.0 + 14.0 * lift) as u8, spread: 0, color: t.shadow.gamma_multiply(0.4 + 0.6 * lift) };
+        let shadow =
+            egui::Shadow { offset: [0, (8.0 * lift) as i8], blur: (6.0 + 14.0 * lift) as u8, spread: 0, color: t.shadow.gamma_multiply(0.4 + 0.6 * lift) };
         p.add(shadow.as_shape(frame, 4.0));
         p.add(Shape::convex_polygon(turned(frame, angle).to_vec(), t.card, Stroke::new(1.0, t.accent)));
         p.add(picture(&pv.tex, turned(frame.shrink(4.0), angle), Color32::WHITE));

@@ -337,7 +337,13 @@ fn panel_state_is_driven_through_the_control_channel() {
     assert_eq!(app.ui.csp_library.filter, KindFilter::Layers);
     assert_eq!(app.ui.csp_library.tags, ["lace", "레이스"]);
     // Bad values change nothing.
-    for bad in [json!({"cspLibraryView": "cards"}), json!({"cspLibraryFilter": "rulers"}), json!({"cspLibraryTags": "lace"}), json!({"cspLibraryTags": [""]}), json!({"cspLibraryTags": [3]})] {
+    for bad in [
+        json!({"cspLibraryView": "cards"}),
+        json!({"cspLibraryFilter": "rulers"}),
+        json!({"cspLibraryTags": "lace"}),
+        json!({"cspLibraryTags": [""]}),
+        json!({"cspLibraryTags": [3]}),
+    ] {
         let (req, _rx) = crate::control::ControlRequest::new("ui.set", bad);
         let _ = crate::control::handle(&mut app, &ctx, &req);
     }

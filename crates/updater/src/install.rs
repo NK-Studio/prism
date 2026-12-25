@@ -154,11 +154,7 @@ fn parse_team_id(codesign_output: &str) -> Option<String> {
 
 fn run(what: &str, cmd: &mut Command) -> Result<()> {
     let out = cmd.stdin(Stdio::null()).output()?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(Error::Verify(format!("{what} failed: {}", String::from_utf8_lossy(&out.stderr).trim())))
-    }
+    if out.status.success() { Ok(()) } else { Err(Error::Verify(format!("{what} failed: {}", String::from_utf8_lossy(&out.stderr).trim()))) }
 }
 
 /// Swaps the app in when Prism exits (sh helper on macOS); the bundle is moved aside, the new

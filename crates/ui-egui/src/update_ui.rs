@@ -44,7 +44,10 @@ pub struct Offer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateEvent {
     Checked(Result<Option<Offer>, String>),
-    Progress { received: u64, total: u64 },
+    Progress {
+        received: u64,
+        total: u64,
+    },
     /// Downloaded and verified; [`Updater::install_on_exit`] can run.
     Ready,
     Failed(String),
@@ -71,10 +74,20 @@ pub enum Status {
     Idle,
     Checking,
     UpToDate,
-    Available { offer: Offer },
-    Downloading { offer: Offer, received: u64, total: u64 },
-    Ready { offer: Offer },
-    Failed { message: String },
+    Available {
+        offer: Offer,
+    },
+    Downloading {
+        offer: Offer,
+        received: u64,
+        total: u64,
+    },
+    Ready {
+        offer: Offer,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -356,7 +369,9 @@ fn headline(status: &Status) -> (String, String) {
         Status::Idle | Status::Checking => {
             (tl!("Checking for updates…").to_string(), version(tl!("You have version {version}."), prism_engine::build_info::VERSION))
         }
-        Status::UpToDate => (tl!("Prism is up to date").to_string(), version(tl!("You have the latest version ({version})."), prism_engine::build_info::VERSION)),
+        Status::UpToDate => {
+            (tl!("Prism is up to date").to_string(), version(tl!("You have the latest version ({version})."), prism_engine::build_info::VERSION))
+        }
         Status::Failed { message } => (tl!("Couldn't update Prism").to_string(), message.clone()),
         Status::Available { offer } => {
             let sub = match &offer.note {
@@ -365,7 +380,9 @@ fn headline(status: &Status) -> (String, String) {
             };
             (version(tl!("Prism {version} is available"), &offer.version), sub)
         }
-        Status::Downloading { offer, .. } => (version(tl!("Downloading Prism {version}…"), &offer.version), tl!("You can keep working while it downloads.").to_string()),
+        Status::Downloading { offer, .. } => {
+            (version(tl!("Downloading Prism {version}…"), &offer.version), tl!("You can keep working while it downloads.").to_string())
+        }
         Status::Ready { offer } => (
             version(tl!("Prism {version} is ready to install"), &offer.version),
             tl!("Prism will quit, update and open again. Choose Later to install it the next time you quit.").to_string(),
@@ -406,7 +423,8 @@ pub fn title_bar(app: &PrismApp, ui: &mut egui::Ui, title: &str, id: egui::Id, c
     painter.rect_filled(band, egui::CornerRadius { nw: corner.nw, ne: corner.ne, sw: 0, se: 0 }, t.chrome);
     painter.rect_filled(egui::Rect::from_min_max(egui::pos2(band.left(), band.bottom() - 1.0), band.max), 0.0, t.separator);
     let windows = windows_title(app);
-    let close_rect = egui::Rect::from_min_max(egui::pos2(band.right() - crate::titlebar::BUTTON_WIDTH, band.top()), egui::pos2(band.right(), band.bottom() - 1.0));
+    let close_rect =
+        egui::Rect::from_min_max(egui::pos2(band.right() - crate::titlebar::BUTTON_WIDTH, band.top()), egui::pos2(band.right(), band.bottom() - 1.0));
     let handle = if windows { band.with_max_x(close_rect.left()) } else { band };
     let drag = ui.interact(handle, id.with("title"), egui::Sense::drag());
     let galley = painter.layout_no_wrap(title.to_owned(), egui::FontId::proportional(12.5), t.text);
@@ -485,21 +503,24 @@ fn changes(ui: &mut egui::Ui, t: &Tokens, offer: &Offer) {
         return;
     }
     let inner = WIDTH - 2.0 * 18.0;
-    egui::Frame::new().fill(t.field).stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(t.radius).inner_margin(egui::Margin::symmetric(18, 12)).show(ui, |ui| {
-        ui.set_width(inner);
-        ui.spacing_mut().item_spacing.y = 6.0;
-        ui.add(egui::Label::new(egui::RichText::new(tl!("What's new in this version")).size(11.0).color(t.accent)).selectable(false));
-        egui::ScrollArea::vertical().max_height(CHANGES_MAX_H).auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 5.0;
-            for line in lines {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-                    ui.add(egui::Label::new(egui::RichText::new("•").color(t.text_faint)).selectable(false));
-                    ui.add(egui::Label::new(egui::RichText::new(line).color(t.text)).wrap());
-                });
-            }
-        });
-    });
+    egui::Frame::new().fill(t.field).stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(t.radius).inner_margin(egui::Margin::symmetric(18, 12)).show(
+        ui,
+        |ui| {
+            ui.set_width(inner);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.add(egui::Label::new(egui::RichText::new(tl!("What's new in this version")).size(11.0).color(t.accent)).selectable(false));
+            egui::ScrollArea::vertical().max_height(CHANGES_MAX_H).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 5.0;
+                for line in lines {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        ui.add(egui::Label::new(egui::RichText::new("•").color(t.text_faint)).selectable(false));
+                        ui.add(egui::Label::new(egui::RichText::new(line).color(t.text)).wrap());
+                    });
+                }
+            });
+        },
+    );
 }
 
 /// The tallest the list of changes gets before it scrolls.

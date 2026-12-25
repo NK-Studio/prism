@@ -599,7 +599,12 @@ fn hand_tool_shows_the_hand_on_the_canvas() {
     for i in 1..=6 {
         h.event(Event::PointerMoved(p + vec2(8.0 * i as f32, 5.0 * i as f32)));
         h.run_steps(1);
-        let closed = h.output().platform_output.cursor_image.clone().unwrap_or_else(|| panic!("step {i}: no hand while dragging: {:?}", h.output().platform_output.cursor_icon));
+        let closed = h
+            .output()
+            .platform_output
+            .cursor_image
+            .clone()
+            .unwrap_or_else(|| panic!("step {i}: no hand while dragging: {:?}", h.output().platform_output.cursor_icon));
         assert_eq!(h.output().platform_output.cursor_icon, CursorIcon::Grabbing, "step {i}");
         assert_ne!(closed.rgba, open.rgba, "step {i}: the closed hand");
     }

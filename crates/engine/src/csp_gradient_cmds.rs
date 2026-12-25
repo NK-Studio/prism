@@ -1,8 +1,8 @@
 //! CLIP STUDIO gradient materials into the Gradients panel: a downloaded gradient set
 //! (`.colorset`) or gradient sub-tool (`.tool`), by material id or from a file. Reading lives in
 //! `prism_io::sut::gradient_material`; this maps CLIP STUDIO's stops onto Prism's presets.
-use crate::presets::gradients::{GradientPreset, StopColor};
 use crate::presets::Group;
+use crate::presets::gradients::{GradientPreset, StopColor};
 use crate::{EngineError, Result, Session, commands::CommandSpec};
 use prism_io::sut::gradient_material::{self, GradientMaterial};
 use prism_paint::csp_gradient::{CspGradient, CspStopColor};
@@ -164,7 +164,9 @@ mod tests {
     fn colorset(set: &str, items: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let items = items
             .iter()
-            .map(|(n, b)| wrap(73, body(&[("gradationData", [vec![7, 2], (b.len() as u16).to_be_bytes().to_vec(), b.clone()].concat()), ("gradationName", text(n))])))
+            .map(|(n, b)| {
+                wrap(73, body(&[("gradationData", [vec![7, 2], (b.len() as u16).to_be_bytes().to_vec(), b.clone()].concat()), ("gradationName", text(n))]))
+            })
             .collect();
         let set = wrap(73, body(&[("gradationItemArray", array(items)), ("gradationSetName", text(set))]));
         body(&[("gradationSetArray", array(vec![set]))])

@@ -68,11 +68,7 @@ fn mode_key(m: BlendMode) -> String {
 }
 
 fn mode_of(f: &Map<String, Value>) -> BlendMode {
-    f.get("mode")
-        .and_then(Value::as_str)
-        .and_then(prism_engine::commands::blend_from_str)
-        .filter(|m| *m != BlendMode::PassThrough)
-        .unwrap_or(BlendMode::Normal)
+    f.get("mode").and_then(Value::as_str).and_then(prism_engine::commands::blend_from_str).filter(|m| *m != BlendMode::PassThrough).unwrap_or(BlendMode::Normal)
 }
 
 fn flag(f: &Map<String, Value>, key: &str) -> bool {

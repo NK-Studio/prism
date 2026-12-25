@@ -88,7 +88,13 @@ fn character(vrm: &str) -> Vec<u8> {
     let idx = g.ints(&[0, 1, 3, 0, 3, 2], "SCALAR", 6);
     // Inverse bind matrices (glTF space, the armature's scale included): undo each joint's
     // rest translation (100 and 150 armature units) and the armature's 0.01 scale.
-    let ibm = g.floats(&[100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, -100.0, 0.0, 1.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, -150.0, 0.0, 1.0], "MAT4");
+    let ibm = g.floats(
+        &[
+            100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, -100.0, 0.0, 1.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0,
+            100.0, 0.0, 0.0, -150.0, 0.0, 1.0,
+        ],
+        "MAT4",
+    );
     let png = png_1x1([255, 0, 0, 255]);
     let img_view = g.view(&png);
     g.json["nodes"] = json!([
@@ -234,7 +240,8 @@ fn local_models_render() {
     use prism_algo::figure3d::{RenderOptions, frame, orbit, render};
     use prism_doc::figure::FigureScene;
     use std::sync::Arc;
-    let dir = std::path::PathBuf::from(std::env::var_os("PRISM_TEST_MODELS").unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/models").into()));
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("PRISM_TEST_MODELS").unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/models").into()));
     let out = std::path::PathBuf::from(std::env::var_os("PRISM_LOOK_OUT").unwrap_or_else(|| "target/models".into()));
     std::fs::create_dir_all(&out).unwrap();
     let mut seen = 0;
@@ -262,7 +269,10 @@ fn local_models_render() {
         );
         let models = vec![Some(Arc::new(m.clone()))];
         for (k, yaw) in [0.0f64, 35.0].into_iter().enumerate() {
-            let mut scene = FigureScene { figures: vec![prism_doc::figure::Figure { name: f.name.clone(), root: m.rest.clone(), ..Default::default() }], ..Default::default() };
+            let mut scene = FigureScene {
+                figures: vec![prism_doc::figure::Figure { name: f.name.clone(), root: m.rest.clone(), ..Default::default() }],
+                ..Default::default()
+            };
             frame(&mut scene, &models, [300.0, 400.0], 720.0, true).unwrap();
             orbit(&mut scene, yaw, 0.0);
             let r = prism_geom::Rect::new(0, 0, 600, 800);
@@ -280,7 +290,11 @@ fn local_models_render() {
             }
             let im = prism_codecs::Image::from_raw(600, 800, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, onto_white).unwrap();
             let stem = path.file_stem().unwrap().to_string_lossy().to_string();
-            std::fs::write(out.join(format!("{stem}_{k}.png")), prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
+            std::fs::write(
+                out.join(format!("{stem}_{k}.png")),
+                prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap(),
+            )
+            .unwrap();
         }
         seen += 1;
     }
@@ -302,7 +316,12 @@ fn local_models_posed() {
     let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/models"));
     let out = std::path::PathBuf::from(std::env::var_os("PRISM_LOOK_OUT").unwrap_or_else(|| "target/models".into()));
     std::fs::create_dir_all(&out).unwrap();
-    let vrm = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vrm"))).expect("a .vrm in corpus/models");
+    let vrm = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vrm")))
+        .expect("a .vrm in corpus/models");
     let file = read(&std::fs::read(&vrm).unwrap(), "vrm", None, &Interrupt::NONE).unwrap();
     let root = default_root().unwrap();
     let lib = list(&root).unwrap();
@@ -343,6 +362,10 @@ fn local_models_posed() {
             p[3] = 255;
         }
         let im = prism_codecs::Image::from_raw(1000, 800, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, px).unwrap();
-        std::fs::write(out.join(format!("posed_{k}.png")), prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
+        std::fs::write(
+            out.join(format!("posed_{k}.png")),
+            prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap(),
+        )
+        .unwrap();
     }
 }

@@ -115,7 +115,8 @@ fn option_defaults() -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
 }
 
-const OPTION_KEYS: [&str; 12] = ["pngEffort", "quality", "jpegQuality", "webpQuality", "chroma444", "tiffLayers", "icc", "metadata", "layers", "groups", "trim", "pattern"];
+const OPTION_KEYS: [&str; 12] =
+    ["pngEffort", "quality", "jpegQuality", "webpQuality", "chroma444", "tiffLayers", "icc", "metadata", "layers", "groups", "trim", "pattern"];
 
 fn home() -> Option<std::path::PathBuf> {
     #[allow(deprecated)]
@@ -557,7 +558,10 @@ fn format_picker(app: &PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) 
             let opened = ui.data(|d| d.get_temp::<u64>(pass_id)).is_none_or(|p| p.saturating_add(1) < pass);
             let mut q: String = if opened { String::new() } else { ui.data(|d| d.get_temp(search_id)).unwrap_or_default() };
             let mut more: bool = !opened && ui.data(|d| d.get_temp(more_id)).unwrap_or(false);
-            let r = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut q).hint_text(tl!("Search formats: png, jpg, layers…")).desired_width(f32::INFINITY));
+            let r = crate::widgets::text_field(
+                ui,
+                egui::TextEdit::singleline(&mut q).hint_text(tl!("Search formats: png, jpg, layers…")).desired_width(f32::INFINITY),
+            );
             // Freshly opened: focus the search field, and keep asking until it has focus (the first
             // pass is egui's invisible sizing pass). Read focus outside `data_mut`: both lock memory.
             let focused = r.has_focus();
@@ -614,7 +618,8 @@ fn format_picker(app: &PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) 
                         for m in others {
                             row(ui, m, &mut first);
                         }
-                    } else if ui.selectable_label(false, crate::i18n::fmt(tl!("Show {count} more formats"), &[("count", &others.len().to_string())])).clicked() {
+                    } else if ui.selectable_label(false, crate::i18n::fmt(tl!("Show {count} more formats"), &[("count", &others.len().to_string())])).clicked()
+                    {
                         more = true;
                         // Typing goes on in the search field.
                         refocus = true;
@@ -741,10 +746,14 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) {
         // The extension sits inside the field's right end, so this row ends where the dropdowns do.
         let font = egui::TextStyle::Body.resolve(ui.style());
         let ext_width = ui.painter().layout_no_wrap(ext.clone(), font.clone(), t.text_dim).size().x;
-        let r = crate::widgets::text_field(ui, 
-            egui::TextEdit::singleline(&mut name)
-                .desired_width(ui.available_width())
-                .margin(egui::Margin { left: 10, right: (ext_width + 14.0).round() as i8, top: 4, bottom: 4 }),
+        let r = crate::widgets::text_field(
+            ui,
+            egui::TextEdit::singleline(&mut name).desired_width(ui.available_width()).margin(egui::Margin {
+                left: 10,
+                right: (ext_width + 14.0).round() as i8,
+                top: 4,
+                bottom: 4,
+            }),
         );
         let at = egui::pos2(r.rect.right() - 10.0, r.rect.center().y);
         ui.painter().text(at, egui::Align2::RIGHT_CENTER, &ext, font, t.text_faint);
@@ -922,7 +931,13 @@ fn per_layer_options(app: &PrismApp, ui: &mut egui::Ui, t: &Tokens, f: &mut Map<
     ui.horizontal(|ui| {
         label(ui, t, tl!("File names"));
         let mut pattern = s(f, "pattern", "{layer}").to_string();
-        if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut pattern).desired_width(ui.available_width()).margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 })).on_hover_text(tl!("{layer}, {index} and {document} are replaced")).changed() {
+        if crate::widgets::text_field(
+            ui,
+            egui::TextEdit::singleline(&mut pattern).desired_width(ui.available_width()).margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }),
+        )
+        .on_hover_text(tl!("{layer}, {index} and {document} are replaced"))
+        .changed()
+        {
             f.insert("pattern".into(), json!(pattern));
         }
     });

@@ -33,12 +33,7 @@ pub fn normalize_or(a: V3, fallback: V3) -> V3 {
 pub fn qmul(a: Q, b: Q) -> Q {
     let [aw, ax, ay, az] = a;
     let [bw, bx, by, bz] = b;
-    [
-        aw * bw - ax * bx - ay * by - az * bz,
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-    ]
+    [aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw]
 }
 pub fn qconj(q: Q) -> Q {
     [q[0], -q[1], -q[2], -q[3]]

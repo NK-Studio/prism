@@ -29,11 +29,7 @@ fn vrm_name(bone: &str, kind: Kind) -> Option<String> {
     if !fixed.is_empty() {
         return Some(fixed.into());
     }
-    let (side, rest) = if let Some(r) = bone.strip_prefix("left") {
-        ("left", r)
-    } else {
-        ("right", bone.strip_prefix("right")?)
-    };
+    let (side, rest) = if let Some(r) = bone.strip_prefix("left") { ("left", r) } else { ("right", bone.strip_prefix("right")?) };
     let limb = match rest {
         "Shoulder" => Some("shoulder"),
         "UpperArm" => Some("arm"),
@@ -82,11 +78,7 @@ fn mixamo_name(node: &str) -> Option<String> {
     if !fixed.is_empty() {
         return Some(fixed.into());
     }
-    let (side, rest) = if let Some(r) = bone.strip_prefix("Left") {
-        ("left", r)
-    } else {
-        ("right", bone.strip_prefix("Right")?)
-    };
+    let (side, rest) = if let Some(r) = bone.strip_prefix("Left") { ("left", r) } else { ("right", bone.strip_prefix("Right")?) };
     let limb = match rest {
         "Shoulder" => Some("shoulder"),
         "Arm" => Some("arm"),
@@ -128,7 +120,11 @@ pub(super) fn humanoid(json: &Value) -> (Kind, Vec<(usize, String)>) {
 /// The model's title from its VRM meta, if any.
 pub(super) fn title(json: &Value) -> Option<String> {
     let ext = json.get("extensions")?;
-    let t = ext.get("VRMC_vrm").and_then(|v| v.get("meta")).and_then(|m| m.get("name")).or_else(|| ext.get("VRM").and_then(|v| v.get("meta")).and_then(|m| m.get("title")))?;
+    let t = ext
+        .get("VRMC_vrm")
+        .and_then(|v| v.get("meta"))
+        .and_then(|m| m.get("name"))
+        .or_else(|| ext.get("VRM").and_then(|v| v.get("meta")).and_then(|m| m.get("title")))?;
     t.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 

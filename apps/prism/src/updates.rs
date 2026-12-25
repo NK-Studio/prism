@@ -24,15 +24,7 @@ pub struct DesktopUpdater {
 impl DesktopUpdater {
     pub fn new(ctx: egui::Context) -> Self {
         let (tx, rx) = channel();
-        Self {
-            tx,
-            rx,
-            found: Arc::default(),
-            prepared: Arc::default(),
-            cancel: Arc::default(),
-            target: prism_updater::detect_install_target(),
-            ctx,
-        }
+        Self { tx, rx, found: Arc::default(), prepared: Arc::default(), cancel: Arc::default(), target: prism_updater::detect_install_target(), ctx }
     }
 }
 

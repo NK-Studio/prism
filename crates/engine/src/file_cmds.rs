@@ -386,8 +386,13 @@ pub fn open_bytes_as(s: &mut Session, name: &str, bytes: &[u8], as_ext: Option<&
 /// A new document (portrait, white) with the character from a VRM / glTF file.
 fn open_model(s: &mut Session, name: &str, bytes: &[u8], path: Option<String>) -> Result<Value> {
     // Parse first, so a bad file leaves no empty document behind.
-    let check = prism_io::model::read(&prism_io::model::self_contained(bytes, path.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent)).map_err(EngineError::Other)?, &stem(name), None, &prism_raster::Interrupt::NONE)
-        .map_err(|e| EngineError::Other(format!("{}: {e}", file_name(name))))?;
+    let check = prism_io::model::read(
+        &prism_io::model::self_contained(bytes, path.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent)).map_err(EngineError::Other)?,
+        &stem(name),
+        None,
+        &prism_raster::Interrupt::NONE,
+    )
+    .map_err(|e| EngineError::Other(format!("{}: {e}", file_name(name))))?;
     s.execute("file.new", json!({"width": 1600, "height": 2000, "background": "white", "name": check.name}))?;
     let params = match &path {
         Some(p) => json!({"path": p}),

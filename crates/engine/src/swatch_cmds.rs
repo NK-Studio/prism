@@ -658,11 +658,7 @@ fn import_csp(s: &mut Session, p: &Value) -> Result<Value> {
         None if !default_group.trim().is_empty() => clip(default_group.trim()),
         None => "CLIP STUDIO".into(),
     };
-    let items = set
-        .colors
-        .iter()
-        .map(|c| Swatch::new(&if c.name.is_empty() { hex_of(c.rgb) } else { clip(&c.name) }, SwatchColor::Rgb(c.rgb)))
-        .collect();
+    let items = set.colors.iter().map(|c| Swatch::new(&if c.name.is_empty() { hex_of(c.rgb) } else { clip(&c.name) }, SwatchColor::Rgb(c.rgb))).collect();
     let (names, count) = add_groups(s, vec![Group::new(&group, items)], replace, CMD)?;
     Ok(json!({"mode": mode, "groups": names, "count": count, "warnings": set.warnings}))
 }

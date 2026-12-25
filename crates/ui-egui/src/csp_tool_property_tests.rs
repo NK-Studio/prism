@@ -1,10 +1,10 @@
 use super::*;
-use prism_engine::paint::sut_catalog as cat;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use prism_engine::paint::BrushPreset;
 use prism_engine::paint::csp_gradient::{CspGradient, CspGradientStop, CspStopColor};
 use prism_engine::paint::sut::{SutBrushMetadata, SutDisplay};
+use prism_engine::paint::sut_catalog as cat;
 
 const NAME: &str = "隙間無く囲って塗るツール";
 
@@ -34,7 +34,8 @@ fn app_icon(input_op: i64, output_op: i64, node_icon: i64, visible: &[u32], para
 }
 
 fn harness(app: PrismApp) -> Harness<'static, PrismApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(320.0, 1400.0)).build_ui_state(|ui, app: &mut PrismApp| crate::sub_tool_panel::property_body(app, ui), app);
+    let mut h =
+        Harness::builder().with_size(egui::vec2(320.0, 1400.0)).build_ui_state(|ui, app: &mut PrismApp| crate::sub_tool_panel::property_body(app, ui), app);
     h.run_steps(3);
     h
 }
@@ -70,7 +71,10 @@ fn enclose_and_fill_shows_and_edits_its_clip_studio_settings() {
     }
     assert!(h.query_by_label("Tolerance").is_none(), "only what CLIP STUDIO shows");
     // Level 3 is lit; picking level 4 stores 10 px and the fill uses it.
-    let lit: Vec<bool> = [1, 3, 5, 10, 20].iter().map(|px| h.get_by_label(&format!("Close gap {px} px")).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)).collect();
+    let lit: Vec<bool> = [1, 3, 5, 10, 20]
+        .iter()
+        .map(|px| h.get_by_label(&format!("Close gap {px} px")).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+        .collect();
     assert_eq!(lit, [true, true, true, false, false]);
     h.get_by_label("Close gap 10 px").click();
     h.run_steps(2);
@@ -136,9 +140,18 @@ fn stored_gradient(h: &Harness<'_, PrismApp>) -> Option<CspGradient> {
 
 #[test]
 fn gradient_sub_tools_show_their_items_and_paint_their_own_stops() {
-    let params = [("GradationReverseSaved", 1.0), ("GradationShapeKind", 2.0), ("GradationRepeatType", 1.0), ("LineLockAngleStep", 45.0), ("Opacity", 100.0), ("CompositeMode", 0.0)];
+    let params = [
+        ("GradationReverseSaved", 1.0),
+        ("GradationShapeKind", 2.0),
+        ("GradationRepeatType", 1.0),
+        ("LineLockAngleStep", 45.0),
+        ("Opacity", 100.0),
+        ("CompositeMode", 0.0),
+    ];
     let mut h = harness(gradient_app(&params, Some(stripe())));
-    for label in ["Gradient", "Gradient bar", "Reverse gradient", "Stops", "Flip", "Shape", "Edge process", "Snap angle", "Where to create", "Opacity", "Blending mode"] {
+    for label in
+        ["Gradient", "Gradient bar", "Reverse gradient", "Stops", "Flip", "Shape", "Edge process", "Snap angle", "Where to create", "Opacity", "Blending mode"]
+    {
         assert!(h.query_by_label(label).is_some(), "{label} is shown");
     }
     assert!(h.query_by_label("CLIP STUDIO setting 5401").is_none(), "the gradient bar's parts have no rows");
@@ -212,9 +225,17 @@ fn text_sub_tools_pick_their_font() {
 
 #[test]
 fn text_sub_tools_edit_every_item_and_mark_what_prism_does_not_run() {
-    let params = [("TextFontSize", 30.0), ("TextAlignment", 1.0), ("TextWrapping", 0.0), ("TextEdgeEnabled", 0.0), ("TextEdgeWidth", 1.0), ("TextEdgeColorRed", 4_294_967_295.0)];
+    let params = [
+        ("TextFontSize", 30.0),
+        ("TextAlignment", 1.0),
+        ("TextWrapping", 0.0),
+        ("TextEdgeEnabled", 0.0),
+        ("TextEdgeWidth", 1.0),
+        ("TextEdgeColorRed", 4_294_967_295.0),
+    ];
     let mut h = harness(app(70, 70, &[7052, 7051, 7053, 7000, 7001, 7004, 7032, 7003, 7025, 7038, 7039, 4242], &params));
-    for label in ["Apply to", "Drag", "Selection mode", "Font", "Size", "Alignment", "Wrap text at frame", "Text direction", "Text color", "Edge", "Edge color"] {
+    for label in ["Apply to", "Drag", "Selection mode", "Font", "Size", "Alignment", "Wrap text at frame", "Text direction", "Text color", "Edge", "Edge color"]
+    {
         assert!(h.query_by_label(label).is_some(), "{label} is shown");
     }
     assert_eq!(h.state().ui.tool_options.type_align, "center", "alignment runs");
@@ -318,14 +339,28 @@ fn tool_property_visual_evidence() {
     std::fs::create_dir_all(&out).unwrap();
     type Case = (&'static str, fn() -> PrismApp);
     let cases: [Case; 3] = [
-        ("text", || app(70, 70, &[7052, 7051, 7053, 7000, 7001, 7004, 7032, 7003, 7025, 7038, 7039], &[("TextFontSize", 30.0), ("TextAlignment", 1.0), ("TextEdgeEnabled", 1.0), ("TextEdgeWidth", 2.0), ("TextEdgeColorRed", 4_294_967_295.0)])),
+        ("text", || {
+            app(
+                70,
+                70,
+                &[7052, 7051, 7053, 7000, 7001, 7004, 7032, 7003, 7025, 7038, 7039],
+                &[("TextFontSize", 30.0), ("TextAlignment", 1.0), ("TextEdgeEnabled", 1.0), ("TextEdgeWidth", 2.0), ("TextEdgeColorRed", 4_294_967_295.0)],
+            )
+        }),
         ("gradient", || {
             let mut g = stripe();
             g.stops[1].position = 0.4;
             g.stops.push(CspGradientStop { position: 1.0, color: CspStopColor::Rgb([0.2, 0.4, 0.9]), opacity: 1.0, curve: vec![] });
             gradient_app(&[("GradationShapeKind", 1.0), ("LineLockAngle", 1.0), ("LineLockAngleStep", 45.0), ("Opacity", 100.0)], Some(g))
         }),
-        ("enclose", || app(31, 51, &[5300, 5101, 5120, 5111, 5112, 5001, 5012, 5020, 3600, 10], &[("FillUseCloseGap", 1.0), ("FillCloseGap", 5.0), ("FillReferMultiLayer", 1.0), ("CloseFillReferColorType", 7.0)])),
+        ("enclose", || {
+            app(
+                31,
+                51,
+                &[5300, 5101, 5120, 5111, 5112, 5001, 5012, 5020, 3600, 10],
+                &[("FillUseCloseGap", 1.0), ("FillCloseGap", 5.0), ("FillReferMultiLayer", 1.0), ("CloseFillReferColorType", 7.0)],
+            )
+        }),
     ];
     for (name, make) in cases {
         for lang in ["en", "ko"] {

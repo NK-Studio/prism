@@ -304,7 +304,12 @@ fn the_window_draws_in_every_state() {
         Status::Available { offer: offer(true) },
         Status::Available { offer: Offer { note: Some("Portable copy.".into()), ..offer(false) } },
         // More changes than fit (the list scrolls), one very long.
-        Status::Available { offer: Offer { notes: [("en".to_string(), (0..60).map(|i| format!("Change {i} {}", "x".repeat(i * 20))).collect())].into_iter().collect(), ..offer(true) } },
+        Status::Available {
+            offer: Offer {
+                notes: [("en".to_string(), (0..60).map(|i| format!("Change {i} {}", "x".repeat(i * 20))).collect())].into_iter().collect(),
+                ..offer(true)
+            },
+        },
         Status::Downloading { offer: offer(true), received: 0, total: 0 },
         Status::Downloading { offer: offer(true), received: u64::MAX, total: 1 },
         Status::Ready { offer: offer(true) },

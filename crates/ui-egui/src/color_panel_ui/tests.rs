@@ -251,9 +251,8 @@ fn short_space_keeps_a_usable_wheel_instead_of_shrinking_it() {
     for width in [250.0, 320.0] {
         let mut app = PrismApp::new(prism_engine::Session::new(), Default::default());
         app.ui.color_panel.mode = ColorPanelMode::ColorWheel;
-        let mut h = Harness::builder()
-            .with_size(vec2(width, 160.0))
-            .build_ui_state(|ui, app: &mut PrismApp| show_mode(app, ui, ColorPanelMode::ColorWheel), app);
+        let mut h =
+            Harness::builder().with_size(vec2(width, 160.0)).build_ui_state(|ui, app: &mut PrismApp| show_mode(app, ui, ColorPanelMode::ColorWheel), app);
         PrismApp::setup_context(&h.ctx, ThemeKind::ProMedium);
         h.run_steps(4);
         let wheel = h.get_by_label("Color wheel").rect();

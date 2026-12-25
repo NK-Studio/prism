@@ -5,7 +5,10 @@ use prism_doc::{Document, Layer, RulerKind, Size, SpecialRuler, SpecialRulers};
 fn psd_export_reports_special_rulers_it_drops() {
     let mut doc = Document::new("Rulers", Size::new(4, 4), ColorMode::Rgb, SampleType::U8);
     let mut ruled = Layer::raster("Ruled", doc.pixel_format());
-    ruled.special_rulers = Some(SpecialRulers { rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Parallel { angle_deg: 30.0, center: [0.0, 0.0] } }], ..Default::default() });
+    ruled.special_rulers = Some(SpecialRulers {
+        rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Parallel { angle_deg: 30.0, center: [0.0, 0.0] } }],
+        ..Default::default()
+    });
     let mut empty = Layer::raster("Empty set", doc.pixel_format());
     empty.special_rulers = Some(SpecialRulers::default());
     doc.layers.push(ruled);

@@ -43,17 +43,7 @@ pub enum CspTool {
 pub const SECTIONS: &[&[CspTool]] = &[
     &[CspTool::MoveLayer],
     &[CspTool::Selection, CspTool::AutoSelect, CspTool::Eyedropper],
-    &[
-        CspTool::Brush,
-        CspTool::Pen,
-        CspTool::Pencil,
-        CspTool::Airbrush,
-        CspTool::Decoration,
-        CspTool::Eraser,
-        CspTool::Blend,
-        CspTool::Fill,
-        CspTool::Gradient,
-    ],
+    &[CspTool::Brush, CspTool::Pen, CspTool::Pencil, CspTool::Airbrush, CspTool::Decoration, CspTool::Eraser, CspTool::Blend, CspTool::Fill, CspTool::Gradient],
     &[CspTool::Text, CspTool::Figure],
     &[CspTool::Hand, CspTool::Zoom],
 ];

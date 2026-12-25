@@ -96,7 +96,10 @@ fn reference_point(rect: [f64; 4], name: &str) -> Option<[f64; 2]> {
 fn finite(p: &Value, key: &str, default: f64, range: std::ops::RangeInclusive<f64>) -> Result<f64> {
     match p.get(key) {
         None => Ok(default),
-        Some(v) => v.as_f64().filter(|v| v.is_finite() && range.contains(v)).ok_or_else(|| bad(NUMERIC, format!("`{key}` must be a number in {}..{}", range.start(), range.end()))),
+        Some(v) => v
+            .as_f64()
+            .filter(|v| v.is_finite() && range.contains(v))
+            .ok_or_else(|| bad(NUMERIC, format!("`{key}` must be a number in {}..{}", range.start(), range.end()))),
     }
 }
 
@@ -189,11 +192,15 @@ fn convert_layer(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let name = match p.get("name") {
         None => None,
-        Some(v) => Some(v.as_str().filter(|n| !n.trim().is_empty() && n.chars().count() <= 255).ok_or_else(|| bad(CONVERT, "`name` must be a non-empty string"))?),
+        Some(v) => {
+            Some(v.as_str().filter(|n| !n.trim().is_empty() && n.chars().count() <= 255).ok_or_else(|| bad(CONVERT, "`name` must be a non-empty string"))?)
+        }
     };
     let blend = match p.get("blend") {
         None => None,
-        Some(v) => Some(v.as_str().filter(|b| crate::commands::blend_from_str(b).is_some()).ok_or_else(|| bad(CONVERT, "`blend` must be a blending mode name"))?),
+        Some(v) => {
+            Some(v.as_str().filter(|b| crate::commands::blend_from_str(b).is_some()).ok_or_else(|| bad(CONVERT, "`blend` must be a blending mode name"))?)
+        }
     };
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let mut id = crate::commands::layer_param(s, p)?;
@@ -352,7 +359,16 @@ mod tests {
         let b = prism_compose::bounds::content_bounds(s.active().unwrap().doc.layer(id).unwrap().surface().unwrap());
         assert_eq!((b.x0, b.y0, b.x1, b.y1), (5, 6, 13, 12));
         assert!(s.undo());
-        for p in [json!({"scaleX": 0}), json!({"scaleX": "x"}), json!({"angle": 400}), json!({"angle": "45"}), json!({"dx": 1e9}), json!({"reference": "middle"}), json!({"interpolation": "cubic"}), json!({"keepOriginal": 1})] {
+        for p in [
+            json!({"scaleX": 0}),
+            json!({"scaleX": "x"}),
+            json!({"angle": 400}),
+            json!({"angle": "45"}),
+            json!({"dx": 1e9}),
+            json!({"reference": "middle"}),
+            json!({"interpolation": "cubic"}),
+            json!({"keepOriginal": 1}),
+        ] {
             assert!(s.execute(NUMERIC, p).is_err());
         }
         let mut empty = session();
@@ -415,7 +431,14 @@ mod tests {
         let r = s.execute(CONVERT, json!({"kind": "pixel"})).unwrap();
         assert!(matches!(s.active().unwrap().doc.layer(LayerId(r["layer"].as_u64().unwrap())).unwrap().content, LayerContent::Raster(_)));
         let revision = s.active().unwrap().revision;
-        for p in [json!({}), json!({"kind": "vector"}), json!({"kind": "pixel", "keepOriginal": 1}), json!({"kind": "pixel", "name": ""}), json!({"kind": "pixel", "blend": "sparkle"}), json!({"kind": "pixel", "layer": 9999})] {
+        for p in [
+            json!({}),
+            json!({"kind": "vector"}),
+            json!({"kind": "pixel", "keepOriginal": 1}),
+            json!({"kind": "pixel", "name": ""}),
+            json!({"kind": "pixel", "blend": "sparkle"}),
+            json!({"kind": "pixel", "layer": 9999}),
+        ] {
             assert!(s.execute(CONVERT, p).is_err());
         }
         s.execute("layer.groupLayers", json!({})).unwrap();

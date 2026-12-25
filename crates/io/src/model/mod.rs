@@ -116,7 +116,11 @@ pub fn read(bytes: &[u8], fallback_name: &str, dir: Option<&Path>, ctl: &prism_r
     }
     let world_of = |i: usize| world.get(i).copied().flatten().unwrap_or(IDENTITY);
     // glTF metres → centimetres; VRM 0.x turned to face +Z.
-    let turn: M4 = if kind == Kind::Vrm0 { [-100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 1.0] } else { [100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 1.0] };
+    let turn: M4 = if kind == Kind::Vrm0 {
+        [-100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, -100.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    } else {
+        [100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    };
     let to_prism = |m: &M4| mul(&turn, m);
 
     // The skeleton: skin joints and humanoid bones, with their ancestors.
@@ -146,14 +150,30 @@ pub fn read(bytes: &[u8], fallback_name: &str, dir: Option<&Path>, ctl: &prism_r
     order.sort_unstable();
     for i in order {
         let base = human.get(&i).cloned().unwrap_or_else(|| {
-            let raw: String = nodes.get(i).and_then(|v| v.get("name")).and_then(Value::as_str).unwrap_or("").chars().filter(|c| !c.is_control()).take(MAX_NAME - 16).collect();
+            let raw: String = nodes
+                .get(i)
+                .and_then(|v| v.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(MAX_NAME - 16)
+                .collect();
             if raw.is_empty() { format!("node:{i}") } else { format!("node:{raw}") }
         });
         let name = if used_names.contains(&base) { format!("{base}#{i}") } else { base };
         used_names.insert(name.clone());
         names.insert(i, name);
     }
-    fn build(i: usize, nodes: &[Value], wanted: &HashSet<usize>, names: &HashMap<usize, String>, world: &dyn Fn(usize) -> M4, parent_world: &M4, d: usize) -> Result<Joint> {
+    fn build(
+        i: usize,
+        nodes: &[Value],
+        wanted: &HashSet<usize>,
+        names: &HashMap<usize, String>,
+        world: &dyn Fn(usize) -> M4,
+        parent_world: &M4,
+        d: usize,
+    ) -> Result<Joint> {
         if d > MAX_DEPTH {
             return Err("the model's bones nest too deep".into());
         }
@@ -255,7 +275,9 @@ pub fn read(bytes: &[u8], fallback_name: &str, dir: Option<&Path>, ctl: &prism_r
             };
             for v in 0..count {
                 let p = [pos.get(v * 3).copied().unwrap_or(0.0), pos.get(v * 3 + 1).copied().unwrap_or(0.0), pos.get(v * 3 + 2).copied().unwrap_or(0.0)];
-                let nrm = normals.as_ref().map(|nv| [nv.get(v * 3).copied().unwrap_or(0.0), nv.get(v * 3 + 1).copied().unwrap_or(0.0), nv.get(v * 3 + 2).copied().unwrap_or(1.0)]);
+                let nrm = normals
+                    .as_ref()
+                    .map(|nv| [nv.get(v * 3).copied().unwrap_or(0.0), nv.get(v * 3 + 1).copied().unwrap_or(0.0), nv.get(v * 3 + 2).copied().unwrap_or(1.0)]);
                 let mut influence = [(0u16, 0.0f32); 4];
                 let (mut wp, mut wn, mut total) = ([0.0; 3], [0.0; 3], 0.0);
                 if !joints.is_empty() {

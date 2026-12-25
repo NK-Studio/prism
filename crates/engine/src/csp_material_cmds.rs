@@ -60,7 +60,14 @@ fn place(s: &mut Session, name: &str, material: LayerMaterial, info: &MaterialIn
                 let image = image.tile();
                 let tile = surface(&image, (0, 0), format)?;
                 let pattern = Pattern::new(l.name.clone(), tile, image.width, image.height);
-                let fill = Fill::Pattern { name: pattern.name.clone(), scale: 1.0, id: pattern.id.clone(), angle: 0.0, link: false, phase: (origin.0 as f32, origin.1 as f32) };
+                let fill = Fill::Pattern {
+                    name: pattern.name.clone(),
+                    scale: 1.0,
+                    id: pattern.id.clone(),
+                    angle: 0.0,
+                    link: false,
+                    phase: (origin.0 as f32, origin.1 as f32),
+                };
                 patterns.push(pattern);
                 LayerContent::Fill(fill)
             }
@@ -98,7 +105,12 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let text = |k: &str| -> Result<Option<String>> {
         match p.get(k) {
             None | Some(Value::Null) => Ok(None),
-            Some(v) => v.as_str().map(str::trim).filter(|v| !v.is_empty() && v.len() <= 4096).map(|v| Some(v.to_string())).ok_or_else(|| bad(format!("`{k}` must be a non-empty string"))),
+            Some(v) => v
+                .as_str()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && v.len() <= 4096)
+                .map(|v| Some(v.to_string()))
+                .ok_or_else(|| bad(format!("`{k}` must be a non-empty string"))),
         }
     };
     let (uuid, path) = (text("uuid")?, text("path")?);
@@ -106,7 +118,12 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some(Value::Null) => None,
         Some(v) => {
             let a = v.as_array().filter(|a| a.len() == 2).ok_or_else(|| bad("`at` must be [x, y]"))?;
-            let c = |i: usize| a.get(i).and_then(Value::as_f64).filter(|f| f.is_finite() && f.abs() <= MAX_AT).ok_or_else(|| bad(format!("`at` must hold finite numbers within ±{MAX_AT}")));
+            let c = |i: usize| {
+                a.get(i)
+                    .and_then(Value::as_f64)
+                    .filter(|f| f.is_finite() && f.abs() <= MAX_AT)
+                    .ok_or_else(|| bad(format!("`at` must hold finite numbers within ±{MAX_AT}")))
+            };
             Some([c(0)?, c(1)?])
         }
     };

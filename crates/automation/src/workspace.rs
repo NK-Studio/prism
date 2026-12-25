@@ -260,15 +260,17 @@ fn preference_uses_ambient_filesystem(path: &str) -> bool {
 fn command_uses_ambient_path(id: &str, params: &Value) -> bool {
     match id {
         // A CLIP STUDIO material id reads the installed CLIP STUDIO's user data folder.
-        "actions.importLaf" | "gradient.presets.importCsp" | "swatches.importCsp" | "layer.figure.new" | "layer.figure.addPose" | "layer.figure.applyHandPose" | "layer.figure.applyPose" | "layer.figure.importModel" => {
+        "actions.importLaf"
+        | "gradient.presets.importCsp"
+        | "swatches.importCsp"
+        | "layer.figure.new"
+        | "layer.figure.addPose"
+        | "layer.figure.applyHandPose"
+        | "layer.figure.applyPose"
+        | "layer.figure.importModel" => {
             params.get("data").is_none() && (params.get("path").is_some() || params.get("uuid").is_some() || params.get("uuids").is_some())
         }
-        "brush.presets.importAbr"
-        | "brush.presets.importSut"
-        | "actions.importAtn"
-        | "gradient.presets.importGrd"
-        | "plugin.install"
-        | "swatches.import" => {
+        "brush.presets.importAbr" | "brush.presets.importSut" | "actions.importAtn" | "gradient.presets.importGrd" | "plugin.install" | "swatches.import" => {
             // `data` wins over `path` in these commands; any `path` without it reads the filesystem.
             params.get("data").is_none() && params.get("path").is_some()
         }

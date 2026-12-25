@@ -509,7 +509,6 @@ fn local_tool_materials_decode() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-
 #[test]
 fn colour_tiles_read_as_luminance_and_say_so() {
     let (attr, blocks) = tile_fixture_color(2, 2, &[255, 255, 128, 0], &[[0, 0, 255], [255, 255, 255], [0, 0, 0], [9, 9, 9]]);

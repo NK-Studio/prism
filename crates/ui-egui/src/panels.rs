@@ -1857,7 +1857,8 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
             actions.extend(footer_drop(ui, &trash, footer_drag, "layer.delete"));
             // The button makes the layer straight away (the ⌥⇧⌘N command); ⌥-click asks in the
             // New Layer dialog first, as in Photoshop (a null param runs it like its menu item).
-            let new_layer = icons::button(ui, "layers-new", 26.0, false, &crate::shortcuts::tip_label(app, "Create a new layer", crate::new_layer_ui::NO_DIALOG));
+            let new_layer =
+                icons::button(ui, "layers-new", 26.0, false, &crate::shortcuts::tip_label(app, "Create a new layer", crate::new_layer_ui::NO_DIALOG));
             if new_layer.clicked() {
                 let ask = ui.input(|i| i.modifiers.alt);
                 actions.push(("layer.new.layer".into(), if ask { Value::Null } else { json!({}) }));

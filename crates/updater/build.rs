@@ -18,7 +18,8 @@ fn emit(env: &str, file: &std::path::Path, out: &str) {
     println!("cargo:rerun-if-changed={}", file.display());
     let value = std::env::var(env).ok().or_else(|| std::fs::read_to_string(file).ok());
     // Keep only the meaningful line: minisign `.pub` files start with an `untrusted comment:` line.
-    let value = value.as_deref().map(|v| v.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("untrusted comment:")).collect::<Vec<_>>().join(""));
+    let value =
+        value.as_deref().map(|v| v.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("untrusted comment:")).collect::<Vec<_>>().join(""));
     if let Some(v) = value.filter(|v| !v.is_empty()) {
         println!("cargo:rustc-env={out}={v}");
     }

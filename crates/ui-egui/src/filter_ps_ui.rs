@@ -73,7 +73,9 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) -
                 ui.add_space(4.0);
                 ui.vertical_centered(|ui| {
                     if widgets::secondary_button(ui, tl!("Randomize"), BUTTON_W).clicked() {
-                        let next = f.get("seed").and_then(Value::as_u64).unwrap_or(0).wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 33;
+                        let next =
+                            f.get("seed").and_then(Value::as_u64).unwrap_or(0).wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+                                >> 33;
                         f.insert("seed".into(), json!(next as u32));
                     }
                 });
@@ -137,18 +139,21 @@ fn options(ui: &mut egui::Ui, f: &mut Map<String, Value>, cmd: &str, params: &[P
                     ui.label(egui::RichText::new(layout::label(cmd, g.header)).color(t.text_dim));
                 }
             }
-            egui::Frame::new().stroke(Stroke::new(1.0, t.field_border)).corner_radius(t.radius_sm).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.add_enabled_ui(on, |ui| {
-                    for q in &members {
-                        if header != Some(q.key.as_str()) {
-                            let en = enabled(f, cmd, &q.key);
-                            ui.add_enabled_ui(en, |ui| option(ui, f, cmd, q, false));
+            egui::Frame::new().stroke(Stroke::new(1.0, t.field_border)).corner_radius(t.radius_sm).inner_margin(egui::Margin::symmetric(10, 8)).show(
+                ui,
+                |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.add_enabled_ui(on, |ui| {
+                        for q in &members {
+                            if header != Some(q.key.as_str()) {
+                                let en = enabled(f, cmd, &q.key);
+                                ui.add_enabled_ui(en, |ui| option(ui, f, cmd, q, false));
+                            }
                         }
-                    }
-                });
-            });
+                    });
+                },
+            );
             // Skip the rest of the group (and its header checkbox if listed later).
             i += 1;
             while i < visible.len() && (g.keys.contains(&visible[i].key.as_str()) || header == Some(visible[i].key.as_str())) {

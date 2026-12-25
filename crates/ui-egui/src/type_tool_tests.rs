@@ -1480,7 +1480,8 @@ fn the_type_cursor_tells_existing_text_from_a_new_one() {
 fn vertical_text_shows_the_vertical_type_cursor() {
     use crate::tool_cursor::Art;
     let mut app = new_app();
-    let id = LayerId(app.run("type.create", json!({"text": "ABC", "size": 60, "x": 500, "y": 200, "orientation": "vertical"})).unwrap()["layer"].as_u64().unwrap());
+    let id =
+        LayerId(app.run("type.create", json!({"text": "ABC", "size": 60, "x": 500, "y": 200, "orientation": "vertical"})).unwrap()["layer"].as_u64().unwrap());
     app.ui.tool = crate::state::Tool::Type;
     let mut h = harness(1.0, app);
     h.run_steps(2);

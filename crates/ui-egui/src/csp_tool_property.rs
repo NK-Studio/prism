@@ -295,7 +295,11 @@ fn field(app: &mut PrismApp, ui: &mut egui::Ui, item: &Item, fl: &Field, label: 
             if let Some(t) = text {
                 ui.add_enabled(enabled, egui::Label::new(t).truncate());
             }
-            let changed = ui.add_enabled_ui(enabled, |ui| crate::widgets::dropdown(ui, &format!("csp-prop-{salt}-{}", fl.key), &mut code, &opts, ui.available_width().min(260.0))).inner;
+            let changed = ui
+                .add_enabled_ui(enabled, |ui| {
+                    crate::widgets::dropdown(ui, &format!("csp-prop-{salt}-{}", fl.key), &mut code, &opts, ui.available_width().min(260.0))
+                })
+                .inner;
             if changed {
                 e.set(fl.key, code as f64);
             }
@@ -414,7 +418,11 @@ pub(crate) fn match_family(name: &str, families: &[String]) -> Option<String> {
         return None;
     }
     let keyed: Vec<(String, &String)> = families.iter().map(|f| (norm(f), f)).filter(|(k, _)| !k.is_empty()).collect();
-    keyed.iter().find(|(k, _)| *k == n).or_else(|| keyed.iter().filter(|(k, _)| n.starts_with(k.as_str())).max_by_key(|(k, _)| k.len())).map(|(_, f)| (*f).clone())
+    keyed
+        .iter()
+        .find(|(k, _)| *k == n)
+        .or_else(|| keyed.iter().filter(|(k, _)| n.starts_with(k.as_str())).max_by_key(|(k, _)| k.len()))
+        .map(|(_, f)| (*f).clone())
 }
 
 /// The gradient's bar (with the current drawing colours), its Reverse button and its stops.
@@ -457,7 +465,10 @@ fn gradient_field(app: &mut PrismApp, ui: &mut egui::Ui, enabled: bool, e: &mut 
                             crate::widgets::color_edit_button_rgb(ui, c).on_hover_text(tl!("Stop color"));
                         }
                         let mut pct = next.opacity * 100.0;
-                        if crate::widgets::framed(ui, egui::DragValue::new(&mut pct).range(0.0..=100.0).suffix(" %").max_decimals(0)).on_hover_text(tl!("Stop opacity")).changed() {
+                        if crate::widgets::framed(ui, egui::DragValue::new(&mut pct).range(0.0..=100.0).suffix(" %").max_decimals(0))
+                            .on_hover_text(tl!("Stop opacity"))
+                            .changed()
+                        {
                             next.opacity = (pct / 100.0).clamp(0.0, 1.0);
                         }
                         if next != *stop {
@@ -533,9 +544,11 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui, preset: &str) {
     let shown = |id: u32| visible.contains(&id) || (id == 5001 && visible.contains(&5000));
     let mut drawn = std::collections::HashSet::new();
     let top = |id: &u32| !cat::owner(*id).is_some_and(|o| shown(o.id));
-    let any_not_run = visible.iter().filter(|id| top(id)).filter_map(|id| cat::item(*id)).any(|i| {
-        status(&m, tool, i.id, &e) == Status::NotRun || i.children.iter().any(|c| shown(*c) && status(&m, tool, *c, &e) == Status::NotRun)
-    });
+    let any_not_run = visible
+        .iter()
+        .filter(|id| top(id))
+        .filter_map(|id| cat::item(*id))
+        .any(|i| status(&m, tool, i.id, &e) == Status::NotRun || i.children.iter().any(|c| shown(*c) && status(&m, tool, *c, &e) == Status::NotRun));
     if any_not_run {
         note(ui, tl!(DIMMED));
     }

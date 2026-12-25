@@ -76,7 +76,13 @@ pub fn upscale(rt: &Runtime, model: Model, scale: u32, img: &Rgba8, ctl: &dyn Co
         return Err(Error::BadInput(format!("{} has no {scale}× network", model.id())));
     }
     if (img.data.len() as u64) != (img.width as u64) * (img.height as u64) * 4 || img.width == 0 || img.height == 0 {
-        return Err(Error::BadInput(format!("an RGBA image of {}×{} needs {} bytes, got {}", img.width, img.height, (img.width as u64) * (img.height as u64) * 4, img.data.len())));
+        return Err(Error::BadInput(format!(
+            "an RGBA image of {}×{} needs {} bytes, got {}",
+            img.width,
+            img.height,
+            (img.width as u64) * (img.height as u64) * 4,
+            img.data.len()
+        )));
     }
     let (ow, oh) = output_size(img.width, img.height, scale)?;
     if !rt.has_model(model) {

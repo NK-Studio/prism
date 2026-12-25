@@ -578,7 +578,14 @@ pub fn specs() -> Vec<CommandSpec> {
             has_text,
             warp_text
         ),
-        spec!("type.convertToDynamicText", "Convert to Dynamic Text", &["Type"], r##"{"layer":id?,"on":bool? (default: toggle)} (font sizes follow the text box, so the text fills it)"##, has_text, dynamic_text),
+        spec!(
+            "type.convertToDynamicText",
+            "Convert to Dynamic Text",
+            &["Type"],
+            r##"{"layer":id?,"on":bool? (default: toggle)} (font sizes follow the text box, so the text fills it)"##,
+            has_text,
+            dynamic_text
+        ),
         spec!("type.updateAllTextLayers", "Update All Text Layers", &["Type"], "{}", any_text, |s, _| update_all(s)),
         spec!("type.replaceAllMissingFonts", "Replace All Missing Fonts", &["Type"], "{} (with the default family)", any_text, |s, _| replace_fonts(
             s,

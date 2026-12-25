@@ -148,7 +148,18 @@ fn the_toolbar_lists_every_tool_once_in_photoshops_order() {
     }
     let at = |tool: CspTool| order.iter().position(|t| *t == tool).unwrap();
     assert_eq!(at(CspTool::MoveLayer), 0);
-    let chain = [CspTool::Selection, CspTool::AutoSelect, CspTool::Eyedropper, CspTool::Brush, CspTool::Eraser, CspTool::Gradient, CspTool::Text, CspTool::Figure, CspTool::Hand, CspTool::Zoom];
+    let chain = [
+        CspTool::Selection,
+        CspTool::AutoSelect,
+        CspTool::Eyedropper,
+        CspTool::Brush,
+        CspTool::Eraser,
+        CspTool::Gradient,
+        CspTool::Text,
+        CspTool::Figure,
+        CspTool::Hand,
+        CspTool::Zoom,
+    ];
     assert!(chain.windows(2).all(|w| at(w[0]) < at(w[1])), "{order:?}");
     assert_eq!(order.last(), Some(&CspTool::Zoom));
 }
@@ -158,8 +169,18 @@ fn the_toolbar_lists_every_tool_once_in_photoshops_order() {
 #[test]
 fn tool_keys_are_photoshops() {
     assert_eq!(
-        [CspTool::MoveLayer, CspTool::Selection, CspTool::AutoSelect, CspTool::Eyedropper, CspTool::Eraser, CspTool::Text, CspTool::Figure, CspTool::Hand, CspTool::Zoom]
-            .map(CspTool::key),
+        [
+            CspTool::MoveLayer,
+            CspTool::Selection,
+            CspTool::AutoSelect,
+            CspTool::Eyedropper,
+            CspTool::Eraser,
+            CspTool::Text,
+            CspTool::Figure,
+            CspTool::Hand,
+            CspTool::Zoom
+        ]
+        .map(CspTool::key),
         ['V', 'M', 'W', 'I', 'E', 'T', 'U', 'H', 'Z']
     );
     assert!([CspTool::Pen, CspTool::Pencil, CspTool::Brush, CspTool::Airbrush, CspTool::Decoration].iter().all(|t| t.key() == 'B'));
@@ -168,7 +189,8 @@ fn tool_keys_are_photoshops() {
     let mut app = csp_app();
     let ctx = egui::Context::default();
     let press = |app: &mut PrismApp, key: egui::Key, modifiers: egui::Modifiers| {
-        let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
+        let input =
+            egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }], ..Default::default() };
         let mut handled = false;
         // No renderer takes the frame's texture uploads; drop them as epaint asks.
         ctx.run_ui(input, |ui| handled = shortcut(app, ui.ctx())).textures_delta.clear();

@@ -132,9 +132,15 @@ fn defaults(kind: &str, app: &crate::PrismApp) -> Value {
             v
         }
         "colorLookup" => json!({"lut": "none", "dither": false}),
-        "shadowsHighlights" => json!({"shadowAmount": 35, "shadowTone": 50, "shadowRadius": 30, "highlightAmount": 0, "highlightTone": 50, "highlightRadius": 30, "color": 20, "midtone": 0, "blackClip": 0.01, "whiteClip": 0.01}),
-        "hdrToning" => json!({"radius": 30, "strength": 0.5, "gamma": 1, "exposure": 0, "detail": 30, "shadow": 0, "highlight": 0, "vibrance": 0, "saturation": 20}),
-        "matchColor" => json!({"luminance": 100, "intensity": 100, "fade": 0, "neutralize": false, "useSelectionInSource": false, "useSelectionInTarget": false}),
+        "shadowsHighlights" => {
+            json!({"shadowAmount": 35, "shadowTone": 50, "shadowRadius": 30, "highlightAmount": 0, "highlightTone": 50, "highlightRadius": 30, "color": 20, "midtone": 0, "blackClip": 0.01, "whiteClip": 0.01})
+        }
+        "hdrToning" => {
+            json!({"radius": 30, "strength": 0.5, "gamma": 1, "exposure": 0, "detail": 30, "shadow": 0, "highlight": 0, "vibrance": 0, "saturation": 20})
+        }
+        "matchColor" => {
+            json!({"luminance": 100, "intensity": 100, "fade": 0, "neutralize": false, "useSelectionInSource": false, "useSelectionInTarget": false})
+        }
         "replaceColor" => json!({"fuzziness": 40, "hue": 0, "saturation": 0, "lightness": 0}),
         "equalize" => json!({"selectedAreaOnly": false}),
         _ => Value::Null,
@@ -263,7 +269,11 @@ fn threshold(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> boo
     let (r, _) = ui.allocate_exact_size(vec2(w, 100.0), Sense::hover());
     let p = ui.painter_at(r.expand(1.0));
     p.rect_filled(r, 0.0, t.field);
-    let hist = app.session.active().and_then(|s| s.active_layer).map(|id| crate::tone::histograms(app, crate::tone::HistSource::Layer(id), prism_doc::adjust::ToneSpace::Rgb));
+    let hist = app
+        .session
+        .active()
+        .and_then(|s| s.active_layer)
+        .map(|id| crate::tone::histograms(app, crate::tone::HistSource::Layer(id), prism_doc::adjust::ToneSpace::Rgb));
     if let Some(h) = hist.as_ref().and_then(|h| h.ch.first()) {
         crate::tone::draw_histogram(&p, r, h, Color32::from_gray(if t.pro { 146 } else { 120 }));
     }
@@ -405,7 +415,8 @@ fn selective_color(ui: &mut egui::Ui, v: &mut Value) -> bool {
     ui.add_space(4.0);
     let key = SELECTIVE_RANGES[range];
     let arr = v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut cmyk: [f32; 4] = std::array::from_fn(|i| arr.get(i).and_then(Value::as_f64).filter(|x| x.is_finite()).map_or(0.0, |x| (x as f32).clamp(-100.0, 100.0)));
+    let mut cmyk: [f32; 4] =
+        std::array::from_fn(|i| arr.get(i).and_then(Value::as_f64).filter(|x| x.is_finite()).map_or(0.0, |x| (x as f32).clamp(-100.0, 100.0)));
     let before = cmyk;
     ui.spacing_mut().item_spacing.y = 2.0;
     let tracks = [
@@ -594,7 +605,11 @@ fn hdr_toning(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> bo
         let mut temp = json!({"points": v.get("curve").cloned().unwrap_or(json!([[0, 0], [255, 255]]))});
         let cx = crate::adjust_editors::EditorCx {
             mem: mem.with("curve-graph"),
-            hist: app.session.active().and_then(|s| s.active_layer).map(|id| crate::tone::histograms(app, crate::tone::HistSource::Layer(id), prism_doc::adjust::ToneSpace::Rgb)),
+            hist: app
+                .session
+                .active()
+                .and_then(|s| s.active_layer)
+                .map(|id| crate::tone::histograms(app, crate::tone::HistSource::Layer(id), prism_doc::adjust::ToneSpace::Rgb)),
             gray: true,
             swatches: crate::adjust_editors::swatches(app),
             gradients: Vec::new(),
@@ -624,7 +639,9 @@ fn match_color(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> b
     ui.add_space(8.0);
     group(ui, label("Image Options"), |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        for (key, text, d, lo, hi) in [("luminance", "Luminance", 100.0, 1.0, 200.0), ("intensity", "Color Intensity", 100.0, 1.0, 200.0), ("fade", "Fade", 0.0, 0.0, 100.0)] {
+        for (key, text, d, lo, hi) in
+            [("luminance", "Luminance", 100.0, 1.0, 200.0), ("intensity", "Color Intensity", 100.0, 1.0, 200.0), ("fade", "Fade", 0.0, 0.0, 100.0)]
+        {
             let mut x = get(v, key, d).clamp(lo, hi);
             if row(ui, label(text), &mut x, lo..=hi, 1.0, "", None) {
                 put(v, key, x);
@@ -639,7 +656,10 @@ fn match_color(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> b
     });
     ui.add_space(8.0);
     group(ui, label("Image Statistics"), |ui| {
-        for (key, text) in [("useSelectionInSource", "Use Selection in Source to Calculate Colors"), ("useSelectionInTarget", "Use Selection in Target to Calculate Adjustment")] {
+        for (key, text) in [
+            ("useSelectionInSource", "Use Selection in Source to Calculate Colors"),
+            ("useSelectionInTarget", "Use Selection in Target to Calculate Adjustment"),
+        ] {
             let mut b = v.get(key).and_then(Value::as_bool).unwrap_or(false);
             if widgets::checkbox(ui, &mut b, label(text)).changed() {
                 v[key] = json!(b);
@@ -828,11 +848,12 @@ fn replace_preview(app: &crate::PrismApp, ctx: &egui::Context, colour: [f32; 3],
         px.iter().flat_map(|p| [p[0], p[1], p[2], 1.0].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)).collect()
     } else {
         let mask = prism_algo::selection::color_range(&px, colour, fuzz);
-        mask.iter().flat_map(|m| {
-            let g = (m.clamp(0.0, 1.0) * 255.0).round() as u8;
-            [g, g, g, 255]
-        })
-        .collect()
+        mask.iter()
+            .flat_map(|m| {
+                let g = (m.clamp(0.0, 1.0) * 255.0).round() as u8;
+                [g, g, g, 255]
+            })
+            .collect()
     };
     let img = egui::ColorImage::from_rgba_unmultiplied([pw, ph], &rgba);
     let tex = ctx.load_texture("rc-preview", img, egui::TextureOptions::LINEAR);
@@ -847,7 +868,18 @@ mod tests {
     #[test]
     fn every_kind_has_a_width_and_defaults() {
         let app = crate::PrismApp::new(prism_engine::Session::new(), crate::Services::default());
-        for k in ["posterize", "threshold", "gradientMap", "selectiveColor", "colorLookup", "shadowsHighlights", "hdrToning", "matchColor", "replaceColor", "equalize"] {
+        for k in [
+            "posterize",
+            "threshold",
+            "gradientMap",
+            "selectiveColor",
+            "colorLookup",
+            "shadowsHighlights",
+            "hdrToning",
+            "matchColor",
+            "replaceColor",
+            "equalize",
+        ] {
             assert!(owns(k));
             assert!(width(k) > 300.0, "{k}");
             assert!(defaults(k, &app).is_object(), "{k}");
@@ -909,7 +941,10 @@ mod dialog_tests {
             ("image.adjustments.colorLookup", &["3DLUT File", "Dither"][..]),
             ("image.adjustments.shadowsHighlights", &["Shadows", "Highlights", "Show More Options"][..]),
             ("image.adjustments.hdrToning", &["Edge Glow", "Tone and Detail", "Advanced", "Toning Curve and Histogram", "Radius:", "Saturation:"][..]),
-            ("image.adjustments.matchColor", &["Destination Image", "Image Options", "Luminance", "Color Intensity", "Fade", "Neutralize", "Image Statistics"][..]),
+            (
+                "image.adjustments.matchColor",
+                &["Destination Image", "Image Options", "Luminance", "Color Intensity", "Fade", "Neutralize", "Image Statistics"][..],
+            ),
             ("image.adjustments.replaceColor", &["Fuzziness:", "Selection", "Image", "Hue:", "Saturation:", "Lightness:", "Result"][..]),
         ] {
             let (mut h, _) = open(cmd);

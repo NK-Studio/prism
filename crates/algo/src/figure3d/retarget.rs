@@ -16,7 +16,13 @@ use std::collections::HashMap;
 
 /// The joint each bone aims at, first match present in both skeletons (Prism / CLIP STUDIO names).
 fn aim_targets(name: &str) -> Vec<String> {
-    let side = if name.starts_with("left") { "left" } else if name.starts_with("right") { "right" } else { "" };
+    let side = if name.starts_with("left") {
+        "left"
+    } else if name.starts_with("right") {
+        "right"
+    } else {
+        ""
+    };
     let rest = name.get(side.len()..).unwrap_or("");
     let s = |t: &str| format!("{side}{t}");
     match (side, rest) {
@@ -69,7 +75,9 @@ fn second(name: &str, at: &HashMap<&str, &Posed>, head_forward: impl Fn(&Posed) 
     let pos = |n: &str| at.get(n).map(|p| p.pos);
     match name {
         "hips_bb_" => Some(sub(pos("leftupleg_bb_")?, pos("rightupleg_bb_")?)),
-        "spine2_bb_" | "spine1_bb_" => Some(sub(pos("leftarm_bb_").or_else(|| pos("leftshoulder_bb_"))?, pos("rightarm_bb_").or_else(|| pos("rightshoulder_bb_"))?)),
+        "spine2_bb_" | "spine1_bb_" => {
+            Some(sub(pos("leftarm_bb_").or_else(|| pos("leftshoulder_bb_"))?, pos("rightarm_bb_").or_else(|| pos("rightshoulder_bb_"))?))
+        }
         "head_bb_" => head_forward(at.get("head_bb_")?),
         "lefthand_bb_" => Some(sub(pos("lefthandpinky1_bb_").or_else(|| pos("lefthandring1_bb_"))?, pos("lefthandindex1_bb_")?)),
         "righthand_bb_" => Some(sub(pos("righthandpinky1_bb_").or_else(|| pos("righthandring1_bb_"))?, pos("righthandindex1_bb_")?)),

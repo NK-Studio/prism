@@ -261,7 +261,11 @@ fn snapping_darken_and_density_by_gap_options() {
     let b = &on.presets[0].brush;
     assert!(!b.csp_no_snap && b.csp_darken_tips && b.csp_flow_by_spacing);
     // Only a stored 0 switches snapping off; hostile values never panic.
-    let off = import(&[("BrushEnableSnap", int(0)), ("BrushBlendPatternByDarken", Value::Number(f64::NAN)), ("BrushAdjustFlowByInterval", Value::Number(f64::INFINITY))]);
+    let off = import(&[
+        ("BrushEnableSnap", int(0)),
+        ("BrushBlendPatternByDarken", Value::Number(f64::NAN)),
+        ("BrushAdjustFlowByInterval", Value::Number(f64::INFINITY)),
+    ]);
     assert!(off.presets[0].brush.csp_no_snap);
     assert!(on.warnings.is_empty() && off.warnings.is_empty(), "{:?} {:?}", on.warnings, off.warnings);
 }

@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::PrismApp;
 use crate::dock_drag::{self, Zone, ZoneKind};
-use crate::dock_model::{Column, Float, Payload, PanelId, Slot};
+use crate::dock_model::{Column, Float, PanelId, Payload, Slot};
 use crate::state::{DockTabs, Panels};
 use crate::theme::Tokens;
 use crate::widgets;
@@ -498,7 +498,11 @@ pub fn show_stack(app: &mut PrismApp, ui: &mut egui::Ui, area: Rect, groups: &[G
     let rects: Vec<(Group, Rect)> = if opts.horizontal {
         let n = groups.len().max(1) as f32;
         let w = ((area.width() - GAP * (n - 1.0)) / n).max(0.0);
-        groups.iter().enumerate().map(|(i, g)| (*g, Rect::from_min_size(pos2(area.left() + i as f32 * (w + GAP), area.top()), vec2(w, area.height())))).collect()
+        groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (*g, Rect::from_min_size(pos2(area.left() + i as f32 * (w + GAP), area.top()), vec2(w, area.height()))))
+            .collect()
     } else {
         rects_after_layout(&app.ui.dock.heights_for(groups, area.height(), strip), area)
     };

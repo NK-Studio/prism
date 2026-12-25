@@ -61,7 +61,10 @@ pub enum Combine {
 /// One change to the fill area.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FillOp {
-    Polygon { mode: Combine, points: Vec<(f32, f32)> },
+    Polygon {
+        mode: Combine,
+        points: Vec<(f32, f32)>,
+    },
     /// Expand (positive) or contract (negative) by pixels.
     Grow(i32),
 }
@@ -152,7 +155,13 @@ impl Params {
             o => return Err(bad(cmd, format!("unknown sampling `{o}` (auto|rectangular|custom)"))),
         };
         let factor = match p.get("factor") {
-            None | Some(Value::Null) => if sampling == SamplingMode::Rectangular { caf::RECT_FACTOR } else { caf::AUTO_FACTOR },
+            None | Some(Value::Null) => {
+                if sampling == SamplingMode::Rectangular {
+                    caf::RECT_FACTOR
+                } else {
+                    caf::AUTO_FACTOR
+                }
+            }
             Some(v) => v.as_f64().filter(|f| (1.0..=10.0).contains(f)).ok_or_else(|| bad(cmd, "`factor` must be a number in 1..10"))? as f32,
         };
         let margin = match p.get("margin") {
@@ -176,7 +185,11 @@ impl Params {
                     "subtract" => false,
                     o => return Err(bad(cmd, format!("sampling stroke mode `{o}` (add|subtract)"))),
                 };
-                let size = st.get("size").and_then(Value::as_f64).filter(|f| (1.0..=5000.0).contains(f)).ok_or_else(|| bad(cmd, "sampling stroke `size` must be 1..5000 px"))? as f32;
+                let size = st
+                    .get("size")
+                    .and_then(Value::as_f64)
+                    .filter(|f| (1.0..=5000.0).contains(f))
+                    .ok_or_else(|| bad(cmd, "sampling stroke `size` must be 1..5000 px"))? as f32;
                 let pts = points(st.get("points").unwrap_or(&Value::Null), cmd, "sampling stroke")?;
                 if pts.is_empty() {
                     return Err(bad(cmd, "a sampling stroke needs at least one point"));
@@ -192,7 +205,13 @@ impl Params {
             }
             for op in a {
                 let name = op.get("op").and_then(Value::as_str).ok_or_else(|| bad(cmd, "each fill-area operation needs `op`"))?;
-                let px = || op.get("px").and_then(Value::as_f64).filter(|f| (0.0..=500.0).contains(f)).map(|f| f.round() as i32).ok_or_else(|| bad(cmd, "expand/contract `px` must be 0..500"));
+                let px = || {
+                    op.get("px")
+                        .and_then(Value::as_f64)
+                        .filter(|f| (0.0..=500.0).contains(f))
+                        .map(|f| f.round() as i32)
+                        .ok_or_else(|| bad(cmd, "expand/contract `px` must be 0..500"))
+                };
                 fill_ops.push(match name {
                     "expand" => FillOp::Grow(px()?),
                     "contract" => FillOp::Grow(-px()?),
@@ -350,7 +369,8 @@ fn seg_dist2(px: f32, py: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
 /// Paint a round stroke into `m` (window-sized) with `value`.
 fn paint_stroke(m: &mut [bool], window: Rect, s: &SamplingStroke, value: bool) {
     let (w, r) = (window.width() as usize, s.size / 2.0);
-    let segs: Vec<((f32, f32), (f32, f32))> = if s.points.len() == 1 { vec![(s.points[0], s.points[0])] } else { s.points.windows(2).map(|p| (p[0], p[1])).collect() };
+    let segs: Vec<((f32, f32), (f32, f32))> =
+        if s.points.len() == 1 { vec![(s.points[0], s.points[0])] } else { s.points.windows(2).map(|p| (p[0], p[1])).collect() };
     for (a, b) in segs {
         let bb = points_rect(&[a, b], r + 1.0).intersect(&window);
         for y in bb.y0..bb.y1 {
@@ -403,7 +423,11 @@ pub fn prepare(doc: &Document, layer: LayerId, p: &Params, g: &Geometry, ctl: &I
             FillOp::Grow(px) => {
                 let on: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
                 let r = px.unsigned_abs() as usize;
-                let grown = if *px >= 0 { caf::dilate(w, h, &on, r) } else { caf::dilate(w, h, &on.iter().map(|v| !v).collect::<Vec<_>>(), r).iter().map(|v| !v).collect() };
+                let grown = if *px >= 0 {
+                    caf::dilate(w, h, &on, r)
+                } else {
+                    caf::dilate(w, h, &on.iter().map(|v| !v).collect::<Vec<_>>(), r).iter().map(|v| !v).collect()
+                };
                 for (c, g) in cover.iter_mut().zip(grown) {
                     *c = if g { c.max(if *px >= 0 { 1.0 } else { *c }) } else { 0.0 };
                 }

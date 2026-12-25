@@ -133,9 +133,7 @@ pub(crate) fn direct_cursor(app: &PrismApp, mods: Modifiers) -> bool {
 pub fn shows(app: &PrismApp, mods: Modifiers) -> bool {
     // The Pen shows the paths' anchors too, as in Photoshop: what Auto Add/Delete, ⌥ (Convert
     // Point) and ⌘ act on.
-    direct(app.ui.tool, mods)
-        || matches!(app.ui.tool, Tool::PathSelection | Tool::DirectSelection | Tool::Pen)
-        || app.ui.direct_selection.drag.is_some()
+    direct(app.ui.tool, mods) || matches!(app.ui.tool, Tool::PathSelection | Tool::DirectSelection | Tool::Pen) || app.ui.direct_selection.drag.is_some()
 }
 
 /// The direction handles the overlay draws on `path`: those of the selection (none for Path
@@ -427,7 +425,12 @@ pub fn draw_overlay(app: &PrismApp, painter: &egui::Painter, to_scr: &dyn Fn([f6
                 Hit::Anchor([s, k]) => {
                     if let Some(kn) = path.subpaths.get(s).and_then(|sp| sp.knots.get(k)) {
                         let c = to_scr([kn.anchor.x, kn.anchor.y]);
-                        painter.rect_stroke(egui::Rect::from_center_size(c, egui::vec2(10.0, 10.0)), 0.0, egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
+                        painter.rect_stroke(
+                            egui::Rect::from_center_size(c, egui::vec2(10.0, 10.0)),
+                            0.0,
+                            egui::Stroke::new(1.5, accent),
+                            egui::StrokeKind::Inside,
+                        );
                     }
                 }
                 Hit::Segment([s, _], _) | Hit::Handle([s, _], _) => draw_subpaths(painter, &path, s..s + 1, to_scr, accent),

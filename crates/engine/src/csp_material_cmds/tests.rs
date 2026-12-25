@@ -85,7 +85,12 @@ fn a_ruler_material_adds_one_ruler_layer_in_one_step_and_snaps_strokes() {
 #[test]
 fn images_become_pixels_or_a_tiling_pattern_fill() {
     let mut s = session();
-    let mut m = LayerMaterial { width: 100, height: 50, layers: vec![MaterialLayer { image: Some(image(4, 2)), offset: [10, 5], opacity: 0.5, ..layer("Ink") }], warnings: vec![] };
+    let mut m = LayerMaterial {
+        width: 100,
+        height: 50,
+        layers: vec![MaterialLayer { image: Some(image(4, 2)), offset: [10, 5], opacity: 0.5, ..layer("Ink") }],
+        warnings: vec![],
+    };
     let r = place(&mut s, "Ink", m.clone(), &MaterialInfo::default(), None).unwrap();
     let id = LayerId(r["layers"][0].as_u64().unwrap());
     let l = s.active().unwrap().doc.layer(id).unwrap();

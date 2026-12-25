@@ -21,7 +21,13 @@ fn strip() -> Model {
             m.positions.push([x, y, 0.0]);
             m.normals.push([0.0, 0.0, 1.0]);
             m.uvs.push([if x < 0.0 { 0.25 } else { 0.75 }, 0.5]);
-            let j = if k == 0 { 0 } else if k == 2 { 1 } else { 0 };
+            let j = if k == 0 {
+                0
+            } else if k == 2 {
+                1
+            } else {
+                0
+            };
             m.influences.push([(j, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]);
         }
     }

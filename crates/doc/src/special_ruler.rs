@@ -73,7 +73,10 @@ pub struct SpecialRuler {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum RulerKind {
     /// Parallel line ruler: every stroke runs at `angle_deg`. `center` is its handle.
-    Parallel { angle_deg: f64, center: [f64; 2] },
+    Parallel {
+        angle_deg: f64,
+        center: [f64; 2],
+    },
     Perspective(PerspectiveRuler),
 }
 
@@ -219,7 +222,10 @@ mod tests {
     fn iso() -> SpecialRulers {
         let point = |a: f64| VanishingPoint { target: VanishTarget::Parallel { angle_deg: a }, handle: [-8.4e6, -4.9e6], ..Default::default() };
         SpecialRulers {
-            rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Perspective(PerspectiveRuler { points: vec![point(30.6), point(149.4), point(270.0)], eye_level: None }) }],
+            rulers: vec![SpecialRuler {
+                snap: true,
+                kind: RulerKind::Perspective(PerspectiveRuler { points: vec![point(30.6), point(149.4), point(270.0)], eye_level: None }),
+            }],
             ..Default::default()
         }
     }
@@ -246,7 +252,10 @@ mod tests {
         let mut r = iso();
         r.rulers = vec![r.rulers[0].clone(); MAX_RULERS + 1];
         assert!(r.validate().is_err());
-        let r = SpecialRulers { rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Parallel { angle_deg: f64::INFINITY, center: [0.0, 0.0] } }], ..Default::default() };
+        let r = SpecialRulers {
+            rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Parallel { angle_deg: f64::INFINITY, center: [0.0, 0.0] } }],
+            ..Default::default()
+        };
         assert!(r.validate().is_err());
     }
 

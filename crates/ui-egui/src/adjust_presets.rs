@@ -141,10 +141,7 @@ pub fn matching(kind: &str, mode: prism_doc::ColorMode, values: &Value, defaults
     if now.is_some() && now == normal(defaults) {
         return "default".to_string();
     }
-    presets(kind, mode)
-        .iter()
-        .position(|p| now.is_some() && resolve(kind, mode, p) == now)
-        .map_or_else(|| "custom".to_string(), |i| format!("p{i}"))
+    presets(kind, mode).iter().position(|p| now.is_some() && resolve(kind, mode, p) == now).map_or_else(|| "custom".to_string(), |i| format!("p{i}"))
 }
 
 /// Photoshop's "Preset:" dropdown: Default, the built-in presets, and Custom once the settings
@@ -185,7 +182,8 @@ mod tests {
         for kind in ["levels", "curves", "exposure", "hueSaturation", "blackWhite", "channelMixer"] {
             let list = presets(kind, prism_doc::ColorMode::Rgb);
             assert!(!list.is_empty(), "{kind}");
-            let default = prism_engine::adjust_params::default_for(kind, prism_doc::ColorMode::Rgb).map(|d| prism_engine::adjust_params::to_params(&d)).unwrap();
+            let default =
+                prism_engine::adjust_params::default_for(kind, prism_doc::ColorMode::Rgb).map(|d| prism_engine::adjust_params::to_params(&d)).unwrap();
             for p in list {
                 let v = resolve(kind, prism_doc::ColorMode::Rgb, p).unwrap_or_else(|| panic!("{kind} {}", p.name));
                 assert_ne!(v, default, "{kind} {}", p.name);

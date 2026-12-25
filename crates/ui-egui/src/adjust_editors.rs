@@ -754,7 +754,7 @@ pub fn curves_graph(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, ch: usize, 
 // ---------------------------------------------------------------------------------------------
 // Levels
 
-type Lv =[f32; 5]; // in_black, gamma, in_white, out_black, out_white (0–255, gamma as is)
+type Lv = [f32; 5]; // in_black, gamma, in_white, out_black, out_white (0–255, gamma as is)
 
 fn read_levels(v: &Value, key: &str) -> Lv {
     let o = if key.is_empty() { Some(v) } else { v.get(key) };
@@ -1691,23 +1691,25 @@ pub fn gradient_map_presets(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, com
     egui::ComboBox::from_id_salt(cx.mem.with("gm-preset"))
         .selected_text(if compact { "" } else { tl!("Custom") })
         .width(if compact { 22.0 } else { 190.0 })
-        .height(420.0).icon(widgets::chevron_icon).show_ui(ui, |ui| {
-        for g in &cx.gradients {
-            ui.label(RichText::new(&g.name).color(t.text_faint));
-            for p in &g.items {
-                ui.horizontal(|ui| {
-                    // A map has no transparency: colour stops only, shown opaque.
-                    let rgba: Vec<(f32, [f32; 4])> = p.resolve(fg, bg).into_iter().map(|(at, c)| (at, [c[0], c[1], c[2], 1.0])).collect();
-                    let (r, swatch) = ui.allocate_exact_size(vec2(48.0, 16.0), Sense::click());
-                    crate::preset_panels::paint_gradient(ui, r, &rgba);
-                    // Both, not short-circuited: the name is drawn either way.
-                    if swatch.clicked() | ui.selectable_label(false, &p.name).clicked() {
-                        picked = Some(rgba.iter().map(|(at, c)| (*at, [c[0], c[1], c[2]])).collect::<Vec<Stop>>());
-                    }
-                });
+        .height(420.0)
+        .icon(widgets::chevron_icon)
+        .show_ui(ui, |ui| {
+            for g in &cx.gradients {
+                ui.label(RichText::new(&g.name).color(t.text_faint));
+                for p in &g.items {
+                    ui.horizontal(|ui| {
+                        // A map has no transparency: colour stops only, shown opaque.
+                        let rgba: Vec<(f32, [f32; 4])> = p.resolve(fg, bg).into_iter().map(|(at, c)| (at, [c[0], c[1], c[2], 1.0])).collect();
+                        let (r, swatch) = ui.allocate_exact_size(vec2(48.0, 16.0), Sense::click());
+                        crate::preset_panels::paint_gradient(ui, r, &rgba);
+                        // Both, not short-circuited: the name is drawn either way.
+                        if swatch.clicked() | ui.selectable_label(false, &p.name).clicked() {
+                            picked = Some(rgba.iter().map(|(at, c)| (*at, [c[0], c[1], c[2]])).collect::<Vec<Stop>>());
+                        }
+                    });
+                }
             }
-        }
-    });
+        });
     if let Some(p) = picked {
         write_stops(v, &p);
         e.add(Edit::discrete(true));

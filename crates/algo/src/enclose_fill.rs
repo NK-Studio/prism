@@ -76,7 +76,12 @@ pub fn enclose_region(img: &[[u8; 4]], area: Rect, points: &[(f32, f32)], o: &En
         (x0, y0, x1, y1) = (x0.min(*x), y0.min(*y), x1.max(*x), y1.max(*y));
     }
     let clamp = |v: f32| v.clamp(-1.0e9, 1.0e9) as i32;
-    let lasso_box = Rect::new(clamp(x0.floor()).saturating_sub(1), clamp(y0.floor()).saturating_sub(1), clamp(x1.ceil()).saturating_add(2), clamp(y1.ceil()).saturating_add(2));
+    let lasso_box = Rect::new(
+        clamp(x0.floor()).saturating_sub(1),
+        clamp(y0.floor()).saturating_sub(1),
+        clamp(x1.ceil()).saturating_add(2),
+        clamp(y1.ceil()).saturating_add(2),
+    );
     let work = lasso_box.intersect(&area.inflate(1));
     if work.is_empty() {
         return None;

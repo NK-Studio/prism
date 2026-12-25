@@ -305,7 +305,11 @@ fn other_location_saves_over_the_picked_file() {
     other_location(&mut app, &mut f);
     let mut out = ctx.run_ui(Default::default(), |ui| app.poll_file_dialog(ui.ctx(), None));
     out.textures_delta.clear();
-    assert!(matches!(asked.borrow().as_slice(), [crate::FileDialogRequest::Location { suggested }] if suggested == "/start/Untitled-1.png"), "{:?}", asked.borrow());
+    assert!(
+        matches!(asked.borrow().as_slice(), [crate::FileDialogRequest::Location { suggested }] if suggested == "/start/Untitled-1.png"),
+        "{:?}",
+        asked.borrow()
+    );
     let (_, f) = save_dialog(&app);
     assert_eq!((s(&f, "dir", ""), s(&f, "name", ""), s(&f, "format", "")), ("/work/old", "photo", "jpg"));
     crate::dialogs::confirm(&mut app, id).unwrap();

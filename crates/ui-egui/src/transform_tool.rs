@@ -2405,7 +2405,12 @@ mod tests {
         }
         let dragging = h.output().platform_output.cursor_icon;
         assert!(!matches!(dragging, CursorIcon::Grab | CursorIcon::Grabbing), "dragging the box: {dragging:?}");
-        h.event(egui::Event::PointerButton { pos: c + vec2(40.0, 0.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.event(egui::Event::PointerButton {
+            pos: c + vec2(40.0, 0.0),
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
         h.run_steps(2);
         let app = h.state();
         assert_eq!(app.ui.tool, Tool::Hand, "the picked tool is kept for after the transform");
@@ -2947,9 +2952,10 @@ mod tests {
         let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
         app.session.execute("file.new", json!({"width": 400, "height": 200})).unwrap();
         app.sync_views();
-        let id = app.session.execute("shape.create", json!({"kind": "roundedRect", "rect": [10, 10, 100, 40], "radii": 8, "corners": "chamfer"})).unwrap()["layer"]
-            .as_u64()
-            .unwrap();
+        let id =
+            app.session.execute("shape.create", json!({"kind": "roundedRect", "rect": [10, 10, 100, 40], "radii": 8, "corners": "chamfer"})).unwrap()["layer"]
+                .as_u64()
+                .unwrap();
         let ctx = egui::Context::default();
         begin(&mut app, &ctx).unwrap();
         let idx = app.session.active_index().unwrap();

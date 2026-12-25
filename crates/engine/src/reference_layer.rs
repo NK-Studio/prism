@@ -141,7 +141,9 @@ pub fn constrain(doc: &Document, target: Option<LayerId>, brush: &BrushSettings,
             let inside = match cell.get(i) {
                 Some(2) => true,
                 // A line pixel beside an entered area.
-                Some(1) => (y.saturating_sub(1)..=(y + 1).min(h - 1)).any(|ny| (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|nx| cell.get(ny * w + nx) == Some(&2))),
+                Some(1) => {
+                    (y.saturating_sub(1)..=(y + 1).min(h - 1)).any(|ny| (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|nx| cell.get(ny * w + nx) == Some(&2)))
+                }
                 _ => false,
             };
             if let (true, Some(m), Some(b)) = (inside, mask.get_mut(i), base.get(i)) {

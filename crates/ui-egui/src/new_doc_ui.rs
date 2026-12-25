@@ -168,7 +168,8 @@ const FILM: &[Preset] = &[
 ];
 
 /// Photoshop's blank-document preset categories, in tab order.
-pub const CATEGORIES: &[(&str, &[Preset])] = &[("Photo", PHOTO), ("Print", PRINT), ("Art & Illustration", ART), ("Web", WEB), ("Mobile", MOBILE), ("Film & Video", FILM)];
+pub const CATEGORIES: &[(&str, &[Preset])] =
+    &[("Photo", PHOTO), ("Print", PRINT), ("Art & Illustration", ART), ("Web", WEB), ("Mobile", MOBILE), ("Film & Video", FILM)];
 
 /// The tab names, in Photoshop's order.
 pub fn tabs() -> impl Iterator<Item = &'static str> {
@@ -764,7 +765,8 @@ fn saved_cards(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<String,
     grid(ui, &presets, |ui, i, preset| {
         let s = &preset.settings;
         let (w, h) = (to_unit(s.width as f32, &s.unit, s.resolution), to_unit(s.height as f32, &s.unit, s.resolution));
-        let resp = card(ui, Glyph::Page, (s.width as f32, s.height as f32), 0.85, &preset.name, &size_label(w, h, &s.unit, s.resolution), chosen == preset.name);
+        let resp =
+            card(ui, Glyph::Page, (s.width as f32, s.height as f32), 0.85, &preset.name, &size_label(w, h, &s.unit, s.resolution), chosen == preset.name);
         if resp.clicked() {
             action = Some((i, false));
         }
@@ -819,7 +821,17 @@ fn save_icon(ui: &mut egui::Ui) -> egui::Response {
     let c = if resp.hovered() { t.text } else { t.text_dim };
     let st = Stroke::new(1.5, c);
     let b = r.shrink(4.0);
-    ui.painter().add(Shape::line(vec![pos2(b.left() + 4.0, b.top() + 6.0), pos2(b.left(), b.top() + 6.0), b.left_bottom(), b.right_bottom(), pos2(b.right(), b.top() + 6.0), pos2(b.right() - 4.0, b.top() + 6.0)], st));
+    ui.painter().add(Shape::line(
+        vec![
+            pos2(b.left() + 4.0, b.top() + 6.0),
+            pos2(b.left(), b.top() + 6.0),
+            b.left_bottom(),
+            b.right_bottom(),
+            pos2(b.right(), b.top() + 6.0),
+            pos2(b.right() - 4.0, b.top() + 6.0),
+        ],
+        st,
+    ));
     let x = b.center().x;
     ui.painter().line_segment([pos2(x, b.top() - 1.0), pos2(x, b.bottom() - 5.0)], st);
     ui.painter().add(Shape::line(vec![pos2(x - 4.0, b.bottom() - 9.0), pos2(x, b.bottom() - 5.0), pos2(x + 4.0, b.bottom() - 9.0)], st));
@@ -830,7 +842,13 @@ fn save_icon(ui: &mut egui::Ui) -> egui::Response {
 fn orientation_button(ui: &mut egui::Ui, portrait: bool, on: bool) -> egui::Response {
     let t = Tokens::get(ui.ctx());
     let (r, resp) = ui.allocate_exact_size(vec2(26.0, CONTROL_H), Sense::click());
-    let fill = if on { t.accent } else if resp.hovered() { t.hover } else { t.field };
+    let fill = if on {
+        t.accent
+    } else if resp.hovered() {
+        t.hover
+    } else {
+        t.field
+    };
     ui.painter().rect_filled(r, t.radius_sm, fill);
     ui.painter().rect_stroke(r, t.radius_sm, Stroke::new(1.0, if on { t.accent } else { t.field_border }), StrokeKind::Inside);
     // A person on a page.
@@ -1523,7 +1541,10 @@ mod tests {
         use crate::PrismApp;
         use crate::state::{DialogKind, UiState};
         use egui::accesskit::Role;
-        use egui_kittest::{Harness, kittest::{NodeT, Queryable}};
+        use egui_kittest::{
+            Harness,
+            kittest::{NodeT, Queryable},
+        };
         use std::sync::{Arc, Mutex};
 
         /// The real preference services, backed by an in-memory store shared across app restarts.

@@ -127,7 +127,8 @@ fn csp_speed_scales_by_on_screen_speed() {
     b.shape_dynamics.enabled = true;
     b.shape_dynamics.size.csp_speed = Some(v);
     let diameter = |doc_px_per_ms: f64, zoom: f32| {
-        let pts: Vec<_> = (0..40).map(|i| StrokePoint { time: f64::from(i) * 8.0, ..StrokePoint::new(10.0 + f64::from(i) * 8.0 * doc_px_per_ms, 50.0, 1.0) }).collect();
+        let pts: Vec<_> =
+            (0..40).map(|i| StrokePoint { time: f64::from(i) * 8.0, ..StrokePoint::new(10.0 + f64::from(i) * 8.0 * doc_px_per_ms, 50.0, 1.0) }).collect();
         let mut g = crate::dynamics::DabGenerator::new(&b, zoom);
         let (mut dabs, mut dual) = (Vec::new(), Vec::new());
         g.push(&pts, &mut dabs, &mut dual);
@@ -248,12 +249,8 @@ fn csp_speed_is_distance_over_time_with_an_8_ms_rest_before_the_stroke() {
 #[test]
 fn csp_spacing_follows_pen_pressure() {
     // Spacing 10 % at full pressure, down to 40 % of it with no pressure (Chainmail 2-C).
-    let b = BrushSettings {
-        size: 20.0,
-        spacing: 0.1,
-        csp_spacing_dynamic: Some(Dynamic { minimum: 0.4, ..Dynamic::controlled(Control::PenPressure) }),
-        ..brush()
-    };
+    let b =
+        BrushSettings { size: 20.0, spacing: 0.1, csp_spacing_dynamic: Some(Dynamic { minimum: 0.4, ..Dynamic::controlled(Control::PenPressure) }), ..brush() };
     let count = |p: f32| dabs_of(&b, &[StrokePoint::new(0.0, 10.0, p), StrokePoint::new(400.0, 10.0, p)]).len() as f32;
     let (full, light) = (count(1.0), count(0.3));
     // 400 px at 2 px a dab, and at 2 × (0.4 + 0.6 × 0.3) = 1.16 px.
@@ -340,7 +337,7 @@ fn csp_density_by_gap_keeps_the_stroke_density_across_spacings() {
     };
     for spacing in [0.05, 0.1, 0.25, 0.5] {
         // The brush density is quantized to 8-bit levels before it is used.
-        assert!((built(spacing, true) - 0.5).abs() < 5e-3,"{spacing}: {}", built(spacing, true));
+        assert!((built(spacing, true) - 0.5).abs() < 5e-3, "{spacing}: {}", built(spacing, true));
         assert!(built(spacing, false) > 0.7, "{spacing}: without the option the overlap builds up");
     }
     // A gap of the diameter or more, and hostile values, leave finite densities.
@@ -907,7 +904,11 @@ fn pen_tilt_controls_run_out_at_the_pens_full_tilt() {
     // fraction of the device's full tilt (60°), over both axes.
     let round = BrushSettings {
         size: 80.0,
-        shape_dynamics: ShapeDynamics { enabled: true, roundness: Dynamic { control: Control::PenTilt, minimum: 0.25, ..Default::default() }, ..Default::default() },
+        shape_dynamics: ShapeDynamics {
+            enabled: true,
+            roundness: Dynamic { control: Control::PenTilt, minimum: 0.25, ..Default::default() },
+            ..Default::default()
+        },
         ..brush()
     };
     for (tilt, roundness) in [(0.0, 1.0), (10.0, 0.875), (30.0, 0.625), (60.0, 0.25), (80.0, 0.25)] {
@@ -2423,7 +2424,13 @@ fn csp_colour_tip_one_pass_equals_the_separate_passes() {
     let (w, h) = (61u32, 47u32);
     let tip = GrayTile::from_fn(w, h, |x, y| {
         let r = (x as f32 - 30.0).hypot(y as f32 - 23.0);
-        if r < 9.0 { 1.0 } else if r < 21.0 { ((x * 7 + y * 13) % 11) as f32 / 10.0 } else { 0.0 }
+        if r < 9.0 {
+            1.0
+        } else if r < 21.0 {
+            ((x * 7 + y * 13) % 11) as f32 / 10.0
+        } else {
+            0.0
+        }
     });
     let rgb: Vec<u8> = (0..w * h).flat_map(|i| [(i * 37 % 256) as u8, (i * 91 % 256) as u8, (i * 53 % 256) as u8]).collect();
     for level in 0..=3u8 {
@@ -2497,7 +2504,7 @@ fn csp_colour_tip_one_pass_equals_the_separate_passes() {
         assert!(slices > 8, "ribbon level {level:?}: {slices}");
     }
     // A tip without colours, and Photoshop sampling, keep the separate passes.
-    let plain =BrushSettings { size: 30.0, csp_anti_alias: Some(2), tip: TipShape::Sampled(tip.clone()), ..brush() };
+    let plain = BrushSettings { size: 30.0, csp_anti_alias: Some(2), tip: TipShape::Sampled(tip.clone()), ..brush() };
     let ctx = BrushContext::new(&plain);
     let d = crate::dabs(&Stroke { brush: plain.clone(), points: vec![StrokePoint::new(20.0, 20.0, 1.0)] });
     let (mut cov, mut colour) = (Vec::new(), Vec::new());
@@ -2513,7 +2520,15 @@ fn batched_and_row_parallel_dabs_equal_dabs_laid_one_at_a_time() {
     let tip = GrayTile::from_fn(w, h, |x, y| if (x / 5 + y / 3) % 3 == 0 { 0.0 } else { ((x * 5 + y * 3) % 7) as f32 / 6.0 });
     let rgb: Vec<u8> = (0..w * h).flat_map(|i| [(i * 29 % 256) as u8, (i * 71 % 256) as u8, (i * 113 % 256) as u8]).collect();
     let colours = vec![Some(crate::CspTipColor { width: w, height: h, rgb: rgb.into() })];
-    let image = |size: f32| BrushSettings { size, spacing: 0.2, pressure_size: false, csp_correction: true, csp_anti_alias: Some(2), tip: TipShape::Sampled(tip.clone()), ..brush() };
+    let image = |size: f32| BrushSettings {
+        size,
+        spacing: 0.2,
+        pressure_size: false,
+        csp_correction: true,
+        csp_anti_alias: Some(2),
+        tip: TipShape::Sampled(tip.clone()),
+        ..brush()
+    };
     let mut brushes = Vec::new();
     for size in [24.0, 260.0] {
         let mut turning = image(size);
@@ -2569,7 +2584,8 @@ fn a_pressure_thinned_line_is_as_wide_as_photoshops() {
     // (docs/pen-input-validation.md › Photoshop pressure and tilt): (pressure in 1/255 steps,
     // line width in px). Prism's lines at this spacing are still 0.3–1.2 px wider at every size
     // (an open gap, also without pressure); the bound keeps that from growing.
-    let photoshop = [(4, 0.72), (5, 0.84), (8, 1.76), (11, 2.60), (16, 4.08), (22, 5.37), (27, 6.84), (33, 8.07), (38, 9.20), (51, 12.75), (128, 30.07), (255, 60.40)];
+    let photoshop =
+        [(4, 0.72), (5, 0.84), (8, 1.76), (11, 2.60), (16, 4.08), (22, 5.37), (27, 6.84), (33, 8.07), (38, 9.20), (51, 12.75), (128, 30.07), (255, 60.40)];
     for (level, width) in photoshop {
         let ours = pressure_line_width(level as f32 / 255.0);
         eprintln!("p={level}/255 d={:.2}: Photoshop {width:.2}, Prism {ours:.2}", 60.0 * level as f32 / 255.0);

@@ -4,11 +4,11 @@
 //! for downloaded tools (`EditImageToolDownloadTool.dtdb`, then `EditImageTool.todb`) and the
 //! tip material files those settings reference. Nothing is written, no server is contacted and
 //! downloaded `.tool` containers are read when no cache exists. Layout evidence: docs/sut-analysis.md.
+use super::layer_material::{INFO_LIMIT, LayerMaterial, MaterialInfo, parse_info};
 use super::{
     Row, active_variant, read_tool, reference_paths,
     sqlite::{Database, Value},
 };
-use super::layer_material::{INFO_LIMIT, LayerMaterial, MaterialInfo, parse_info};
 use crate::abr_map::AbrImport;
 use std::path::{Path, PathBuf};
 
@@ -364,7 +364,14 @@ pub fn list(root: &Path) -> Result<Library> {
         })
         .collect();
     let mut catalogs: Vec<Catalog> = Vec::new();
-    let all = snap.entries.iter().chain(&snap.layer_entries).chain(&snap.action_entries).chain(&snap.gradient_entries).chain(&snap.color_set_entries).chain(&snap.pose_entries);
+    let all = snap
+        .entries
+        .iter()
+        .chain(&snap.layer_entries)
+        .chain(&snap.action_entries)
+        .chain(&snap.gradient_entries)
+        .chain(&snap.color_set_entries)
+        .chain(&snap.pose_entries);
     for e in all.filter(|e| !e.catalog.is_empty()) {
         if !catalogs.iter().any(|c| c.name == e.catalog) {
             catalogs.push(Catalog {

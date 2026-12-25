@@ -19,8 +19,8 @@
 use prism_algo::selection::{self as sel, SelectionMode};
 use prism_color::{BlendMode, Color};
 use prism_doc::{
-    ClippingPath, CornerStyle, Document, Fill, FillRule, GradientStyle, Knot, Layer, LayerContent, LayerId, LineCap, LineJoin, LiveShape, NamedPath, Path, PathOp,
-    ShapeLayer, ShapeStroke, StrokeAlign, Subpath, VectorMask,
+    ClippingPath, CornerStyle, Document, Fill, FillRule, GradientStyle, Knot, Layer, LayerContent, LayerId, LineCap, LineJoin, LiveShape, NamedPath, Path,
+    PathOp, ShapeLayer, ShapeStroke, StrokeAlign, Subpath, VectorMask,
 };
 use prism_geom::{Affine, Point, Rect};
 use prism_vector as vector;

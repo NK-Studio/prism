@@ -1743,8 +1743,10 @@ fn clipped_brightness_and_desaturation_whiten_a_lighter_color_logo() {
     let mut logo = solid_layer("logo", Rect::new(0, 0, 1, 1), yellow);
     logo.blend = BlendMode::LighterColor;
     d.layers.push(logo);
-    for adj in [Adjustment::BrightnessContrast { brightness: 150.0, contrast: 0.0, legacy: false, mean: 127 }, Adjustment::Vibrance { vibrance: 0.0, saturation: -100.0 }]
-    {
+    for adj in [
+        Adjustment::BrightnessContrast { brightness: 150.0, contrast: 0.0, legacy: false, mean: 127 },
+        Adjustment::Vibrance { vibrance: 0.0, saturation: -100.0 },
+    ] {
         let mut l = Layer::new("adj", LayerContent::Adjustment(adj));
         l.clipped = true;
         d.layers.push(l);

@@ -120,10 +120,9 @@ fn clip_studio_workspace_docks_color_slider_and_strips_the_color_panel_sliders()
     // The Color panel shows the wheel and chips, with no H/S/B sliders, even in HSB Sliders mode.
     for mode in [ColorPanelMode::ColorWheel, ColorPanelMode::HsbSliders] {
         app.ui.color_panel.mode = mode;
-        let mut h = Harness::builder().with_size(vec2(300.0, 400.0)).build_ui_state(
-            |ui, app: &mut PrismApp| crate::panels::color_panel_ui::show_mode(app, ui, app.ui.color_panel.mode),
-            app,
-        );
+        let mut h = Harness::builder()
+            .with_size(vec2(300.0, 400.0))
+            .build_ui_state(|ui, app: &mut PrismApp| crate::panels::color_panel_ui::show_mode(app, ui, app.ui.color_panel.mode), app);
         PrismApp::setup_context(&h.ctx, ThemeKind::ProMedium);
         h.run_steps(4);
         assert!(h.query_by_label("Color wheel").is_some(), "{mode:?}");
@@ -140,10 +139,9 @@ fn clip_studio_workspace_docks_color_slider_and_strips_the_color_panel_sliders()
     crate::menus::apply_workspace(&mut app);
     assert!(!crate::csp_tools::active(&app));
     app.ui.color_panel.mode = ColorPanelMode::HsbSliders;
-    let mut h = Harness::builder().with_size(vec2(300.0, 400.0)).build_ui_state(
-        |ui, app: &mut PrismApp| crate::panels::color_panel_ui::show_mode(app, ui, app.ui.color_panel.mode),
-        app,
-    );
+    let mut h = Harness::builder()
+        .with_size(vec2(300.0, 400.0))
+        .build_ui_state(|ui, app: &mut PrismApp| crate::panels::color_panel_ui::show_mode(app, ui, app.ui.color_panel.mode), app);
     PrismApp::setup_context(&h.ctx, ThemeKind::ProMedium);
     h.run_steps(4);
     assert!(h.query_all_by_role(egui::accesskit::Role::SpinButton).count() >= 3);

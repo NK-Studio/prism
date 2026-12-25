@@ -29,7 +29,13 @@ fn app(params: &[(&str, f64)]) -> PrismApp {
         parameters: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         ..Default::default()
     };
-    app.session.tools.presets.push(BrushPreset { name: "隙間無く囲って塗るツール".into(), brush: Default::default(), builtin: false, group: "G".into(), sut: Some(sut) });
+    app.session.tools.presets.push(BrushPreset {
+        name: "隙間無く囲って塗るツール".into(),
+        brush: Default::default(),
+        builtin: false,
+        group: "G".into(),
+        sut: Some(sut),
+    });
     app
 }
 
@@ -98,7 +104,11 @@ fn close_gap_and_area_scaling_come_from_the_sub_tool() {
     let preset = preset(&app).unwrap();
     assert_eq!(sut_params(&app, &preset), json!({"closeGap": 5.0, "expand": -1.0}));
     // Disabled settings and absurd values.
-    app.session.tools.presets.iter_mut().find(|p| p.name == preset).and_then(|p| p.sut.as_mut()).unwrap().parameters.extend([("FillUseCloseGap".into(), 0.0), ("FillExpandLength".into(), 1.0e6), ("FillExpandType".into(), 0.0)]);
+    app.session.tools.presets.iter_mut().find(|p| p.name == preset).and_then(|p| p.sut.as_mut()).unwrap().parameters.extend([
+        ("FillUseCloseGap".into(), 0.0),
+        ("FillExpandLength".into(), 1.0e6),
+        ("FillExpandType".into(), 0.0),
+    ]);
     assert_eq!(sut_params(&app, &preset), json!({"closeGap": 0.0, "expand": 256.0}));
 }
 

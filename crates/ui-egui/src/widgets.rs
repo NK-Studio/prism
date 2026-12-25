@@ -422,7 +422,8 @@ pub(crate) fn preset_menu(ui: &Ui, rect: Rect, id: egui::Id, name: &str, items: 
     let arrow = Rect::from_min_max(pos2(rect.right() - POPUP_ARROW_W - 2.0, rect.top() + 1.0), rect.max - vec2(1.0, 1.0));
     let resp = ui.interact(arrow, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), name));
-    let popup = egui::Popup::from_toggle_button_response(&resp).anchor(rect).align(egui::RectAlign::BOTTOM_START).align_alternatives(&[egui::RectAlign::TOP_START]);
+    let popup =
+        egui::Popup::from_toggle_button_response(&resp).anchor(rect).align(egui::RectAlign::BOTTOM_START).align_alternatives(&[egui::RectAlign::TOP_START]);
     let open = popup.is_open();
     if resp.hovered() || open {
         ui.painter().rect_filled(arrow, t.radius_sm, t.hover);
@@ -470,9 +471,17 @@ fn number_edit(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32
             .speed(if fine { 0.01 } else { 0.5 })
             // A drag moves a whole-number field in whole units (typing can still give 12.5).
             .max_decimals_opt((!fine).then_some(0))
-            .custom_formatter(move |v, _| if let Some(format) = format {
-                format(v)
-            } else if fixed2 { format!("{:.2}", (v * 100.0).round() / 100.0) } else if fine { fmt_num2(v) } else { fmt_num(v) })
+            .custom_formatter(move |v, _| {
+                if let Some(format) = format {
+                    format(v)
+                } else if fixed2 {
+                    format!("{:.2}", (v * 100.0).round() / 100.0)
+                } else if fine {
+                    fmt_num2(v)
+                } else {
+                    fmt_num(v)
+                }
+            })
             .update_while_editing(!math)
             // Focus is read when parsing, not above: Tab hands it on inside `ui.add`.
             .custom_parser(move |s| {

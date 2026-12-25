@@ -818,7 +818,9 @@ fn algorithm_scenarios(b: &mut Bench, sz: &Sizes) {
     if figure.iter().any(|n| b.wanted(n)) {
         let (w, h) = sz.big_photo;
         let mut s = Session::new();
-        match exec(&mut s, "file.new", json!({"width": w, "height": h, "depth": 16, "background": "white"})).and_then(|_| exec(&mut s, "layer.figure.new", json!({}))) {
+        match exec(&mut s, "file.new", json!({"width": w, "height": h, "depth": 16, "background": "white"}))
+            .and_then(|_| exec(&mut s, "layer.figure.new", json!({})))
+        {
             Ok(_) => {
                 b.time(figure[0], &mut s, reps, false, |_, s, _| {
                     let t = Instant::now();
@@ -842,7 +844,9 @@ fn algorithm_scenarios(b: &mut Bench, sz: &Sizes) {
         let (w, h) = sz.big_photo;
         let mut s = Session::new();
         let data = prism_paint::tile::b64_encode(&character_gltf(190, 1024));
-        match exec(&mut s, "file.new", json!({"width": w, "height": h, "depth": 16, "background": "white"})).and_then(|_| exec(&mut s, "layer.figure.importModel", json!({"data": data, "fileName": "grid.gltf"}))) {
+        match exec(&mut s, "file.new", json!({"width": w, "height": h, "depth": 16, "background": "white"}))
+            .and_then(|_| exec(&mut s, "layer.figure.importModel", json!({"data": data, "fileName": "grid.gltf"})))
+        {
             Ok(_) => b.time(character, &mut s, reps, false, |_, s, _| {
                 let t = Instant::now();
                 exec(s, "layer.figure.setLook", json!({"outline": true}))?;
@@ -906,7 +910,8 @@ fn character_gltf(n: usize, tex: u32) -> Vec<u8> {
         }
     }
     let idx_len = bin.len() - idx_start;
-    let px: Vec<u8> = (0..tex * tex).flat_map(|i| if ((i % tex) / 64 + (i / tex) / 64).is_multiple_of(2) { [230u8, 120, 90, 255] } else { [250, 240, 220, 255] }).collect();
+    let px: Vec<u8> =
+        (0..tex * tex).flat_map(|i| if ((i % tex) / 64 + (i / tex) / 64).is_multiple_of(2) { [230u8, 120, 90, 255] } else { [250, 240, 220, 255] }).collect();
     let im = prism_codecs::Image::from_raw(tex, tex, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, px).expect("checker image");
     let png = prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).expect("checker png");
     let png_start = bin.len();

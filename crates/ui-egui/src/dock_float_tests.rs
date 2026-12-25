@@ -236,12 +236,21 @@ fn ui_dock_drives_the_layout_and_reports_rects() {
     h.run_steps(3);
     let r = call(&mut h, json!({})).unwrap();
     assert_eq!(r["dock"]["floats"].as_array().map(Vec::len), Some(1), "{r}");
-    assert!(r["rects"]["strips"].as_array().is_some_and(|s| s.iter().any(|s| s["tabs"].as_array().is_some_and(|t| t.iter().any(|t| t["panel"] == "channels")))), "{r}");
+    assert!(
+        r["rects"]["strips"].as_array().is_some_and(|s| s.iter().any(|s| s["tabs"].as_array().is_some_and(|t| t.iter().any(|t| t["panel"] == "channels")))),
+        "{r}"
+    );
     call(&mut h, json!({"iconic": {"main": true, "on": true}})).unwrap();
     assert!(h.state().ui.dock.main_iconic);
     call(&mut h, json!({"toggle": "toolSliders"})).unwrap();
     assert!(crate::dock_model::sliders_grouped(&h.state().ui));
-    for bad in [json!({"bogus": 1}), json!({"toggle": "nope"}), json!({"drop": {"payload": 3}}), json!({"iconic": {"column": 77, "on": true}}), json!({"close": "paths", "toggle": 5})] {
+    for bad in [
+        json!({"bogus": 1}),
+        json!({"toggle": "nope"}),
+        json!({"drop": {"payload": 3}}),
+        json!({"iconic": {"column": 77, "on": true}}),
+        json!({"close": "paths", "toggle": 5}),
+    ] {
         assert!(call(&mut h, bad.clone()).is_err(), "{bad}");
     }
 }

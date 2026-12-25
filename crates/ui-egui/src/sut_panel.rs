@@ -1246,7 +1246,14 @@ mod tests {
                 }
                 h.run_steps(3);
                 assert!(h.query_by_label_contains("Unsupported CSP setting").is_none(), "{lang}");
-                for label in ["Adjust brush density by gap", "Blend brush tips with Darken", "Post correction", "Enable snapping", "Do not cross lines of reference layer", "Apply RGB value"] {
+                for label in [
+                    "Adjust brush density by gap",
+                    "Blend brush tips with Darken",
+                    "Post correction",
+                    "Enable snapping",
+                    "Do not cross lines of reference layer",
+                    "Apply RGB value",
+                ] {
                     assert!(h.query_all_by_label_contains(tl!(label)).next().is_some(), "{label} ({lang})");
                 }
                 if let Ok(image) = h.render() {

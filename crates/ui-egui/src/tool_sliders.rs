@@ -41,7 +41,8 @@ pub enum SlidersDock {
 }
 
 impl SlidersDock {
-    pub const ALL: [SlidersDock; 6] = [SlidersDock::Floating, SlidersDock::Left, SlidersDock::Right, SlidersDock::Panels, SlidersDock::Top, SlidersDock::Bottom];
+    pub const ALL: [SlidersDock; 6] =
+        [SlidersDock::Floating, SlidersDock::Left, SlidersDock::Right, SlidersDock::Panels, SlidersDock::Top, SlidersDock::Bottom];
 
     fn label(self) -> &'static str {
         match self {
@@ -349,11 +350,7 @@ fn point_at(track: Rect, f: f32) -> Pos2 {
 
 /// The fraction of `track` nearest `p`.
 fn fraction_at(track: Rect, p: Pos2) -> f32 {
-    let f = if vertical(track.size()) {
-        (track.bottom() - p.y) / track.height().max(1.0)
-    } else {
-        (p.x - track.left()) / track.width().max(1.0)
-    };
+    let f = if vertical(track.size()) { (track.bottom() - p.y) / track.height().max(1.0) } else { (p.x - track.left()) / track.width().max(1.0) };
     if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 }
 }
 
@@ -560,11 +557,12 @@ fn show_docked(app: &mut PrismApp, ui: &mut egui::Ui) {
         _ => egui::Panel::bottom(id),
     };
     let mut pick = None;
-    let resp = panel.resizable(!app.session.prefs().workspace_locked).default_size(size).size_range(range).frame(egui::Frame::NONE.fill(t.card)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        pick = contents(app, ui, rect);
-        ui.advance_cursor_after_rect(rect);
-    });
+    let resp =
+        panel.resizable(!app.session.prefs().workspace_locked).default_size(size).size_range(range).frame(egui::Frame::NONE.fill(t.card)).show(ui, |ui| {
+            let rect = ui.max_rect();
+            pick = contents(app, ui, rect);
+            ui.advance_cursor_after_rect(rect);
+        });
     let r = resp.response.rect;
     if dock.side() {
         app.ui.tool_sliders.column = sane(r.width(), MIN_COLUMN, MAX_THICK, MIN_COLUMN);
@@ -584,10 +582,8 @@ pub fn window(app: &mut PrismApp, ctx: &egui::Context) {
     let size = vec2(sane(w, MIN_COLUMN, MAX_LONG, MIN_COLUMN), sane(h, MIN_ROW, MAX_LONG, 460.0));
     track_drag(app, ctx);
     let pos = floating_pos(app, size, ctx.content_rect());
-    let frame = egui::Frame::NONE
-        .fill(t.card)
-        .stroke(Stroke::new(1.0, t.card_border))
-        .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
+    let frame =
+        egui::Frame::NONE.fill(t.card).stroke(Stroke::new(1.0, t.card_border)).shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
     let mut pick = None;
     let resp = egui::Window::new(tl!("Tool Sliders"))
         .id(egui::Id::new("tool-sliders-window"))

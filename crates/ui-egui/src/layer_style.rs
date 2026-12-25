@@ -170,11 +170,7 @@ fn spec(kind: &str) -> &'static [(&'static str, &'static str, P)] {
             ("", "Fill Type", P::Group),
             ("color", "Color", P::Color),
         ],
-        "colorOverlay" => &[
-            ("", "Color", P::Group),
-            ("blend", "Blend Mode", P::Blend(Some("color"))),
-            ("opacity", "Opacity", P::Slider(0.0, 100.0, "%")),
-        ],
+        "colorOverlay" => &[("", "Color", P::Group), ("blend", "Blend Mode", P::Blend(Some("color"))), ("opacity", "Opacity", P::Slider(0.0, 100.0, "%"))],
         "gradientOverlay" => &[
             ("", "Gradient", P::Group),
             ("blend", "Blend Mode", P::Blend(None)),
@@ -1358,9 +1354,8 @@ fn titled_box<R>(ui: &mut egui::Ui, min_h: f32, header: impl FnOnce(&mut egui::U
         .inner;
     let (pad_top, pad_bottom) = (d.px(5.0).round(), d.px(10.0).round());
     let content_min = (min_h - (ui.cursor().top() - top) - pad_top - pad_bottom).max(0.0);
-    let inner = egui::Frame::NONE
-        .inner_margin(egui::Margin { left: pad as i8, right: pad as i8, top: pad_top as i8, bottom: pad_bottom as i8 })
-        .show(ui, |ui| {
+    let inner =
+        egui::Frame::NONE.inner_margin(egui::Margin { left: pad as i8, right: pad as i8, top: pad_top as i8, bottom: pad_bottom as i8 }).show(ui, |ui| {
             ui.set_width((avail.width() - 2.0 * pad).max(40.0));
             ui.set_min_height(content_min);
             add(ui)
@@ -1494,7 +1489,8 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) -
                     // A rect of its own, not a column that grows with its content: nothing on a
                     // page can push the buttons aside and widen the dialog.
                     let (rect, _) = ui.allocate_exact_size(vec2(d.px(PAGE_W), page_h), Sense::hover());
-                    let mut ui = ui.new_child(egui::UiBuilder::new().id_salt("layer-style-page").max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+                    let mut ui =
+                        ui.new_child(egui::UiBuilder::new().id_salt("layer-style-page").max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
                     let s = ui.spacing_mut();
                     s.item_spacing = vec2(d.px(COL_GAP), d.px(ROW_GAP));
                     // A dropdown is exactly a row tall: its text fits with room to spare.
@@ -1731,8 +1727,11 @@ fn styles_gallery(app: &PrismApp, ui: &mut egui::Ui, style_click: &mut Option<St
                     let tex = crate::preset_panels::style_texture(app, &ctx, st);
                     let (rect, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
                     ui.painter().image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                    let (stroke, kind) =
-                        if resp.hovered() { (Stroke::new(1.5, t.accent), egui::StrokeKind::Outside) } else { (Stroke::new(1.0, t.card_border), egui::StrokeKind::Inside) };
+                    let (stroke, kind) = if resp.hovered() {
+                        (Stroke::new(1.5, t.accent), egui::StrokeKind::Outside)
+                    } else {
+                        (Stroke::new(1.0, t.card_border), egui::StrokeKind::Inside)
+                    };
                     ui.painter().rect_stroke(rect, 2.0, stroke, kind);
                     if resp.on_hover_text(&st.name).clicked() {
                         *style_click = Some(st.name.clone());
@@ -1858,7 +1857,8 @@ fn effect_row(ui: &mut egui::Ui, d: Dims, f: &mut Map<String, Value>, selected: 
             let off = disp.get(key) == Some(&Value::Bool(false));
             let mut cur = stored.clone().or_else(|| list.first().map(|l| l.0.clone())).unwrap_or_default();
             let opts: Vec<(String, &str)> = list.iter().map(|(id, n)| (id.clone(), n.as_str())).collect();
-            if field_row(ui, d, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, d.px(160.0))) || (stored.is_none() && !off) {
+            if field_row(ui, d, label, |ui| widgets::dropdown(ui, &format!("fx-{sel_kind}-{key}"), &mut cur, &opts, d.px(160.0))) || (stored.is_none() && !off)
+            {
                 edits.push((key, json!(cur)));
             }
         }
@@ -2060,8 +2060,20 @@ fn blending_page(ui: &mut egui::Ui, p: &mut Value, names: &[String]) {
                 let side = |lo: u8, hi: u8| if lo == hi { lo.to_string() } else { format!("{lo} / {hi}") };
                 let painter = ui.painter();
                 painter.text(egui::pos2(row.left() + d.label_w, row.center().y), egui::Align2::RIGHT_CENTER, tl!(label), label_font(), t.text_dim);
-                painter.text(egui::pos2(row.left() + d.label_w + d.px(27.0), row.center().y), egui::Align2::LEFT_CENTER, side(q[0], q[1]), label_font(), t.text);
-                painter.text(egui::pos2(row.left() + d.label_w + d.px(92.0), row.center().y), egui::Align2::LEFT_CENTER, side(q[2], q[3]), label_font(), t.text);
+                painter.text(
+                    egui::pos2(row.left() + d.label_w + d.px(27.0), row.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    side(q[0], q[1]),
+                    label_font(),
+                    t.text,
+                );
+                painter.text(
+                    egui::pos2(row.left() + d.label_w + d.px(92.0), row.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    side(q[2], q[3]),
+                    label_font(),
+                    t.text,
+                );
                 if blend_if_bar(ui, ui.id().with(("blendIf", key)), &mut q)
                     && let Some(e) = p.get_mut("blendIf").and_then(|a| a.get_mut(sel))
                 {
@@ -2174,7 +2186,13 @@ fn blend_if_bar(ui: &mut egui::Ui, id: egui::Id, q: &mut [u8; 4]) -> bool {
         let pts = match part {
             -1 => vec![egui::pos2(x, top), egui::pos2(x, bottom), egui::pos2(x - half, bottom), egui::pos2(x - half, shoulder)],
             1 => vec![egui::pos2(x, top), egui::pos2(x + half, shoulder), egui::pos2(x + half, bottom), egui::pos2(x, bottom)],
-            _ => vec![egui::pos2(x, top), egui::pos2(x + half, shoulder), egui::pos2(x + half, bottom), egui::pos2(x - half, bottom), egui::pos2(x - half, shoulder)],
+            _ => vec![
+                egui::pos2(x, top),
+                egui::pos2(x + half, shoulder),
+                egui::pos2(x + half, bottom),
+                egui::pos2(x - half, bottom),
+                egui::pos2(x - half, shoulder),
+            ],
         };
         ui.painter().add(egui::Shape::convex_polygon(pts, fill, edge));
         if part == 0 {

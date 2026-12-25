@@ -2562,7 +2562,9 @@ pub fn canvas_view(app: &mut PrismApp, ui: &mut egui::Ui, idx: usize, rect: Rect
             ctx.set_cursor_icon(ctx.pointer_hover_pos().map_or(egui::CursorIcon::Grab, |p| crate::tool_cursor::hand(&cursor_painter(&ctx), p, false)));
         } else if picking && let Some(p) = crate::dialogs::free_pointer_over(&ctx, rect) {
             if app.session.prefs().cursors.other == prism_engine::prefs::OtherCursor::Precise {
-                ctx.set_cursor_icon(crate::tool_cursor::standard(&cursor_painter(&ctx), p, 1025, egui::CursorIcon::Crosshair).unwrap_or(egui::CursorIcon::Crosshair));
+                ctx.set_cursor_icon(
+                    crate::tool_cursor::standard(&cursor_painter(&ctx), p, 1025, egui::CursorIcon::Crosshair).unwrap_or(egui::CursorIcon::Crosshair),
+                );
             } else {
                 ctx.set_cursor_icon(pipette_cursor(&ctx, p));
             }
@@ -4002,9 +4004,7 @@ pub(crate) fn finish_gesture(app: &mut PrismApp, d: Drag) {
             app.session.clear_prepared_stroke();
             // The canvas already shows the stroke: let the commit's damage rect refresh it rather
             // than recompositing the whole document.
-            if committed
-                && let Some(l) = live
-            {
+            if committed && let Some(l) = live {
                 // Raw preview key 0 = the document itself (its colour display folded in).
                 shown_as_document(app, l.doc, |k| l.since(k).is_some());
             }

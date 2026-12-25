@@ -580,7 +580,10 @@ impl Layouter {
             if !marker.is_empty() {
                 layout.break_all_lines(None);
                 if let Some(line) = layout.lines().next() {
-                    hang = line.runs().flat_map(|r| r.visual_clusters().filter(|c| c.text_range().end <= prefix.len()).map(|c| c.advance()).collect::<Vec<_>>()).sum();
+                    hang = line
+                        .runs()
+                        .flat_map(|r| r.visual_clusters().filter(|c| c.text_range().end <= prefix.len()).map(|c| c.advance()).collect::<Vec<_>>())
+                        .sum();
                 }
                 layout.set_text_indent(hang, IndentOptions { hanging: true, each_line: false });
             } else if ps.first_line_indent_pt != 0.0 {
@@ -614,7 +617,11 @@ impl Layouter {
                 for item in line.items() {
                     if let PositionedLayoutItem::GlyphRun(gr) = item {
                         let st = &out.styles[gr.style().brush.0 as usize];
-                        let px = if st.position == CharPosition::Normal { gr.run().font_size() } else { full_px.get(gr.style().brush.0 as usize).copied().unwrap_or(0.0) };
+                        let px = if st.position == CharPosition::Normal {
+                            gr.run().font_size()
+                        } else {
+                            full_px.get(gr.style().brush.0 as usize).copied().unwrap_or(0.0)
+                        };
                         leading = leading.max(st.leading_pt.map_or(ps.auto_leading * px, |l| l * k));
                     }
                 }
@@ -1092,11 +1099,8 @@ fn side_bearings(s: &KernSlot, gid: u32) -> (f32, f32) {
     let m = font.glyph_metrics(skrifa::instance::Size::new(s.size), skrifa::instance::LocationRef::new(&coords));
     let g = skrifa::GlyphId::new(gid);
     let (Some(b), Some(adv)) = (m.bounds(g), m.advance_width(g)) else { return (0.0, 0.0) };
-    let (before, ink) = if s.upright {
-        (VMetrics::new(&s.font, &s.coords, s.size).origin(gid) - b.y_max, b.y_max - b.y_min)
-    } else {
-        (b.x_min, b.x_max - b.x_min)
-    };
+    let (before, ink) =
+        if s.upright { (VMetrics::new(&s.font, &s.coords, s.size).origin(gid) - b.y_max, b.y_max - b.y_min) } else { (b.x_min, b.x_max - b.x_min) };
     let sane = |v: f32| if v.is_finite() { v.clamp(0.0, s.size) } else { 0.0 };
     (sane(before), sane(adv - before - ink))
 }

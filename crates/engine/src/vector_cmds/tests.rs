@@ -692,9 +692,7 @@ fn stretching_a_live_rectangle_keeps_its_corners() {
     let near = |a: [f64; 4], b: f64| a.iter().all(|v| (v - b).abs() < 1e-9);
     for corners in ["chamfer", "round"] {
         let mut s = session(400, 200, 8);
-        let id = s
-            .execute("shape.create", json!({"kind": "roundedRect", "rect": [10, 10, 100, 40], "radii": 8, "corners": corners}))
-            .unwrap()["layer"]
+        let id = s.execute("shape.create", json!({"kind": "roundedRect", "rect": [10, 10, 100, 40], "radii": 8, "corners": corners})).unwrap()["layer"]
             .as_u64()
             .unwrap();
         // Four times as wide, same height, about the shape's left edge: corners × √4.

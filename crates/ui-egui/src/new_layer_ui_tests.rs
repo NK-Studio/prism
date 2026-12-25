@@ -126,9 +126,14 @@ fn ok_makes_the_layer_with_every_option_in_one_history_step() {
     let mut app = app();
     let id = open(&mut app).unwrap();
     let d = app.ui.dialog_mut(id).unwrap();
-    for (k, v) in
-        [("name", json!("Shade")), ("color", json!("violet")), ("clipped", json!(true)), ("mode", json!("overlay")), ("opacity", json!(35.0)), ("fillNeutral", json!(true))]
-    {
+    for (k, v) in [
+        ("name", json!("Shade")),
+        ("color", json!("violet")),
+        ("clipped", json!(true)),
+        ("mode", json!("overlay")),
+        ("opacity", json!(35.0)),
+        ("fillNeutral", json!(true)),
+    ] {
         d.fields.insert(k.into(), v);
     }
     crate::dialogs::confirm(&mut app, id).unwrap();
@@ -147,9 +152,14 @@ fn ok_makes_the_layer_with_every_option_in_one_history_step() {
 #[test]
 fn odd_fields_fall_back_to_the_defaults() {
     let mut f = fields(&app());
-    for (k, v) in
-        [("name", json!("   ")), ("color", json!("plaid")), ("mode", json!("passThrough")), ("opacity", json!(1e300)), ("fillNeutral", json!(true)), ("clipped", json!(7))]
-    {
+    for (k, v) in [
+        ("name", json!("   ")),
+        ("color", json!("plaid")),
+        ("mode", json!("passThrough")),
+        ("opacity", json!(1e300)),
+        ("fillNeutral", json!(true)),
+        ("clipped", json!(7)),
+    ] {
         f.insert(k.into(), v);
     }
     assert_eq!(params(&f), json!({"color": "none", "clipped": false, "blend": "normal", "opacity": 1.0, "fillNeutral": false}));
@@ -206,7 +216,8 @@ fn the_dialog_is_translated() {
     let mut h = dialogs(app());
     h.state_mut().ui.dialogs[0].fields.insert("mode".into(), json!("multiply"));
     h.run_steps(2);
-    for label in ["새 레이어", "이름", "색상", "모드", "불투명도", "이전 레이어를 사용하여 클리핑 마스크 만들기", "곱하기-중성 색상으로 채우기 (흰색)"] {
+    for label in ["새 레이어", "이름", "색상", "모드", "불투명도", "이전 레이어를 사용하여 클리핑 마스크 만들기", "곱하기-중성 색상으로 채우기 (흰색)"]
+    {
         assert!(h.query_all_by_label(label).next().is_some(), "{label}");
     }
 }

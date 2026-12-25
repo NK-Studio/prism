@@ -131,13 +131,8 @@ impl StrokeSnapper {
         let Some(drag) = unit(d).filter(|_| d[0].hypot(d[1]) >= self.lock) else {
             return self.start;
         };
-        let best = self
-            .lines
-            .iter()
-            .enumerate()
-            .map(|(i, l)| (i, (l.dir[0] * drag[0] + l.dir[1] * drag[1]).abs()))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i);
+        let best =
+            self.lines.iter().enumerate().map(|(i, l)| (i, (l.dir[0] * drag[0] + l.dir[1] * drag[1]).abs())).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
         self.locked = best;
         self.locked().map_or(p, |line| project(line, p))
     }
@@ -154,7 +149,10 @@ mod tests {
         SpecialRulers {
             rulers: vec![SpecialRuler {
                 snap: true,
-                kind: RulerKind::Perspective(PerspectiveRuler { points: vec![point(30.6163181116636), point(149.39613684716832), point(270.0)], eye_level: None }),
+                kind: RulerKind::Perspective(PerspectiveRuler {
+                    points: vec![point(30.6163181116636), point(149.39613684716832), point(270.0)],
+                    eye_level: None,
+                }),
             }],
             ..Default::default()
         }
@@ -186,7 +184,8 @@ mod tests {
         // Drag directions in pixel space (y down) and the ruler angle each should pick.
         for (drag_deg, want) in [(28.0, 30.6163181116636), (-150.0, 30.6163181116636), (160.0, 149.39613684716832), (85.0, 270.0), (-80.0, 270.0)] {
             let d = angle_dir(drag_deg);
-            let pts: Vec<[f64; 2]> = (1..20).map(|i| [start[0] + d[0] * i as f64 * 2.0, start[1] + d[1] * i as f64 * 2.0 + if i > 4 { (i % 3) as f64 } else { 0.0 }]).collect();
+            let pts: Vec<[f64; 2]> =
+                (1..20).map(|i| [start[0] + d[0] * i as f64 * 2.0, start[1] + d[1] * i as f64 * 2.0 + if i > 4 { (i % 3) as f64 } else { 0.0 }]).collect();
             let out = snap(&doc, id, start, &pts);
             assert!(out.iter().all(|p| on_line(*p, start, want)), "drag {drag_deg}° → {want}°: {out:?}");
         }
@@ -205,7 +204,10 @@ mod tests {
     fn point_vanishing_points_converge_and_disabled_ones_are_skipped() {
         let vp = |x: f64, snap: bool| VanishingPoint { snap, target: VanishTarget::Point([x, 0.0]), handle: [x, 0.0], guides: Vec::new() };
         let rulers = SpecialRulers {
-            rulers: vec![SpecialRuler { snap: true, kind: RulerKind::Perspective(PerspectiveRuler { points: vec![vp(-1000.0, true), vp(1000.0, false)], eye_level: None }) }],
+            rulers: vec![SpecialRuler {
+                snap: true,
+                kind: RulerKind::Perspective(PerspectiveRuler { points: vec![vp(-1000.0, true), vp(1000.0, false)], eye_level: None }),
+            }],
             ..Default::default()
         };
         let (doc, id) = doc_with(rulers);

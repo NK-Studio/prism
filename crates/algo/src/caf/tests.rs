@@ -123,7 +123,12 @@ fn colour_offset_makes_a_brighter_copy_cheap() {
 fn flipped_match_costs_nothing_on_a_mirrored_ramp() {
     // Left half a ramp up, right half the same ramp mirrored: a flipped source matches exactly.
     let (w, h) = (40, 12);
-    let img: Vec<f32> = (0..w * h).map(|i| { let x = i % w; if x < 20 { x as f32 / 40.0 } else { (39 - x) as f32 / 40.0 } }).collect();
+    let img: Vec<f32> = (0..w * h)
+        .map(|i| {
+            let x = i % w;
+            if x < 20 { x as f32 / 40.0 } else { (39 - x) as f32 / 40.0 }
+        })
+        .collect();
     let lvl = Level { w, h, img, hole: vec![false; w * h], ok: vec![true; w * h], ctx: vec![true; w * h] };
     let s = Solver::new(lvl.clone(), 1, &Options { mirror: true, color_limit: 0.0, membrane: 0.0, ..Options::default() }, Interrupt::NONE).unwrap();
     assert!(s.dist((30, 6), (9, 6), true, f32::INFINITY) < 1e-9);
@@ -223,7 +228,13 @@ fn colour_levels() {
 fn membrane_strength_pulls_a_lighter_fill_to_its_border() {
     // Dark stripes around the hole; the only source is a lighter copy of them far away.
     let (w, h) = (96, 48);
-    let img: Vec<f32> = (0..w * h).map(|i| { let (x, _) = (i % w, i / w); let base = if x % 6 < 3 { 0.2 } else { 0.4 }; if x >= 64 { base + 0.3 } else { base } }).collect();
+    let img: Vec<f32> = (0..w * h)
+        .map(|i| {
+            let (x, _) = (i % w, i / w);
+            let base = if x % 6 < 3 { 0.2 } else { 0.4 };
+            if x >= 64 { base + 0.3 } else { base }
+        })
+        .collect();
     let hole: Vec<bool> = (0..w * h).map(|i| (20..36).contains(&(i % w)) && (16..32).contains(&(i / w))).collect();
     let src: Vec<bool> = (0..w * h).map(|i| i % w >= 66).collect();
     let mean = |out: &[f32]| (0..w * h).filter(|i| hole[*i]).map(|i| out[i]).sum::<f32>() / 256.0;

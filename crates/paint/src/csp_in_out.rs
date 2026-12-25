@@ -82,13 +82,7 @@ impl CspInOut {
             }
         }
         let fade = self.mode == CspInOutMode::Fade;
-        Self {
-            mode: self.mode,
-            start: length(self.start).filter(|_| !fade),
-            end: length(self.end),
-            by_speed: self.by_speed && !fade,
-            targets,
-        }
+        Self { mode: self.mode, start: length(self.start).filter(|_| !fade), end: length(self.end), by_speed: self.by_speed && !fade, targets }
     }
 
     pub fn minimum(&self, param: CspInOutParam) -> Option<f32> {

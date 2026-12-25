@@ -82,12 +82,7 @@ fn version_of(state: &Value) -> &str {
 }
 
 fn now() -> String {
-    Command::new("date")
-        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .unwrap_or_default()
+    Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default()
 }
 
 fn start(root: &Path, version: &str, force: bool) -> Result<(), String> {
@@ -192,12 +187,8 @@ fn glob_one(root: &Path, pattern: &str) -> Option<String> {
     }
     let dir: PathBuf = full.parent()?.to_path_buf();
     let name = full.file_name()?.to_string_lossy().into_owned();
-    let mut hits: Vec<String> = std::fs::read_dir(&dir)
-        .ok()?
-        .filter_map(|e| e.ok())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| wildcard(&name, n))
-        .collect();
+    let mut hits: Vec<String> =
+        std::fs::read_dir(&dir).ok()?.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| wildcard(&name, n)).collect();
     hits.sort();
     hits.first().map(|h| dir.join(h).strip_prefix(root).map(|p| p.display().to_string()).unwrap_or_else(|_| h.clone()))
 }
@@ -293,7 +284,8 @@ fn print_status(root: &Path, json_out: bool) -> Result<(), String> {
     let step = current_step(&pipeline, &state);
     if json_out {
         let current = step.map(|s| {
-            let fill_all = |k: &str| s[k].as_array().map(|a| a.iter().filter_map(Value::as_str).map(|t| fill(t, version)).collect::<Vec<_>>()).unwrap_or_default();
+            let fill_all =
+                |k: &str| s[k].as_array().map(|a| a.iter().filter_map(Value::as_str).map(|t| fill(t, version)).collect::<Vec<_>>()).unwrap_or_default();
             json!({"id": s["id"], "title": s["title"], "optional": s["optional"].as_bool().unwrap_or(false), "do": fill_all("do"), "verify": s["verify"]})
         });
         let out = json!({"version": version, "finished": state["finishedAt"].is_string(), "current": current, "steps": state["steps"]});

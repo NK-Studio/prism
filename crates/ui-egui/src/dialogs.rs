@@ -123,8 +123,7 @@ fn floating(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog) {
 /// own, the window it came from takes no input. (Drawn inside that window, egui's modal layer
 /// blocks it instead.)
 pub fn blocks_host(app: &PrismApp, ctx: &egui::Context) -> bool {
-    !ctx.embed_viewports()
-        && app.ui.dialogs.iter().any(|d| system_window(d.kind) && floats(d) && crate::doc_windows::viewport(d.window) == ctx.viewport_id())
+    !ctx.embed_viewports() && app.ui.dialogs.iter().any(|d| system_window(d.kind) && floats(d) && crate::doc_windows::viewport(d.window) == ctx.viewport_id())
 }
 
 /// Draws one dialog in `ctx`'s window. `own_window`: `ctx` is the dialog's own viewport
@@ -302,7 +301,8 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 // Its title centred on its own band, as in Photoshop; in its own window on macOS
                 // the band is the system's title bar height, under the system's window buttons.
                 let corner = if own_window { egui::CornerRadius::ZERO } else { ctx.global_style().visuals.menu_corner_radius };
-                let height = if crate::floating_window::system_buttons(own_window) { crate::floating_window::BUTTONS_BAR_H } else { crate::layer_style::title_h(ctx) };
+                let height =
+                    if crate::floating_window::system_buttons(own_window) { crate::floating_window::BUTTONS_BAR_H } else { crate::layer_style::title_h(ctx) };
                 let (r, close) = crate::layer_style::title_bar(ui, &title, id, corner, height);
                 drag = r.drag_delta();
                 drag_started |= r.drag_started_by(egui::PointerButton::Primary);
@@ -510,7 +510,8 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
             ui.min_rect().expand(ui.spacing().menu_margin.sum().max_elem() + 2.0)
         });
         // The picker has a larger frame margin; include that whole frame in the canvas hit guard.
-        let covered = if color_picker || about_card || own_window || padded || update_card || new_doc || layer_style { modal.response.rect } else { modal.inner };
+        let covered =
+            if color_picker || about_card || own_window || padded || update_card || new_doc || layer_style { modal.response.rect } else { modal.inner };
         // The system's close button of the dialog's own window (File › New, Layer Style on macOS)
         // cancels it.
         if outcome.is_none() && own_window && ctx.input(|i| i.viewport().close_requested()) {
@@ -748,11 +749,8 @@ mod tests {
             let id = app.ui.open_dialog(DialogKind::Command, fields);
             let frame = |app: &mut PrismApp, events: Vec<egui::Event>| {
                 let d = app.ui.dialogs.iter().find(|d| d.id == id).cloned().expect("the dialog stays open");
-                let input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(452.0, 200.0))),
-                    events,
-                    ..Default::default()
-                };
+                let input =
+                    egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(452.0, 200.0))), events, ..Default::default() };
                 let mut out = ctx.run_ui(input, |ui| {
                     show_one(app, ui.ctx(), &d, true);
                 });

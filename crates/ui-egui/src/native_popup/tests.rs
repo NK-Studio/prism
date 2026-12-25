@@ -41,7 +41,13 @@ fn rows_come_in_the_in_window_order_with_separators_tidied() {
     ];
     let rows: Vec<&MenuItem> = rows.iter().collect();
     let got = entries(&rows, 1, Lang::EN);
-    let item = |id: &str, label: &str, shortcut: Option<String>, enabled: bool, checked: Option<bool>| Entry::Item { id: id.into(), label: label.into(), shortcut, enabled, checked };
+    let item = |id: &str, label: &str, shortcut: Option<String>, enabled: bool, checked: Option<bool>| Entry::Item {
+        id: id.into(),
+        label: label.into(),
+        shortcut,
+        enabled,
+        checked,
+    };
     assert_eq!(
         got,
         [

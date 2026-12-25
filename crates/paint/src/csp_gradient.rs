@@ -161,7 +161,8 @@ impl CspGradient {
             .filter_map(|i| {
                 let s = self.stops.get(i)?;
                 // The segment that now leaves this stop was the previous stop's, read backwards.
-                let mut curve: Vec<[f32; 2]> = i.checked_sub(1).and_then(|p| self.stops.get(p)).map(|p| p.curve.iter().map(|[x, y]| [1.0 - x, 1.0 - y]).collect()).unwrap_or_default();
+                let mut curve: Vec<[f32; 2]> =
+                    i.checked_sub(1).and_then(|p| self.stops.get(p)).map(|p| p.curve.iter().map(|[x, y]| [1.0 - x, 1.0 - y]).collect()).unwrap_or_default();
                 curve.sort_by(|a, b| a[0].total_cmp(&b[0]));
                 Some(CspGradientStop { position: 1.0 - s.position, color: s.color, opacity: s.opacity, curve })
             })
@@ -217,7 +218,8 @@ impl CspGradient {
             // The last sample sits just before the next stop: Prism's stops cannot hold two values
             // at one position, so a step's edge is a hair wide.
             let end = |x: f32| if x >= 1.0 { 1.0 - END_GAP } else { x };
-            let curve: Vec<(f32, f32)> = (1..=samples).map(|k| k as f32 / samples as f32).map(|x| (s.position + end(x) * span, curve_at(&s.curve, x))).collect();
+            let curve: Vec<(f32, f32)> =
+                (1..=samples).map(|k| k as f32 / samples as f32).map(|x| (s.position + end(x) * span, curve_at(&s.curve, x))).collect();
             out.opacity.extend(curve.iter().map(|(t, y)| (*t, lerp(s.opacity, next.opacity, *y))));
             let colors: Option<Vec<(f32, CspStopColor)>> = curve.iter().map(|(t, y)| mix(s.color, next.color, *y).map(|c| (*t, c))).collect();
             match colors {

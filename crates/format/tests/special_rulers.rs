@@ -2,7 +2,12 @@ use prism_color::{ColorMode, SampleType};
 use prism_doc::{Document, Layer, PerspectiveRuler, RulerKind, RulerRange, Size, SpecialRuler, SpecialRulers, VanishTarget, VanishingPoint};
 
 fn rulers() -> SpecialRulers {
-    let parallel = |a: f64| VanishingPoint { target: VanishTarget::Parallel { angle_deg: a }, handle: [-8_415_698.0, -4_980_577.0], guides: vec![[631.0, 566.0]], ..Default::default() };
+    let parallel = |a: f64| VanishingPoint {
+        target: VanishTarget::Parallel { angle_deg: a },
+        handle: [-8_415_698.0, -4_980_577.0],
+        guides: vec![[631.0, 566.0]],
+        ..Default::default()
+    };
     let point = VanishingPoint { snap: false, target: VanishTarget::Point([400.0, -120.5]), handle: [400.0, -120.5], guides: Vec::new() };
     SpecialRulers {
         rulers: vec![

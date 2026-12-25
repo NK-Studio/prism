@@ -16,14 +16,7 @@ fn visible(bytes: &[u8]) -> Result<Vec<u32>, &'static str> {
     if count > MAX_SUT_DISPLAY_ITEMS || count.checked_mul(4).and_then(|n| n.checked_add(12)) != Some(bytes.len()) {
         return Err("invalid item count or length");
     }
-    bytes
-        .get(12..)
-        .ok_or("missing payload")?
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|chunk| Ok(u32::from_be_bytes(*chunk)))
-        .collect()
+    bytes.get(12..).ok_or("missing payload")?.as_chunks::<4>().0.iter().map(|chunk| Ok(u32::from_be_bytes(*chunk))).collect()
 }
 
 pub(super) fn read(node: &Row, row: &Row, warnings: &mut Vec<String>, notes: &mut Vec<String>) -> SutBrushMetadata {

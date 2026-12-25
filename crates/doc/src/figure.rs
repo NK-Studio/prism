@@ -309,11 +309,7 @@ pub fn standing_figure() -> Figure {
             vec![j(
                 &format!("{side}arm_bb_"),
                 [s * 15.0, -1.0, 0.0],
-                vec![j(
-                    &format!("{side}forearm_bb_"),
-                    [0.0, -27.0, 0.0],
-                    vec![j(&format!("{side}hand_bb_"), [0.0, -24.0, 0.0], fingers(side, s))],
-                )],
+                vec![j(&format!("{side}forearm_bb_"), [0.0, -27.0, 0.0], vec![j(&format!("{side}hand_bb_"), [0.0, -24.0, 0.0], fingers(side, s))])],
             )],
         )
     };
@@ -354,7 +350,10 @@ mod tests {
             assert!(f.root.find(name).is_some(), "{name}");
         }
         assert_eq!(f.root.walk().len(), 67, "as many joints as a CLIP STUDIO figure");
-        assert_eq!(f.root.path_to("leftforearm_bb_").unwrap(), ["root_group_", "hips_bb_", "spine_bb_", "spine1_bb_", "spine2_bb_", "leftshoulder_bb_", "leftarm_bb_", "leftforearm_bb_"]);
+        assert_eq!(
+            f.root.path_to("leftforearm_bb_").unwrap(),
+            ["root_group_", "hips_bb_", "spine_bb_", "spine1_bb_", "spine2_bb_", "leftshoulder_bb_", "leftarm_bb_", "leftforearm_bb_"]
+        );
         assert!(f.root.path_to("tail_bb_").is_none());
     }
 

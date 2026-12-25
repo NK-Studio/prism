@@ -86,7 +86,11 @@ fn numbers<const N: usize>(node: roxmltree::Node, attr: &str) -> Result<[f64; N]
     let mut out = [0.0; N];
     let mut parts = text.split_ascii_whitespace();
     for v in &mut out {
-        *v = parts.next().and_then(|p| p.parse::<f64>().ok()).filter(|v| v.is_finite() && v.abs() <= 1e6).ok_or_else(|| format!("pose joint `{attr}` is not {N} numbers"))?;
+        *v = parts
+            .next()
+            .and_then(|p| p.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && v.abs() <= 1e6)
+            .ok_or_else(|| format!("pose joint `{attr}` is not {N} numbers"))?;
     }
     if parts.next().is_some() {
         return Err(format!("pose joint `{attr}` is not {N} numbers"));
@@ -274,7 +278,11 @@ mod tests {
                 3.0 * x
             )
         };
-        let xml = format!(r#"<pose><node name="hips_bb_" rotquat="1 0 0 0" trans="0 90 0">{}{}</node></pose>"#, side("left", 1.0, "1 0 0 0"), side("right", -1.0, "0 1 0 0"));
+        let xml = format!(
+            r#"<pose><node name="hips_bb_" rotquat="1 0 0 0" trans="0 90 0">{}{}</node></pose>"#,
+            side("left", 1.0, "1 0 0 0"),
+            side("right", -1.0, "0 1 0 0")
+        );
         let f = read_pep(xml.as_bytes()).unwrap();
         assert_eq!(f.root.find("rightshoulder_bb_").unwrap().offset, [-2.0, 10.0, 0.0], "the shoulder hangs off the torso: as stored");
         assert_eq!(f.root.find("righthandthumb1_bb_").unwrap().offset, [-1.5, 1.0, -2.0]);
@@ -357,7 +365,10 @@ mod tests {
         // Too deep, and too many joints.
         let deep = format!("<pose>{}{}</pose>", r#"<node name="j" rotquat="1 0 0 0" trans="0 1 0">"#.repeat(MAX_DEPTH + 3), "</node>".repeat(MAX_DEPTH + 3));
         assert!(read_pep(deep.as_bytes()).is_err());
-        let wide = format!(r#"<pose><node name="r" rotquat="1 0 0 0" trans="0 0 0">{}</node></pose>"#, r#"<node name="c" rotquat="1 0 0 0" trans="0 1 0"/>"#.repeat(MAX_JOINTS + 1));
+        let wide = format!(
+            r#"<pose><node name="r" rotquat="1 0 0 0" trans="0 0 0">{}</node></pose>"#,
+            r#"<node name="c" rotquat="1 0 0 0" trans="0 1 0"/>"#.repeat(MAX_JOINTS + 1)
+        );
         assert!(read_pep(wide.as_bytes()).is_err());
         // A zero quaternion becomes the identity rather than an error.
         let zero = r#"<pose><node name="a" rotquat="0 0 0 0" trans="0 0 0"/></pose>"#;

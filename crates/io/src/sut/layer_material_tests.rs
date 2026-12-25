@@ -67,8 +67,16 @@ fn tables() -> Vec<Table> {
             ],
         ),
         ("Mipmap", vec!["MainId", "CanvasId", "LayerId", "MipmapCount", "BaseMipmapInfo"], vec![vec![int(5), int(0), int(4), int(1), int(6)]]),
-        ("MipmapInfo", vec!["MainId", "CanvasId", "LayerId", "ThisScale", "Offscreen", "NextIndex"], vec![vec![int(6), int(0), int(4), int(100), int(7), int(0)]]),
-        ("Offscreen", vec!["MainId", "CanvasId", "LayerId", "Attribute", "BlockData"], vec![vec![int(7), int(0), int(4), Value::Blob(attr), Value::Blob(blocks)]]),
+        (
+            "MipmapInfo",
+            vec!["MainId", "CanvasId", "LayerId", "ThisScale", "Offscreen", "NextIndex"],
+            vec![vec![int(6), int(0), int(4), int(100), int(7), int(0)]],
+        ),
+        (
+            "Offscreen",
+            vec!["MainId", "CanvasId", "LayerId", "Attribute", "BlockData"],
+            vec![vec![int(7), int(0), int(4), Value::Blob(attr), Value::Blob(blocks)]],
+        ),
         (
             "SpecialRulerManager",
             vec!["MainId", "LayerId", "FirstPerspective", "FirstParallel", "FirstConcentricCircle"],
@@ -238,4 +246,3 @@ fn local_isometric_ruler_and_grid() {
     let tile = grid.layers[0].image.as_ref().unwrap().tile();
     assert_eq!((grid.width, grid.height, tile.width, tile.height), (429, 259, 428, 258));
 }
-

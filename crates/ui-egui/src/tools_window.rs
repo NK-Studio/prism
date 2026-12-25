@@ -103,9 +103,9 @@ pub fn drop_target_at(p: Pos2, work: Rect, right_edge: f32, panels_edge: Option<
 /// Is `p` where a vertical panel (Tools, Tool Sliders) docks beside the panel groups, whose left
 /// edge is `panels_edge`: just left of it or a little into the groups, within the work area?
 pub fn near_panels_edge(p: Pos2, work: Rect, panels_edge: Option<f32>) -> bool {
-    panels_edge.filter(|x| x.is_finite()).is_some_and(|x| {
-        p.is_finite() && work.is_finite() && work.y_range().contains(p.y) && (x - PANELS_ZONE_IN..=x + PANELS_ZONE_OUT).contains(&p.x)
-    })
+    panels_edge
+        .filter(|x| x.is_finite())
+        .is_some_and(|x| p.is_finite() && work.is_finite() && work.y_range().contains(p.y) && (x - PANELS_ZONE_IN..=x + PANELS_ZONE_OUT).contains(&p.x))
 }
 
 /// The floating window's top-left `pos`, kept where its title strip can still be grabbed in
@@ -215,50 +215,43 @@ pub fn floating(app: &mut PrismApp, ctx: &egui::Context) {
     let screen = ctx.content_rect();
     let geo = crate::panels::toolbar_geometry(app, &t, (screen.height() - TITLE_H - 40.0).max(0.0));
     let pos = sane_pos(app.ui.tools.pos, geo.width, screen);
-    let frame = egui::Frame::NONE
-        .fill(t.chrome)
-        .stroke(Stroke::new(1.0, t.card_border))
-        .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
+    let frame =
+        egui::Frame::NONE.fill(t.chrome).stroke(Stroke::new(1.0, t.card_border)).shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
     let mut close = false;
-    egui::Area::new(egui::Id::new("tools-floating"))
-        .order(egui::Order::Middle)
-        .current_pos(pos)
-        .movable(false)
-        .constrain(false)
-        .show(ctx, |ui| {
-            frame.show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                let (strip, grip) = ui.allocate_exact_size(vec2(geo.width, TITLE_H), Sense::drag());
-                ui.painter().rect_filled(strip, 0.0, t.tab_strip);
-                grip.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, tl!("Tools")));
-                let locked = app.session.prefs().workspace_locked;
-                let grip = if locked { grip } else { grip.on_hover_cursor(egui::CursorIcon::Grab) };
-                if grip.drag_started_by(egui::PointerButton::Primary)
-                    && let Some(p) = grip.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.press_origin()))
-                {
-                    begin_drag(app, ui.ctx(), p - strip.min);
-                }
-                // « switches between one and two columns; × closes (Window › Tools reopens).
-                let cell = vec2(TITLE_H, TITLE_H);
-                let x_rect = Rect::from_min_size(pos2(strip.right() - TITLE_H - 1.0, strip.top()), cell);
-                let c_rect = Rect::from_min_size(pos2(x_rect.left() - TITLE_H, strip.top()), cell);
-                let chev = ui.interact(c_rect, egui::Id::new("tools-floating-columns"), Sense::click()).on_hover_text(tl!("Toolbar"));
-                chev.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Toolbar")));
-                let shut = ui.interact(x_rect, egui::Id::new("tools-floating-close"), Sense::click()).on_hover_text(tl!("Close"));
-                shut.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Close")));
-                let tint = |r: &egui::Response| if r.hovered() { t.text } else { t.text_faint };
-                crate::icons::paint(ui, c_rect, if geo.double { "chevrons-left" } else { "chevrons-right" }, 10.0, tint(&chev));
-                crate::icons::paint(ui, x_rect, "x", 10.0, tint(&shut));
-                if chev.clicked() {
-                    app.ui.panels.toolbar_double = !geo.double;
-                }
-                close = shut.clicked();
-                egui::Frame::NONE.inner_margin(egui::Margin::symmetric(geo.margin, 6)).show(ui, |ui| {
-                    ui.set_width(geo.width - 2.0 * f32::from(geo.margin));
-                    crate::panels::toolbar_body(app, ui, &geo, false);
-                });
+    egui::Area::new(egui::Id::new("tools-floating")).order(egui::Order::Middle).current_pos(pos).movable(false).constrain(false).show(ctx, |ui| {
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let (strip, grip) = ui.allocate_exact_size(vec2(geo.width, TITLE_H), Sense::drag());
+            ui.painter().rect_filled(strip, 0.0, t.tab_strip);
+            grip.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, tl!("Tools")));
+            let locked = app.session.prefs().workspace_locked;
+            let grip = if locked { grip } else { grip.on_hover_cursor(egui::CursorIcon::Grab) };
+            if grip.drag_started_by(egui::PointerButton::Primary)
+                && let Some(p) = grip.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.press_origin()))
+            {
+                begin_drag(app, ui.ctx(), p - strip.min);
+            }
+            // « switches between one and two columns; × closes (Window › Tools reopens).
+            let cell = vec2(TITLE_H, TITLE_H);
+            let x_rect = Rect::from_min_size(pos2(strip.right() - TITLE_H - 1.0, strip.top()), cell);
+            let c_rect = Rect::from_min_size(pos2(x_rect.left() - TITLE_H, strip.top()), cell);
+            let chev = ui.interact(c_rect, egui::Id::new("tools-floating-columns"), Sense::click()).on_hover_text(tl!("Toolbar"));
+            chev.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Toolbar")));
+            let shut = ui.interact(x_rect, egui::Id::new("tools-floating-close"), Sense::click()).on_hover_text(tl!("Close"));
+            shut.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Close")));
+            let tint = |r: &egui::Response| if r.hovered() { t.text } else { t.text_faint };
+            crate::icons::paint(ui, c_rect, if geo.double { "chevrons-left" } else { "chevrons-right" }, 10.0, tint(&chev));
+            crate::icons::paint(ui, x_rect, "x", 10.0, tint(&shut));
+            if chev.clicked() {
+                app.ui.panels.toolbar_double = !geo.double;
+            }
+            close = shut.clicked();
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(geo.margin, 6)).show(ui, |ui| {
+                ui.set_width(geo.width - 2.0 * f32::from(geo.margin));
+                crate::panels::toolbar_body(app, ui, &geo, false);
             });
         });
+    });
     if close {
         app.ui.panels.toolbar = false;
     }

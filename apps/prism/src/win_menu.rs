@@ -217,7 +217,15 @@ mod tests {
     /// Three titles side by side; the File menu (0) is up and the pointer rests on its title.
     fn watch() -> Watch {
         let title = |i: f32| egui::Rect::from_min_size(egui::pos2(i * 50.0, 0.0), egui::vec2(50.0, 20.0));
-        Watch { titles: vec![title(0.0), title(1.0), title(2.0)], index: 0, switch: None, left: false, right: false, open: 0, pointer: Some(egui::pos2(20.0, 10.0)) }
+        Watch {
+            titles: vec![title(0.0), title(1.0), title(2.0)],
+            index: 0,
+            switch: None,
+            left: false,
+            right: false,
+            open: 0,
+            pointer: Some(egui::pos2(20.0, 10.0)),
+        }
     }
 
     #[test]

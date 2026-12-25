@@ -352,9 +352,7 @@ impl Sink {
         let (width, height) = (self.out_w as u32, self.out_h as u32);
         let reduced = self.width.max(self.height) as f32 / self.out_w.max(self.out_h).max(1) as f32;
         match self.sums {
-            None => {
-                MaterialRaster { width, height, alpha: self.alpha, gray: self.gray, reduced, color: false, rgb: self.rgb }
-            }
+            None => MaterialRaster { width, height, alpha: self.alpha, gray: self.gray, reduced, color: false, rgb: self.rgb },
             Some((sa, sga, count)) => {
                 let alpha = sa.iter().zip(&count).map(|(a, n)| (a / u64::from((*n).max(1))) as u8).collect();
                 let gray = self.gray.map(|_| sga.iter().zip(&sa).map(|(ga, a)| if *a == 0 { 0 } else { (ga / a) as u8 }).collect());

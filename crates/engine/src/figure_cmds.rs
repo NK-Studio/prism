@@ -7,9 +7,9 @@ use crate::commands::{CommandSpec, layer_param};
 use crate::{EngineError, Result, Session};
 use prism_algo::figure3d::{self, RenderOptions};
 use prism_doc::figure::{Figure, FigureScene, MAX_FIGURES, standing_figure};
-use prism_io::sut::pose::{HandPose, Pose};
 use prism_doc::{Document, Layer, LayerContent, LayerId};
 use prism_geom::Rect;
+use prism_io::sut::pose::{HandPose, Pose};
 use serde_json::{Value, json};
 
 const NEW: &str = "layer.figure.new";
@@ -47,7 +47,8 @@ fn allowed(doc: &Document) -> Rect {
 pub(crate) fn render_into(doc: &Document, layer: &mut Layer, draft: bool) -> Result<()> {
     let Some(scene) = &layer.figure else { return Err(EngineError::Other("not a 3D figure layer".into())) };
     let models = crate::figure_models::models_of(scene).map_err(EngineError::Other)?;
-    let surface = figure3d::render(scene, &models, doc.pixel_format(), allowed(doc), RenderOptions { draft }, &prism_raster::Interrupt::NONE).map_err(EngineError::Other)?;
+    let surface = figure3d::render(scene, &models, doc.pixel_format(), allowed(doc), RenderOptions { draft }, &prism_raster::Interrupt::NONE)
+        .map_err(EngineError::Other)?;
     layer.content = LayerContent::Raster(surface);
     layer.fill_cache = None;
     Ok(())
@@ -63,7 +64,11 @@ fn flag(p: &Value, key: &str, cmd: &str) -> Result<bool> {
 fn number(p: &Value, key: &str, cmd: &str, range: std::ops::RangeInclusive<f64>) -> Result<Option<f64>> {
     match p.get(key) {
         None => Ok(None),
-        Some(v) => v.as_f64().filter(|v| v.is_finite() && range.contains(v)).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a number in {}..{}", range.start(), range.end()))),
+        Some(v) => v
+            .as_f64()
+            .filter(|v| v.is_finite() && range.contains(v))
+            .map(Some)
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be a number in {}..{}", range.start(), range.end()))),
     }
 }
 
@@ -81,7 +86,12 @@ fn numbers<const N: usize>(p: &Value, key: &str, cmd: &str, limit: f64) -> Resul
 fn text<'a>(p: &'a Value, key: &str, cmd: &str) -> Result<Option<&'a str>> {
     match p.get(key) {
         None => Ok(None),
-        Some(v) => v.as_str().map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= 255).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a non-empty string"))),
+        Some(v) => v
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().count() <= 255)
+            .map(Some)
+            .ok_or_else(|| bad(cmd, format!("`{key}` must be a non-empty string"))),
     }
 }
 
@@ -105,7 +115,8 @@ fn poses_from(p: &Value, cmd: &str) -> Result<Vec<Pose>> {
         ids.push(u);
     }
     if let Some(v) = p.get("uuids") {
-        let a = v.as_array().filter(|a| !a.is_empty() && a.len() <= MAX_FIGURES).ok_or_else(|| bad(cmd, format!("`uuids` must list 1..{MAX_FIGURES} pose ids")))?;
+        let a =
+            v.as_array().filter(|a| !a.is_empty() && a.len() <= MAX_FIGURES).ok_or_else(|| bad(cmd, format!("`uuids` must list 1..{MAX_FIGURES} pose ids")))?;
         for u in a {
             ids.push(u.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| bad(cmd, "`uuids` must be pose id strings"))?);
         }
@@ -196,7 +207,11 @@ fn edit_scene(s: &mut Session, p: &Value, cmd: &str, label: &str, f: impl FnOnce
 fn figure_index(p: &Value, scene_len: usize, cmd: &str) -> Result<usize> {
     match p.get("figure") {
         None => Ok(0),
-        Some(v) => v.as_u64().and_then(|i| usize::try_from(i).ok()).filter(|i| *i < scene_len).ok_or_else(|| bad(cmd, format!("`figure` must be an index below {scene_len}"))),
+        Some(v) => v
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < scene_len)
+            .ok_or_else(|| bad(cmd, format!("`figure` must be an index below {scene_len}"))),
     }
 }
 
@@ -310,34 +325,34 @@ fn set_joint(s: &mut Session, p: &Value) -> Result<Value> {
             let axis = match b.get("axis") {
                 Some(Value::String(v)) if v == "view" => Axis::View,
                 Some(Value::String(v)) if v == "bone" => Axis::Bone,
-                Some(_) => Axis::World(numbers::<3>(b, "axis", JOINT, 1e6)?.ok_or_else(|| bad(JOINT, "`rotateBy.axis` must be [x, y, z], \"view\" or \"bone\""))?),
+                Some(_) => {
+                    Axis::World(numbers::<3>(b, "axis", JOINT, 1e6)?.ok_or_else(|| bad(JOINT, "`rotateBy.axis` must be [x, y, z], \"view\" or \"bone\""))?)
+                }
                 None => return Err(bad(JOINT, "`rotateBy.axis` is required")),
             };
             Some((axis, degrees))
         }
         None => None,
     };
-    edit_scene(s, p, JOINT, "Pose Joint", |scene| {
-        match (rotation, turn) {
-            (Some(q), _) => {
-                let f = scene.figures.get_mut(i).ok_or_else(|| bad(JOINT, "no such figure"))?;
-                let j = f.root.find_mut(&joint).ok_or_else(|| bad(JOINT, format!("the figure has no joint {joint:?}")))?;
-                if q.iter().map(|v| v * v).sum::<f64>() < 1e-12 {
-                    return Err(bad(JOINT, "`rotation` must not be zero"));
-                }
-                j.rotation = prism_doc::figure::normalize_quat(q);
-                Ok(())
+    edit_scene(s, p, JOINT, "Pose Joint", |scene| match (rotation, turn) {
+        (Some(q), _) => {
+            let f = scene.figures.get_mut(i).ok_or_else(|| bad(JOINT, "no such figure"))?;
+            let j = f.root.find_mut(&joint).ok_or_else(|| bad(JOINT, format!("the figure has no joint {joint:?}")))?;
+            if q.iter().map(|v| v * v).sum::<f64>() < 1e-12 {
+                return Err(bad(JOINT, "`rotation` must not be zero"));
             }
-            (None, Some((axis, degrees))) => {
-                let axis = match axis {
-                    Axis::World(a) => a,
-                    Axis::View => figure3d::view_axis(scene).ok_or_else(|| bad(JOINT, "invalid camera"))?,
-                    Axis::Bone => figure3d::bone_axis(scene, i, &joint).ok_or_else(|| bad(JOINT, format!("{joint:?} has no bone to twist about")))?,
-                };
-                figure3d::rotate_joint(scene, i, &joint, axis, degrees).map_err(|e| bad(JOINT, e))
-            }
-            (None, None) => Err(bad(JOINT, "pass `rotation` or `rotateBy`")),
+            j.rotation = prism_doc::figure::normalize_quat(q);
+            Ok(())
         }
+        (None, Some((axis, degrees))) => {
+            let axis = match axis {
+                Axis::World(a) => a,
+                Axis::View => figure3d::view_axis(scene).ok_or_else(|| bad(JOINT, "invalid camera"))?,
+                Axis::Bone => figure3d::bone_axis(scene, i, &joint).ok_or_else(|| bad(JOINT, format!("{joint:?} has no bone to twist about")))?,
+            };
+            figure3d::rotate_joint(scene, i, &joint, axis, degrees).map_err(|e| bad(JOINT, e))
+        }
+        (None, None) => Err(bad(JOINT, "pass `rotation` or `rotateBy`")),
     })
 }
 
@@ -424,7 +439,10 @@ fn locked_fingers(p: &Value, cmd: &str) -> Result<[bool; 5]> {
         Some(Value::Array(list)) => {
             for v in list {
                 let name = v.as_str().ok_or_else(|| bad(cmd, "`locked` lists finger names"))?;
-                let i = DIGITS.iter().position(|d| d.eq_ignore_ascii_case(name)).ok_or_else(|| bad(cmd, format!("unknown finger {name:?} (thumb, index, middle, ring, pinky)")))?;
+                let i = DIGITS
+                    .iter()
+                    .position(|d| d.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| bad(cmd, format!("unknown finger {name:?} (thumb, index, middle, ring, pinky)")))?;
                 if let Some(l) = locked.get_mut(i) {
                     *l = true;
                 }
@@ -441,8 +459,16 @@ pub(crate) fn import_model(s: &mut Session, p: &Value) -> Result<Value> {
     let (bytes, _) = crate::preset_import_cmds::file_bytes_with_limit(p, MODEL, ".vrm, .glb or .gltf file", prism_io::model::MAX_FILE as u64)?;
     let file_name = match (text(p, "fileName", MODEL)?, &path) {
         (Some(n), _) => n.chars().take(prism_doc::figure::MAX_NAME).collect(),
-        (None, Some(path)) => path.file_name().map_or_else(|| "character.vrm".into(), |n| n.to_string_lossy().chars().take(prism_doc::figure::MAX_NAME).collect()),
-        (None, None) => if prism_io::model::is_glb(&bytes) { "character.vrm".into() } else { "character.gltf".into() },
+        (None, Some(path)) => {
+            path.file_name().map_or_else(|| "character.vrm".into(), |n| n.to_string_lossy().chars().take(prism_doc::figure::MAX_NAME).collect())
+        }
+        (None, None) => {
+            if prism_io::model::is_glb(&bytes) {
+                "character.vrm".into()
+            } else {
+                "character.gltf".into()
+            }
+        }
     };
     // A `.gltf` keeping its data beside it is inlined, so the figure carries everything.
     let bytes = prism_io::model::self_contained(&bytes, path.as_deref().and_then(std::path::Path::parent)).map_err(|e| bad(MODEL, e))?;
@@ -498,7 +524,12 @@ fn skeleton_extent(f: &Figure) -> f64 {
 fn figure_at(s: &Session, p: &Value, pt: [f64; 2]) -> Result<Option<usize>> {
     let id = layer_param(s, p)?;
     let st = s.active().ok_or(EngineError::NoDocument)?;
-    Ok(joints(&st.doc, id).into_iter().map(|j| (j.figure, (j.doc[0] - pt[0]).hypot(j.doc[1] - pt[1]))).filter(|(_, d)| d.is_finite()).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(f, _)| f))
+    Ok(joints(&st.doc, id)
+        .into_iter()
+        .map(|j| (j.figure, (j.doc[0] - pt[0]).hypot(j.doc[1] - pt[1])))
+        .filter(|(_, d)| d.is_finite())
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(f, _)| f))
 }
 
 /// CLIP STUDIO's hand pose materials: pose the hands of a figure layer's figures.
@@ -705,7 +736,13 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             new_layer
         ),
-        spec!(ADD, "Add Pose to 3D Figure Layer", r#"{"layer":id?,"uuid":pose id?|"path"?|"data"?,"root"?} (another figure, placed by its own pose)"#, has_figure, add_pose),
+        spec!(
+            ADD,
+            "Add Pose to 3D Figure Layer",
+            r#"{"layer":id?,"uuid":pose id?|"path"?|"data"?,"root"?} (another figure, placed by its own pose)"#,
+            has_figure,
+            add_pose
+        ),
         spec!(REMOVE, "Remove Figure", r#"{"layer":id?,"figure":index}"#, has_figure, remove_figure),
         spec!(
             CAMERA,
@@ -714,7 +751,13 @@ pub fn specs() -> Vec<CommandSpec> {
             has_figure,
             set_camera
         ),
-        spec!(FRAME, "Frame 3D Figures", r#"{"layer":id?,"faceFront":bool=false} (aim at every figure, 80% of the canvas height, centred)"#, has_figure, frame_cmd),
+        spec!(
+            FRAME,
+            "Frame 3D Figures",
+            r#"{"layer":id?,"faceFront":bool=false} (aim at every figure, 80% of the canvas height, centred)"#,
+            has_figure,
+            frame_cmd
+        ),
         spec!(
             JOINT,
             "Pose Joint",
@@ -757,7 +800,13 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             import_model
         ),
-        spec!(RESET, "Reset Pose", r#"{"layer":id?,"figure":index? (default every figure)} (Prism's standing pose where the figure stands)"#, has_figure, reset),
+        spec!(
+            RESET,
+            "Reset Pose",
+            r#"{"layer":id?,"figure":index? (default every figure)} (Prism's standing pose where the figure stands)"#,
+            has_figure,
+            reset
+        ),
         spec!(LOOK, "3D Figure Look", r##"{"layer":id?,"color":"#rrggbb"|[r,g,b]?,"outline":bool?,"outlineWidth":0..64?}"##, has_figure, set_look),
         spec!(RASTERIZE, "3D Figure", r#"{"layer":id?} (keep the pixels, drop the figures)"#, has_figure, rasterize),
     ]

@@ -127,7 +127,10 @@ fn placement(ctx: &Context) -> (egui::Vec2, f32) {
 /// Remember where the bar's titles are (after the bar is drawn).
 pub(crate) fn record_titles(ctx: &Context, buttons: &[egui::Response]) {
     let (origin, scale) = placement(ctx);
-    let titles = Titles { rects: buttons.iter().map(|b| b.rect.translate(origin) * scale).collect(), ids: buttons.iter().map(egui::Popup::default_response_id).collect() };
+    let titles = Titles {
+        rects: buttons.iter().map(|b| b.rect.translate(origin) * scale).collect(),
+        ids: buttons.iter().map(egui::Popup::default_response_id).collect(),
+    };
     ctx.data_mut(|d| d.insert_temp(titles_key(), titles));
 }
 

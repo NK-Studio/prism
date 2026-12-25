@@ -21,7 +21,11 @@ fn white_icons() -> &'static HashMap<&'static str, Arc<[u8]>> {
             .map(|(name, bytes)| {
                 let svg = String::from_utf8_lossy(bytes).replace("currentColor", "#ffffff");
                 // Lucide's 2 px stroke is heavy at toolbar sizes; the tool glyphs carry their own weights.
-                let svg = if name.starts_with("tool-") || name.starts_with("opt-") || name.starts_with("layers-") { svg } else { svg.replace("stroke-width=\"2\"", "stroke-width=\"1.75\"") };
+                let svg = if name.starts_with("tool-") || name.starts_with("opt-") || name.starts_with("layers-") {
+                    svg
+                } else {
+                    svg.replace("stroke-width=\"2\"", "stroke-width=\"1.75\"")
+                };
                 (*name, Arc::from(svg.into_bytes().into_boxed_slice()))
             })
             .collect()

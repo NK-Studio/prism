@@ -387,7 +387,8 @@ fn focus_passing_between_prism_windows_keeps_the_floating_level() {
             assert_eq!(window_level(&a, ui.ctx()), want, "at {time}s");
             sync_window_level(&a, ui.ctx());
         });
-        level_commands.extend(output.viewport_output[&ViewportId::ROOT].commands.iter().filter(|c| matches!(c, egui::ViewportCommand::WindowLevel(_))).cloned());
+        level_commands
+            .extend(output.viewport_output[&ViewportId::ROOT].commands.iter().filter(|c| matches!(c, egui::ViewportCommand::WindowLevel(_))).cloned());
         output.textures_delta.clear();
     }
     assert_eq!(
@@ -660,9 +661,9 @@ fn a_dragged_window_follows_the_os_pointer() {
         raw.viewports.insert(raw.viewport_id, Default::default());
         let mut out = ctx.run_ui(raw, |ui| move_window(ui.ctx(), 1, screen));
         out.textures_delta.clear();
-        out.viewport_output.get(&viewport(Some(1))).and_then(|v| {
-            v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p * desktop_scale(&ctx)) } else { None })
-        })
+        out.viewport_output
+            .get(&viewport(Some(1)))
+            .and_then(|v| v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p * desktop_scale(&ctx)) } else { None }))
     };
     // The OS pointer 60 right and 30 down of the grab: the window moves by exactly that.
     assert_eq!(moved_to(false, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(460.0, 330.0)));
@@ -677,7 +678,15 @@ fn a_dragged_window_follows_the_os_pointer() {
 /// frame, Windows' late moves bounced it between two spots forever.
 #[test]
 fn an_open_window_is_not_moved_to_its_recorded_frame() {
-    let mut window = DocWindow { size: Some([800.0, 600.0]), id: 3, document: 0, view: View::default(), open: true, kind: DocWindowKind::Detached, position: Some([585.0, 534.0]) };
+    let mut window = DocWindow {
+        size: Some([800.0, 600.0]),
+        id: 3,
+        document: 0,
+        view: View::default(),
+        open: true,
+        kind: DocWindowKind::Detached,
+        position: Some([585.0, 534.0]),
+    };
     let built = |window: &DocWindow, open: bool| {
         let ctx = Context::default();
         let mut raw = egui::RawInput::default();

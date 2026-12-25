@@ -42,7 +42,6 @@ fn kind_of(fields: &Map<String, Value>) -> &str {
     fields.get("__adjust").and_then(Value::as_str).unwrap_or_default()
 }
 
-
 /// Curves and Levels have the Set Black / Gray / White Point eyedroppers (the armed one in
 /// `__curvePicker`, the settings it edits in `__curvePickerBase`).
 fn has_pickers(fields: &Map<String, Value>) -> bool {
@@ -497,7 +496,8 @@ mod tests {
     fn every_adjustment_dialog_has_photoshops_layout_and_reset() {
         use egui_kittest::kittest::Queryable;
         for kind in adjust_editors::KINDS {
-            let mut h = Harness::builder().with_size(egui::vec2(1200.0, 1000.0)).build_ui_state(|ui, app| crate::dialogs::show(app, ui.ctx()), app_with_image());
+            let mut h =
+                Harness::builder().with_size(egui::vec2(1200.0, 1000.0)).build_ui_state(|ui, app| crate::dialogs::show(app, ui.ctx()), app_with_image());
             PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
             open(h.state_mut(), &format!("{PREFIX}{kind}")).unwrap();
             h.run_steps(2);

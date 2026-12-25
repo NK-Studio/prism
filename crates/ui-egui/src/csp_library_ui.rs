@@ -315,7 +315,12 @@ pub fn imported(app: &mut PrismApp, v: &Value) {
 
 /// The listed materials `keep` accepts, by id.
 fn ids_of(app: &PrismApp, keep: fn(&Value) -> bool) -> Vec<String> {
-    app.ui.csp_library.listing.as_ref().map(|l| materials(l).filter(|b| keep(b)).filter_map(|b| b["uuid"].as_str().map(str::to_string)).collect()).unwrap_or_default()
+    app.ui
+        .csp_library
+        .listing
+        .as_ref()
+        .map(|l| materials(l).filter(|b| keep(b)).filter_map(|b| b["uuid"].as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
 }
 
 fn import_selected(app: &mut PrismApp) {
@@ -323,7 +328,8 @@ fn import_selected(app: &mut PrismApp) {
     if selected.is_empty() {
         return;
     }
-    let (layer_ids, action_ids, gradient_ids, color_set_ids) = (ids_of(app, is_layer), ids_of(app, is_action), ids_of(app, is_gradient), ids_of(app, is_color_set));
+    let (layer_ids, action_ids, gradient_ids, color_set_ids) =
+        (ids_of(app, is_layer), ids_of(app, is_action), ids_of(app, is_gradient), ids_of(app, is_color_set));
     let pose_ids = ids_of(app, is_pose);
     let (poses, selected): (Vec<String>, Vec<String>) = selected.into_iter().partition(|id| pose_ids.contains(id));
     if !poses.is_empty() {
@@ -543,7 +549,11 @@ fn apply_hand_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) 
     let on_figure = cmd == "layer.figure.applyHandPose";
     match app.run(cmd, p) {
         Ok(_) => {
-            app.ui.status = if on_figure { tl!("Posed the hands; refine fingers with the Move tool").to_string() } else { tl!("Added a 3D figure layer with this hand pose").to_string() };
+            app.ui.status = if on_figure {
+                tl!("Posed the hands; refine fingers with the Move tool").to_string()
+            } else {
+                tl!("Added a 3D figure layer with this hand pose").to_string()
+            };
             app.ui.status_error = false;
             app.ui.csp_library.selected.retain(|id| !uuids.contains(id));
         }
@@ -841,7 +851,17 @@ fn header(app: &mut PrismApp, ui: &mut egui::Ui, t: &Tokens, action: &mut Action
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
         let count = |f: KindFilter| state.listing.as_ref().map_or(0, |l| materials(l).filter(|b| passes(state, f, l, b)).count());
-        let counts = [KindFilter::All, KindFilter::Brushes, KindFilter::SubTools, KindFilter::Layers, KindFilter::Actions, KindFilter::Gradients, KindFilter::ColorSets, KindFilter::Poses].map(count);
+        let counts = [
+            KindFilter::All,
+            KindFilter::Brushes,
+            KindFilter::SubTools,
+            KindFilter::Layers,
+            KindFilter::Actions,
+            KindFilter::Gradients,
+            KindFilter::ColorSets,
+            KindFilter::Poses,
+        ]
+        .map(count);
         let kinds = [
             (KindFilter::All, tl!("All")),
             (KindFilter::Brushes, tl!("Brushes")),
@@ -1346,7 +1366,15 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
         }
     }
     // Drag onto a canvas, or double-click: use it (see `use_material`).
-    let drag = MaterialDrag { uuid: uuid.to_string(), name: name.to_string(), layer: is_layer(b), action: is_action(b), gradient: is_gradient(b), color_set: is_color_set(b), pose: is_pose(b) };
+    let drag = MaterialDrag {
+        uuid: uuid.to_string(),
+        name: name.to_string(),
+        layer: is_layer(b),
+        action: is_action(b),
+        gradient: is_gradient(b),
+        color_set: is_color_set(b),
+        pose: is_pose(b),
+    };
     if ready && resp.dragged() {
         resp.dnd_set_drag_payload(drag.clone());
     }

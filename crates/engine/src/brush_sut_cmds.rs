@@ -126,7 +126,11 @@ fn settings(s: &mut Session, p: &Value) -> Result<Value> {
         } else if is_retained_key(key) && key != "PrismTextureScaleFactor" {
             Change::Number(match value {
                 Value::Null => None,
-                v => Some(v.as_f64().filter(|v| v.is_finite() && v.abs() <= MAX_SETTING_VALUE).ok_or_else(|| bad(cmd, "setting values must be finite numbers or null"))?),
+                v => Some(
+                    v.as_f64()
+                        .filter(|v| v.is_finite() && v.abs() <= MAX_SETTING_VALUE)
+                        .ok_or_else(|| bad(cmd, "setting values must be finite numbers or null"))?,
+                ),
             })
         } else {
             return Err(bad(cmd, "unknown sub-tool setting"));
@@ -137,15 +141,17 @@ fn settings(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(Value::Null) => Some(None),
         Some(v) => {
-            let g: CspGradient = serde_json::from_value(v.clone())
-                .map_err(|_| bad(cmd, r#"gradient is {"stops":[{"position":0..1,"color":"foreground"|"background"|{"rgb":[r,g,b]},"opacity":0..1,"curve":[[x,y],…]?},…]}"#))?;
+            let g: CspGradient = serde_json::from_value(v.clone()).map_err(|_| {
+                bad(cmd, r#"gradient is {"stops":[{"position":0..1,"color":"foreground"|"background"|{"rgb":[r,g,b]},"opacity":0..1,"curve":[[x,y],…]?},…]}"#)
+            })?;
             if !g.is_valid() {
                 return Err(bad(cmd, "a gradient needs 2 to 256 stops sorted by position, values in 0..1 and at most 64 curve points sorted by x"));
             }
             Some(Some(g))
         }
     };
-    let metadata = s.tools.presets.get_mut(i).and_then(|preset| preset.sut.as_mut()).ok_or_else(|| bad(cmd, "preset has no SUT settings; import its SUT again"))?;
+    let metadata =
+        s.tools.presets.get_mut(i).and_then(|preset| preset.sut.as_mut()).ok_or_else(|| bad(cmd, "preset has no SUT settings; import its SUT again"))?;
     for (key, change) in changes {
         match change {
             Change::Number(Some(v)) => {
@@ -272,11 +278,14 @@ mod tests {
         let p = s.tools.presets.iter().find(|p| p.name == "SUT sample").unwrap();
         assert_eq!(p.sut.as_ref().unwrap().parameters.len(), 1);
         // Every family's catalogued keys are settable, 32-bit colour channels included.
-        let r = s.execute("brush.sutSettings.set", json!({"name":"SUT sample","values":{"SelectCreateType":2,"TextEdgeColorRed":4294967295u32,"SpuitReferType":0}})).unwrap();
+        let r = s
+            .execute("brush.sutSettings.set", json!({"name":"SUT sample","values":{"SelectCreateType":2,"TextEdgeColorRed":4294967295u32,"SpuitReferType":0}}))
+            .unwrap();
         assert_eq!(r["values"]["TextEdgeColorRed"], json!(4294967295.0));
         assert_eq!(r["values"]["SelectCreateType"], json!(2.0));
         // Font names are text; gradients replace the stops; hostile ones change nothing.
-        let r = s.execute("brush.sutSettings.set", json!({"name":"SUT sample","values":{"TextFontName":" Noto Sans KR ","TextRubyFontName":"Meiryo"}})).unwrap();
+        let r =
+            s.execute("brush.sutSettings.set", json!({"name":"SUT sample","values":{"TextFontName":" Noto Sans KR ","TextRubyFontName":"Meiryo"}})).unwrap();
         assert_eq!(r["strings"], json!({"TextFontName":"Noto Sans KR","TextRubyFontName":"Meiryo"}));
         let stops = json!({"stops":[{"position":0.0,"color":"foreground","opacity":1.0,"curve":[[0.0,0.0],[1.0,0.0]]},{"position":1.0,"color":{"rgb":[1.0,0.5,0.0]},"opacity":0.5}]});
         let r = s.execute("brush.sutSettings.set", json!({"name":"SUT sample","gradient":stops})).unwrap();

@@ -47,8 +47,22 @@ impl Updater for FakeUpdater {
             current: prism_engine::build_info::VERSION.into(),
             notes_url: Some("https://example.com/notes".into()),
             notes: [
-                ("ko", ["업데이트가 올라오면 실행할 때마다 알려 줘요.", "소프트웨어 업데이트 창이 별도 창으로 떠서 어디로든 옮길 수 있어요.", "회전 보기 커서와 나침반이 Photoshop과 같아졌어요."]),
-                ("en", ["Prism tells you about an update at every launch.", "Software Update is a window of its own that you can move anywhere.", "Rotate View has Photoshop's cursor and compass."]),
+                (
+                    "ko",
+                    [
+                        "업데이트가 올라오면 실행할 때마다 알려 줘요.",
+                        "소프트웨어 업데이트 창이 별도 창으로 떠서 어디로든 옮길 수 있어요.",
+                        "회전 보기 커서와 나침반이 Photoshop과 같아졌어요.",
+                    ],
+                ),
+                (
+                    "en",
+                    [
+                        "Prism tells you about an update at every launch.",
+                        "Software Update is a window of its own that you can move anywhere.",
+                        "Rotate View has Photoshop's cursor and compass.",
+                    ],
+                ),
             ]
             .into_iter()
             .map(|(lang, lines)| (lang.to_string(), lines.iter().map(|l| l.to_string()).collect()))

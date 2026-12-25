@@ -24,7 +24,8 @@ fn closing(f: &Figure, side: Side, digit: &str) -> (f64, f64) {
     let p = palm(&f.root, side).unwrap();
     let knuckle = in_hand(f, side, &format!("{}hand{digit}1_bb_", side.prefix()));
     let tip = in_hand(f, side, &format!("{}hand{digit}4_bb_", side.prefix()));
-    let along = normalize_or(f.root.find(&format!("{}hand_bb_", side.prefix())).unwrap().children.iter().find(|c| c.name.contains("middle")).unwrap().offset, [0.0; 3]);
+    let along =
+        normalize_or(f.root.find(&format!("{}hand_bb_", side.prefix())).unwrap().children.iter().find(|c| c.name.contains("middle")).unwrap().offset, [0.0; 3]);
     let d = sub(tip, knuckle);
     (dot(d, p.normal), dot(normalize_or(d, [0.0; 3]), along))
 }
@@ -111,11 +112,27 @@ fn locked_fingers_keep_their_pose() {
 #[test]
 fn csp_style_fingers_curl_about_negative_z() {
     let j = |name: &str, offset: V3, children: Vec<Joint>| Joint { name: name.into(), rotation: [1.0, 0.0, 0.0, 0.0], offset, children };
-    let finger = |d: &str, base: V3| j(&format!("lefthand{d}1_bb_"), base, vec![j(&format!("lefthand{d}2_bb_"), [3.5, 0.0, 0.0], vec![j(&format!("lefthand{d}3_bb_"), [2.2, 0.0, 0.0], vec![j(&format!("lefthand{d}4_bb_"), [2.0, 0.0, 0.0], vec![])])])]);
+    let finger = |d: &str, base: V3| {
+        j(
+            &format!("lefthand{d}1_bb_"),
+            base,
+            vec![j(
+                &format!("lefthand{d}2_bb_"),
+                [3.5, 0.0, 0.0],
+                vec![j(&format!("lefthand{d}3_bb_"), [2.2, 0.0, 0.0], vec![j(&format!("lefthand{d}4_bb_"), [2.0, 0.0, 0.0], vec![])])],
+            )],
+        )
+    };
     let hand = j(
         "lefthand_bb_",
         [0.0, 0.0, 0.0],
-        vec![finger("thumb", [1.3, -1.1, 1.9]), finger("index", [6.6, 0.0, 1.5]), finger("middle", [6.6, 0.0, 0.0]), finger("ring", [6.3, 0.0, -1.5]), finger("pinky", [5.8, -0.4, -2.8])],
+        vec![
+            finger("thumb", [1.3, -1.1, 1.9]),
+            finger("index", [6.6, 0.0, 1.5]),
+            finger("middle", [6.6, 0.0, 0.0]),
+            finger("ring", [6.3, 0.0, -1.5]),
+            finger("pinky", [5.8, -0.4, -2.8]),
+        ],
     );
     let mut f = Figure { root: hand, ..Default::default() };
     set_hand(&mut f, Side::Left, &setup([0.0, 0.0, 1.0], Closed::Fist)).unwrap();
@@ -185,13 +202,34 @@ fn a_csp_hand_pose_closes_prisms_hands() {
     let curl = |deg: f64| axis_angle([0.0, 0.0, -1.0], deg.to_radians());
     let j = |name: &str, offset: V3, rotation: Q, children: Vec<Joint>| Joint { name: name.into(), rotation, offset, children };
     let finger = |d: &str, base: V3| {
-        j(&format!("lefthand{d}1_bb_"), base, curl(85.0), vec![j(&format!("lefthand{d}2_bb_"), [3.5, 0.0, 0.0], curl(100.0), vec![j(&format!("lefthand{d}3_bb_"), [2.2, 0.0, 0.0], curl(60.0), vec![j(&format!("lefthand{d}4_bb_"), [2.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], vec![])])])])
+        j(
+            &format!("lefthand{d}1_bb_"),
+            base,
+            curl(85.0),
+            vec![j(
+                &format!("lefthand{d}2_bb_"),
+                [3.5, 0.0, 0.0],
+                curl(100.0),
+                vec![j(
+                    &format!("lefthand{d}3_bb_"),
+                    [2.2, 0.0, 0.0],
+                    curl(60.0),
+                    vec![j(&format!("lefthand{d}4_bb_"), [2.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], vec![])],
+                )],
+            )],
+        )
     };
     let source = j(
         "lefthand_bb_",
         [0.0; 3],
         [1.0, 0.0, 0.0, 0.0],
-        vec![finger("thumb", [1.3, -1.1, 1.9]), finger("index", [6.6, 0.0, 1.5]), finger("middle", [6.6, 0.0, 0.0]), finger("ring", [6.3, 0.0, -1.5]), finger("pinky", [5.8, -0.4, -2.8])],
+        vec![
+            finger("thumb", [1.3, -1.1, 1.9]),
+            finger("index", [6.6, 0.0, 1.5]),
+            finger("middle", [6.6, 0.0, 0.0]),
+            finger("ring", [6.3, 0.0, -1.5]),
+            finger("pinky", [5.8, -0.4, -2.8]),
+        ],
     );
     let mut f = standing_figure();
     for side in [Side::Left, Side::Right] {
@@ -241,7 +279,11 @@ fn palm_bones_fold_into_the_knuckles() {
         "lefthand_bb_",
         [0.0; 3],
         id,
-        ["index", "middle", "ring", "pinky"].iter().map(|d| j(&format!("lefthand{d}0_bb_"), base(d), q0, vec![chain(d, q1)])).chain([j("lefthandthumb1_bb_", base("thumb"), id, vec![])]).collect(),
+        ["index", "middle", "ring", "pinky"]
+            .iter()
+            .map(|d| j(&format!("lefthand{d}0_bb_"), base(d), q0, vec![chain(d, q1)]))
+            .chain([j("lefthandthumb1_bb_", base("thumb"), id, vec![])])
+            .collect(),
     );
     // Without: the knuckle sits where the palm bone ends and turns by q0·q1.
     let without = j(

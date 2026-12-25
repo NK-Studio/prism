@@ -131,7 +131,10 @@ fn publish(root: &Path, args: &[&str]) -> Result<(), String> {
         eprintln!("  {key:<16} {name} ({} bytes)", bytes.len());
     }
     if platforms.is_empty() {
-        return Err(format!("no update packages for {version} in {} (expected prism-{version}-macos-*.app.zip or prism-{version}-windows-*.msi)", dist.display()));
+        return Err(format!(
+            "no update packages for {version} in {} (expected prism-{version}-macos-*.app.zip or prism-{version}-windows-*.msi)",
+            dist.display()
+        ));
     }
 
     let mut manifest = json!({
@@ -173,9 +176,8 @@ fn publish(root: &Path, args: &[&str]) -> Result<(), String> {
     };
     let pub_text = std::fs::read_to_string(&pub_path).map_err(|e| format!("{}: {e}", pub_path.display()))?;
     let pk = public_key_from_text(&pub_text).map_err(|e| format!("{}: {e}", pub_path.display()))?;
-    check_signature(&text, &sig, &pk).map_err(|e| {
-        format!("the secret key doesn't match {}: installed copies would refuse this feed ({e})", pub_path.display())
-    })?;
+    check_signature(&text, &sig, &pk)
+        .map_err(|e| format!("the secret key doesn't match {}: installed copies would refuse this feed ({e})", pub_path.display()))?;
     let stable = site.join("stable");
     std::fs::create_dir_all(&stable).map_err(|e| e.to_string())?;
     std::fs::write(stable.join("latest.json"), &text).map_err(|e| e.to_string())?;
@@ -347,11 +349,14 @@ mod tests {
         // Mistakes are errors here: Prism would cut or drop them silently.
         for bad in [
             r#"["1.0.0"]
-               en = [" padded "]"#.to_owned(),
+               en = [" padded "]"#
+                .to_owned(),
             r#"["1.0.0"]
-               en = [""]"#.to_owned(),
+               en = [""]"#
+                .to_owned(),
             r#"["1.0.0"]
-               EN = ["x"]"#.to_owned(),
+               EN = ["x"]"#
+                .to_owned(),
             format!("[\"1.0.0\"]\nen = [\"{}\"]", "x".repeat(MAX_NOTE_CHARS + 1)),
             format!("[\"1.0.0\"]\nen = [{}]", vec!["\"x\""; MAX_NOTE_LINES + 1].join(",")),
             "not toml [".to_owned(),
@@ -427,9 +432,18 @@ mod tests {
         std::fs::write(&other_pub, other_pk_text).unwrap();
         let args = |public: &Path| -> Vec<String> {
             [
-                "--site", site.to_str().unwrap(), "--dist", dist.to_str().unwrap(), "--version", "9.9.9",
-                "--changes", dir.join("changes.toml").to_str().unwrap(), "--secret", sk_path.to_str().unwrap(),
-                "--public", public.to_str().unwrap(),
+                "--site",
+                site.to_str().unwrap(),
+                "--dist",
+                dist.to_str().unwrap(),
+                "--version",
+                "9.9.9",
+                "--changes",
+                dir.join("changes.toml").to_str().unwrap(),
+                "--secret",
+                sk_path.to_str().unwrap(),
+                "--public",
+                public.to_str().unwrap(),
             ]
             .map(str::to_owned)
             .to_vec()

@@ -292,7 +292,12 @@ fn render_image(doc: &Document, r: Rect, max_side: usize) -> ColorImage {
     let k = (r.width().max(r.height()) as usize).div_ceil(max_side).max(1) as u32;
     let (doc, r) = if k > 1 {
         let p = crate::proxy::proxy_document(doc, k);
-        let pr = Rect::new(r.x0.div_euclid(k as i32), r.y0.div_euclid(k as i32), (r.x1 + k as i32 - 1).div_euclid(k as i32), (r.y1 + k as i32 - 1).div_euclid(k as i32));
+        let pr = Rect::new(
+            r.x0.div_euclid(k as i32),
+            r.y0.div_euclid(k as i32),
+            (r.x1 + k as i32 - 1).div_euclid(k as i32),
+            (r.y1 + k as i32 - 1).div_euclid(k as i32),
+        );
         (std::borrow::Cow::Owned(p), pr)
     } else {
         (std::borrow::Cow::Borrowed(doc), r)
@@ -618,7 +623,11 @@ impl CafWorkspace {
     fn fit_preview(&mut self, area: ERect) {
         let fill = self.masks.as_ref().and_then(|m| {
             let b = prism_algo::caf::mask_bounds(m.window.width() as usize, m.window.height() as usize, &m.cover.iter().map(|c| *c > 0.0).collect::<Vec<_>>())?;
-            Some((f64::from(m.window.x0) + (b.x0 + b.x1) as f64 / 2.0, f64::from(m.window.y0) + (b.y0 + b.y1) as f64 / 2.0, b.width().max(b.height()).max(1) as f32))
+            Some((
+                f64::from(m.window.x0) + (b.x0 + b.x1) as f64 / 2.0,
+                f64::from(m.window.y0) + (b.y0 + b.y1) as f64 / 2.0,
+                b.width().max(b.height()).max(1) as f32,
+            ))
         });
         if let Some((cx, cy, side)) = fill {
             self.preview_center = [cx, cy];
@@ -636,12 +645,14 @@ pub fn open(app: &mut PrismApp, ctx: &egui::Context) -> Result<(), String> {
     let layer = st.active_layer.ok_or("no active layer")?;
     let canvas = st.doc.bounds();
     let layer_name = st.doc.layer(layer).map(|l| l.name.clone()).unwrap_or_default();
-    let name = st.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map_or_else(|| tl!("Untitled").to_string(), |n| n.to_string_lossy().into_owned());
+    let name =
+        st.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map_or_else(|| tl!("Untitled").to_string(), |n| n.to_string_lossy().into_owned());
     let depth = st.doc.depth;
     let title = format!("{name} ({layer_name}, {}/{})", crate::canvas::mode_label(&st.doc), depth.bits());
     let doc = st.doc.clone();
     let k = proxy_k(canvas);
-    let mut settings = app.session.prefs().dialogs.get(REMEMBERED).and_then(|v| serde_json::from_value::<CafSettings>(v.clone()).ok()).unwrap_or_default().sanitized();
+    let mut settings =
+        app.session.prefs().dialogs.get(REMEMBERED).and_then(|v| serde_json::from_value::<CafSettings>(v.clone()).ok()).unwrap_or_default().sanitized();
     // Every session starts from the automatic sampling area, as in Photoshop.
     settings.sampling = "auto".into();
     let base = render_image(&doc, canvas, PROXY_SIDE);
@@ -951,7 +962,13 @@ fn segmented(ui: &mut egui::Ui, labels: &[&str], selected: usize, width: f32) ->
         for (i, l) in labels.iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
             let on = i == selected;
-            let fill = if on { t.pressed } else if resp.hovered() { t.hover } else { t.field };
+            let fill = if on {
+                t.pressed
+            } else if resp.hovered() {
+                t.hover
+            } else {
+                t.field
+            };
             ui.painter().rect_filled(r, 0.0, fill);
             ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
             ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, FontId::proportional(12.0), if on { t.text } else { t.text_dim });
@@ -1084,7 +1101,13 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
                     ui.label(egui::RichText::new(tl!("Color")).color(t.text_dim));
                     widgets::color_edit_button_srgb(ui, &mut w.settings.color);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        widgets::dropdown(ui, "caf-show", &mut w.settings.show, &[("sampling".to_string(), tl!("Sampling Area")), ("excluded".to_string(), tl!("Excluded Area"))], 110.0);
+                        widgets::dropdown(
+                            ui,
+                            "caf-show",
+                            &mut w.settings.show,
+                            &[("sampling".to_string(), tl!("Sampling Area")), ("excluded".to_string(), tl!("Excluded Area"))],
+                            110.0,
+                        );
                         ui.label(egui::RichText::new(crate::i18n::tr_ctx(crate::i18n::current(), "caf", "Show")).color(t.text_dim));
                     });
                 });
@@ -1099,7 +1122,8 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
                 let modes = ["auto", "rectangular", "custom"];
                 let sel = modes.iter().position(|m| *m == w.sampling_shown()).unwrap_or(0);
                 let ctxs = crate::i18n::current();
-                let labels = [crate::i18n::tr_ctx(ctxs, "caf", "Auto"), crate::i18n::tr_ctx(ctxs, "caf", "Rectangular"), crate::i18n::tr_ctx(ctxs, "caf", "Custom")];
+                let labels =
+                    [crate::i18n::tr_ctx(ctxs, "caf", "Auto"), crate::i18n::tr_ctx(ctxs, "caf", "Rectangular"), crate::i18n::tr_ctx(ctxs, "caf", "Custom")];
                 if let Some(i) = segmented(ui, &labels, sel, inner_w) {
                     w.set_sampling(modes[i]);
                 }
@@ -1124,7 +1148,12 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
                         ui,
                         "caf-color",
                         &mut w.settings.color_adaptation,
-                        &[("none".to_string(), c("None")), ("default".to_string(), c("Default")), ("high".to_string(), c("High")), ("veryHigh".to_string(), c("Very High"))],
+                        &[
+                            ("none".to_string(), c("None")),
+                            ("default".to_string(), c("Default")),
+                            ("high".to_string(), c("High")),
+                            ("veryHigh".to_string(), c("Very High")),
+                        ],
                         90.0,
                     );
                 });
@@ -1159,7 +1188,11 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
                         ui,
                         "caf-output",
                         &mut w.settings.output,
-                        &[("current".to_string(), tl!("Current Layer")), ("new".to_string(), tl!("New Layer")), ("duplicate".to_string(), tl!("Duplicate Layer"))],
+                        &[
+                            ("current".to_string(), tl!("Current Layer")),
+                            ("new".to_string(), tl!("New Layer")),
+                            ("duplicate".to_string(), tl!("Duplicate Layer")),
+                        ],
                         110.0,
                     );
                 });
@@ -1210,7 +1243,10 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
         let pz = w.preview_zoom.max(0.01);
         let pclip = painter.with_clip_rect(pv_area);
         let img_rect = |zoom: f32, center: [f64; 2], area: ERect, r: Rect| {
-            ERect::from_min_max(to_screen(zoom, center, area, [f64::from(r.x0), f64::from(r.y0)]), to_screen(zoom, center, area, [f64::from(r.x1), f64::from(r.y1)]))
+            ERect::from_min_max(
+                to_screen(zoom, center, area, [f64::from(r.x0), f64::from(r.y0)]),
+                to_screen(zoom, center, area, [f64::from(r.x1), f64::from(r.y1)]),
+            )
         };
         let uv = ERect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let pimg = img_rect(pz, w.preview_center, pv_area, w.canvas);

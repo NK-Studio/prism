@@ -949,10 +949,8 @@ mod tests {
         assert_eq!(eased(f32::NAN), 1.0);
         let mut app = app_with_docs(1);
         make_dirty(&mut app, 0);
-        let mut h = egui_kittest::Harness::builder()
-            .with_size(egui::vec2(800.0, 600.0))
-            .with_step_dt(1.0 / 60.0)
-            .build_ui_state(|ui, app| show(app, ui.ctx()), app);
+        let mut h =
+            egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 600.0)).with_step_dt(1.0 / 60.0).build_ui_state(|ui, app| show(app, ui.ctx()), app);
         PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
         assert!(intercept(h.state_mut(), "file.close", &Value::Null));
         let ctx = h.ctx.clone();
@@ -978,10 +976,8 @@ mod tests {
         for i in 0..3 {
             make_dirty(&mut app, i);
         }
-        let mut h = egui_kittest::Harness::builder()
-            .with_size(egui::vec2(800.0, 600.0))
-            .with_step_dt(1.0 / 60.0)
-            .build_ui_state(|ui, app| show(app, ui.ctx()), app);
+        let mut h =
+            egui_kittest::Harness::builder().with_size(egui::vec2(800.0, 600.0)).with_step_dt(1.0 / 60.0).build_ui_state(|ui, app| show(app, ui.ctx()), app);
         PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
         assert!(intercept(h.state_mut(), EXIT, &Value::Null));
         let ctx = h.ctx.clone();
@@ -1129,7 +1125,11 @@ mod tests {
             let ctx = egui::Context::default();
             assert!(intercept(&mut app, "file.close", &Value::Null));
             poll_alert(&mut app, &ctx, None);
-            if lost { open.borrow_mut().clear() } else { press(&open, None) }
+            if lost {
+                open.borrow_mut().clear()
+            } else {
+                press(&open, None)
+            }
             poll_alert(&mut app, &ctx, None);
             assert!(app.discard.is_none());
             assert_eq!(app.session.documents().len(), 1);

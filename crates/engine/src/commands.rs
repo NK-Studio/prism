@@ -92,10 +92,7 @@ pub(crate) fn check_pixels_unlocked(doc: &Document, id: LayerId) -> Result<()> {
     let locks = doc.effective_locks(id);
     let l = doc.layer(id).ok_or(EngineError::NoLayer(id))?;
     if l.figure.is_some() {
-        return Err(EngineError::Other(format!(
-            "\"{}\" is a 3D figure layer: rasterize it first (Layer › Rasterize › Layer) to edit its pixels",
-            l.name
-        )));
+        return Err(EngineError::Other(format!("\"{}\" is a 3D figure layer: rasterize it first (Layer › Rasterize › Layer) to edit its pixels", l.name)));
     }
     if locks.pixels || locks.all {
         return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::LOCKED));
@@ -477,16 +474,24 @@ fn build() -> Vec<CommandSpec> {
             })?;
             Ok(Value::Null)
         }),
-        cmd!("select.deselect", "Deselect", ["Select"], Some("Cmd+D"), r##"{"ifAny":bool=false (true: without a selection there is nothing to do instead of the command being unavailable; CLIP STUDIO auto actions)}"##, has_selection, |s, p| {
-            if p.get("ifAny").and_then(Value::as_bool) == Some(true) && s.active().is_some_and(|d| d.doc.selection.is_none()) {
-                return Ok(Value::Null);
+        cmd!(
+            "select.deselect",
+            "Deselect",
+            ["Select"],
+            Some("Cmd+D"),
+            r##"{"ifAny":bool=false (true: without a selection there is nothing to do instead of the command being unavailable; CLIP STUDIO auto actions)}"##,
+            has_selection,
+            |s, p| {
+                if p.get("ifAny").and_then(Value::as_bool) == Some(true) && s.active().is_some_and(|d| d.doc.selection.is_none()) {
+                    return Ok(Value::Null);
+                }
+                s.edit("Deselect", |doc, _| {
+                    doc.selection = None;
+                    Ok(())
+                })?;
+                Ok(Value::Null)
             }
-            s.edit("Deselect", |doc, _| {
-                doc.selection = None;
-                Ok(())
-            })?;
-            Ok(Value::Null)
-        }),
+        ),
         cmd!("select.inverse", "Inverse", ["Select"], Some("Cmd+Shift+I"), "{}", has_selection, |s, _| {
             s.edit("Inverse", |doc, _| {
                 let old = doc.selection.take().unwrap_or_else(|| Surface::new(prism_color::PixelFormat::GRAY8));
@@ -571,19 +576,27 @@ fn build() -> Vec<CommandSpec> {
             }
         ),
         // Layer
-        cmd!("layer.new.layer", "Layer…", ["Layer", "New"], Some("Cmd+Shift+N"), r##"{"name":str?,"into":bool=false (true: with a group active, the new layer goes to the top inside it, as CLIP STUDIO places it),"color":"none|red|orange|yellow|green|seafoam|blue|indigo|magenta|fuchsia|violet|gray"="none","clipped":bool=false (Use Previous Layer to Create Clipping Mask),"blend":"Multiply|…"="Normal","opacity":0..1=1,"fillNeutral":bool=false (fill with the blend mode's neutral colour: white, black or 50% gray; an error for modes without one)} (the New Layer dialog's options; no params: a plain transparent layer)"##, has_doc, |s, p| {
-            let into = into_param("layer.new.layer", p)?;
-            let options = crate::new_layer::Options::from_params(p)?;
-            let id = s.edit("New Layer", |doc, active| {
-                let name = p.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| doc.next_layer_name("Layer"));
-                let mut layer = Layer::raster(name, doc.pixel_format());
-                options.apply(doc, &mut layer);
-                let id = insert_new(doc, *active, into, layer);
-                *active = Some(id);
-                Ok(id)
-            })?;
-            Ok(json!({ "layer": id.0 }))
-        }),
+        cmd!(
+            "layer.new.layer",
+            "Layer…",
+            ["Layer", "New"],
+            Some("Cmd+Shift+N"),
+            r##"{"name":str?,"into":bool=false (true: with a group active, the new layer goes to the top inside it, as CLIP STUDIO places it),"color":"none|red|orange|yellow|green|seafoam|blue|indigo|magenta|fuchsia|violet|gray"="none","clipped":bool=false (Use Previous Layer to Create Clipping Mask),"blend":"Multiply|…"="Normal","opacity":0..1=1,"fillNeutral":bool=false (fill with the blend mode's neutral colour: white, black or 50% gray; an error for modes without one)} (the New Layer dialog's options; no params: a plain transparent layer)"##,
+            has_doc,
+            |s, p| {
+                let into = into_param("layer.new.layer", p)?;
+                let options = crate::new_layer::Options::from_params(p)?;
+                let id = s.edit("New Layer", |doc, active| {
+                    let name = p.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| doc.next_layer_name("Layer"));
+                    let mut layer = Layer::raster(name, doc.pixel_format());
+                    options.apply(doc, &mut layer);
+                    let id = insert_new(doc, *active, into, layer);
+                    *active = Some(id);
+                    Ok(id)
+                })?;
+                Ok(json!({ "layer": id.0 }))
+            }
+        ),
         cmd!("layer.new.group", "Group…", ["Layer", "New"], None, r##"{"name":str?,"into":bool=false (as for layer.new.layer)}"##, has_doc, |s, p| {
             let into = into_param("layer.new.group", p)?;
             let id = s.edit("New Group", |doc, active| {
@@ -1076,7 +1089,11 @@ fn build() -> Vec<CommandSpec> {
             "Curves…",
             r##"{"points":json,"red":json,"green":json,"blue":json,"eyedropper":json} (curves as [[in,out],…] in 0..255, 2..19 points: points = composite; red/green/blue, gray, cyan/magenta/yellow/black or lightness/a/b per channel; eyedropper = the dialog's Set Black/Neutral Gray/White Point picker {"point":"black|gray|white","at":[x,y]} or {"point",…,"color":[r,g,b] 0..1}, RGB and Grayscale (no gray) only, applied over the given curves)"##,
         ),
-        ("exposure", "Exposure…", r##"{"exposure":-20..20=0,"offset":-0.5..0.5=0,"gamma":0.01..9.99=1,"eyedropper":json} (eyedropper: {"point":"black"|"gray"|"white","at":[x,y]} or {"point":…,"color":[r,g,b]}: black sets the offset, gray and white the exposure, from the sample)"##),
+        (
+            "exposure",
+            "Exposure…",
+            r##"{"exposure":-20..20=0,"offset":-0.5..0.5=0,"gamma":0.01..9.99=1,"eyedropper":json} (eyedropper: {"point":"black"|"gray"|"white","at":[x,y]} or {"point":…,"color":[r,g,b]}: black sets the offset, gray and white the exposure, from the sample)"##,
+        ),
         ("vibrance", "Vibrance…", r##"{"vibrance":-100..100=0,"saturation":-100..100=0}"##),
         (
             "hueSaturation",

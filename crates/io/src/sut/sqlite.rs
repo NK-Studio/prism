@@ -324,7 +324,9 @@ impl<'a> Database<'a> {
             // CSP tables use a flat list of quoted column names, without expressions.
             let columns: Vec<String> =
                 body.split(',').map(|c| c.split_whitespace().next().unwrap_or("").trim_matches(['"', '`', '[', ']']).to_string()).collect();
-            let rowid_alias = body.split(',').position(|c| c.to_ascii_uppercase().split_whitespace().collect::<Vec<_>>().windows(3).any(|w| w == ["INTEGER", "PRIMARY", "KEY"]));
+            let rowid_alias = body
+                .split(',')
+                .position(|c| c.to_ascii_uppercase().split_whitespace().collect::<Vec<_>>().windows(3).any(|w| w == ["INTEGER", "PRIMARY", "KEY"]));
             return self
                 .rows(root)?
                 .into_iter()

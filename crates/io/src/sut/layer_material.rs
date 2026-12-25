@@ -186,7 +186,8 @@ fn perspective(row: &Row, points: &[Row], layer_id: i64) -> Result<SpecialRuler>
         let flag = int(vp, "Flag").unwrap_or(0);
         let handle = point(vp, "VanishPointX", "VanishPointY")?;
         // 0x10: the point was made parallel; its handle is far away and only the angle counts.
-        let target = if flag & 0x10 != 0 { VanishTarget::Parallel { angle_deg: normalize_angle(num(vp, "ParallelAngle")?) } } else { VanishTarget::Point(handle) };
+        let target =
+            if flag & 0x10 != 0 { VanishTarget::Parallel { angle_deg: normalize_angle(num(vp, "ParallelAngle")?) } } else { VanishTarget::Point(handle) };
         out.push(VanishingPoint { snap: true, target, handle, guides: guides(vp)? });
     }
     if out.is_empty() {

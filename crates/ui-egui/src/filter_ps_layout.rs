@@ -77,7 +77,15 @@ const NO_PREVIEW_TOGGLE: &[&str] = &[
 /// the buttons.
 const DIAGRAM: &[&str] = &["filter.distort.spherize", "filter.distort.twirl", "filter.distort.pinch", "filter.distort.zigZag"];
 /// Dialogs without a preview at all.
-const NO_PREVIEW_PANE: &[&str] = &["filter.video.deInterlace", "filter.stylize.extrude", "filter.stylize.tiles", "filter.pixelate.colorHalftone", "filter.other.offset", "filter.blur.radialBlur", "filter.other.hsbHsl"];
+const NO_PREVIEW_PANE: &[&str] = &[
+    "filter.video.deInterlace",
+    "filter.stylize.extrude",
+    "filter.stylize.tiles",
+    "filter.pixelate.colorHalftone",
+    "filter.other.offset",
+    "filter.blur.radialBlur",
+    "filter.other.hsbHsl",
+];
 
 /// Dialogs whose Preview checkbox Photoshop shows although they have no preview pane (the preview
 /// is the canvas).

@@ -3,10 +3,10 @@ use prism_color::{ColorMode, PixelFormat, SampleType};
 use prism_geom::Rect;
 use prism_raster::{Surface, from_rgba};
 
+use crate::StrokePoint;
 use crate::brush::{BrushSettings, CspDualAdd, CspStrokeMode, DualBrush, MaskMode};
 use crate::csp_blend::stroke_native;
 use crate::render::{StrokeRenderer, render_stroke};
-use crate::StrokePoint;
 
 const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
@@ -24,15 +24,7 @@ fn layer(fmt: PixelFormat) -> Surface {
 
 /// A hard red stroke at 60 % opacity along y = 20 across the three areas.
 fn brush(mode: CspStrokeMode) -> BrushSettings {
-    BrushSettings {
-        size: 10.0,
-        hardness: 1.0,
-        opacity: 0.6,
-        pressure_size: false,
-        color: [1.0, 0.0, 0.0, 1.0],
-        csp_stroke: Some(mode),
-        ..Default::default()
-    }
+    BrushSettings { size: 10.0, hardness: 1.0, opacity: 0.6, pressure_size: false, color: [1.0, 0.0, 0.0, 1.0], csp_stroke: Some(mode), ..Default::default() }
 }
 
 fn line() -> Vec<StrokePoint> {
@@ -190,12 +182,7 @@ fn adding_dual_modes_paint_outside_the_first_brush_at_every_depth() {
 
 #[test]
 fn adding_dual_modes_combine_coverage() {
-    let cases = [
-        (CspDualAdd::Normal, 0.5 + 0.4 * 0.5),
-        (CspDualAdd::Screen, 0.5 + 0.4 * 0.5),
-        (CspDualAdd::Add, 0.9),
-        (CspDualAdd::Lighten, 0.5),
-    ];
+    let cases = [(CspDualAdd::Normal, 0.5 + 0.4 * 0.5), (CspDualAdd::Screen, 0.5 + 0.4 * 0.5), (CspDualAdd::Add, 0.9), (CspDualAdd::Lighten, 0.5)];
     for (add, want) in cases {
         assert!((add.combine(0.5, 0.4) - want).abs() < 1e-6, "{add:?}");
         assert_eq!(add.combine(0.0, 0.0), 0.0, "{add:?}");

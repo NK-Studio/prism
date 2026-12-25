@@ -52,7 +52,8 @@ fn compile(v: &Value) -> Result<Compiled> {
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty() && a.len() <= 256)
         .ok_or_else(|| bad("LAF has no actions (or more than 256)"))?;
-    let set: String = v.get("actionSetName").and_then(Value::as_str).filter(|s| !s.trim().is_empty() && s.chars().count() <= 255).unwrap_or("CLIP STUDIO").into();
+    let set: String =
+        v.get("actionSetName").and_then(Value::as_str).filter(|s| !s.trim().is_empty() && s.chars().count() <= 255).unwrap_or("CLIP STUDIO").into();
     let mut actions: Vec<Action> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     for a in source {
@@ -101,10 +102,7 @@ fn compile(v: &Value) -> Result<Compiled> {
     Ok(Compiled { actions, notes })
 }
 fn name_of_step(v: &Value) -> Result<&str> {
-    v.get("actionItemKind")
-        .and_then(Value::as_str)
-        .filter(|k| !k.is_empty() && k.chars().count() <= 255)
-        .ok_or_else(|| bad("missing or invalid action kind"))
+    v.get("actionItemKind").and_then(Value::as_str).filter(|k| !k.is_empty() && k.chars().count() <= 255).ok_or_else(|| bad("missing or invalid action kind"))
 }
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
     if s.actions.recording.is_some() || s.actions.playing > 0 || s.actions.paused.is_some() {
@@ -121,7 +119,11 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
             if p.get("path").is_some() || p.get("data").is_some() {
                 return Err(bad("pass one of `uuid`, `path` or `data`"));
             }
-            let uuid = v.as_str().map(str::trim).filter(|u| !u.is_empty() && u.len() <= 128).ok_or_else(|| bad("`uuid` must be an auto-action id from brush.cspLibrary.list"))?;
+            let uuid = v
+                .as_str()
+                .map(str::trim)
+                .filter(|u| !u.is_empty() && u.len() <= 128)
+                .ok_or_else(|| bad("`uuid` must be an auto-action id from brush.cspLibrary.list"))?;
             let root = crate::csp_library_cmds::root(ID, p)?;
             prism_io::sut::library::action_bytes(&root, uuid).map_err(bad)?.1
         }
@@ -153,7 +155,8 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     let mut imported = Vec::new();
     for name in &names {
         let Some(a) = result.iter().find(|a| &a.name == name) else { continue };
-        let blocked: Vec<&str> = a.steps.iter().filter(|st| st.enabled && st.id == UNSUPPORTED).filter_map(|st| st.params.get("kind").and_then(Value::as_str)).collect();
+        let blocked: Vec<&str> =
+            a.steps.iter().filter(|st| st.enabled && st.id == UNSUPPORTED).filter_map(|st| st.params.get("kind").and_then(Value::as_str)).collect();
         unsupported += a.steps.iter().filter(|st| st.id == UNSUPPORTED).count();
         let mut entry = json!({"name": a.name, "set": a.set, "steps": a.steps.len(), "unsupportedEnabled": blocked.len(), "ready": blocked.is_empty()});
         if !blocked.is_empty() {
@@ -173,7 +176,9 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.actions.list = result;
     s.actions.touch();
-    let mut warnings = vec!["CLIP STUDIO steps were mapped to Prism commands; pixel-identical results are not guaranteed. Step enable and dialog flags were preserved.".to_string()];
+    let mut warnings = vec![
+        "CLIP STUDIO steps were mapped to Prism commands; pixel-identical results are not guaranteed. Step enable and dialog flags were preserved.".to_string(),
+    ];
     if unsupported > 0 {
         warnings.insert(
             0,
@@ -230,7 +235,9 @@ fn clear_outside(s: &mut Session, p: &Value) -> Result<Value> {
     // Adjustment and fill layers have no pixels: like Photoshop's Delete with such a layer
     // targeted (and CLIP STUDIO's Colored Outline action), the mask takes the edit.
     let on_mask = crate::commands::is_mask_target(p)
-        || s.active().and_then(|d| d.doc.layer(id)).is_some_and(|l| matches!(l.content, prism_doc::LayerContent::Adjustment(_) | prism_doc::LayerContent::Fill(_)));
+        || s.active()
+            .and_then(|d| d.doc.layer(id))
+            .is_some_and(|l| matches!(l.content, prism_doc::LayerContent::Adjustment(_) | prism_doc::LayerContent::Fill(_)));
     if on_mask {
         return clear_mask_outside(s, id);
     }
@@ -398,7 +405,10 @@ mod tests {
     #[test]
     fn unknown_steps_are_kept_as_placeholders_that_refuse_playback() {
         let mut s = Session::new();
-        let v = set(json!([action("Tone", vec![item("layeractionsetcompositemode", json!({"compositemode": 2})), item("layeractionsettoneline", json!({"line": 30.0}))])]));
+        let v = set(json!([action(
+            "Tone",
+            vec![item("layeractionsetcompositemode", json!({"compositemode": 2})), item("layeractionsettoneline", json!({"line": 30.0}))]
+        )]));
         let r = import_value(&mut s, &v).unwrap();
         assert_eq!(r["unsupported"], 1);
         assert_eq!(r["imported"][0]["ready"], false);
@@ -456,8 +466,18 @@ mod tests {
             set(json!([])),
             set(json!([{"typename":"typeOther","actionName":"x","actionItemArray":[]}])),
             set(json!([action("", vec![])])),
-            set(json!([action("x", vec![json!({"typename":"typeActionItem","actionItemKind":"selectactiondeselect","actionItemEnable":2,"actionItemShowSettings":0,"actionItemParameter":{"typename":""}})])])),
-            set(json!([action("x", vec![json!({"typename":"typeActionItem","actionItemKind":"","actionItemEnable":1,"actionItemShowSettings":0,"actionItemParameter":{"typename":""}})])])),
+            set(json!([action(
+                "x",
+                vec![
+                    json!({"typename":"typeActionItem","actionItemKind":"selectactiondeselect","actionItemEnable":2,"actionItemShowSettings":0,"actionItemParameter":{"typename":""}})
+                ]
+            )])),
+            set(json!([action(
+                "x",
+                vec![
+                    json!({"typename":"typeActionItem","actionItemKind":"","actionItemEnable":1,"actionItemShowSettings":0,"actionItemParameter":{"typename":""}})
+                ]
+            )])),
         ] {
             assert!(import_value(&mut s, &bad).is_err(), "{bad}");
             assert!(s.actions.list.is_empty());
@@ -622,7 +642,8 @@ mod tests {
             let surf = std::sync::Arc::make_mut(&mut d.doc).layer_mut(id).unwrap().surface_mut().unwrap();
             surf.write_pixel(2, 2, &[0.2, 0.4, 0.6, 0.5]);
             surf.write_pixel(3, 2, &[0.2, 0.4, 0.6, 1.0]);
-            s.actions.list = compile(&source(&["layeractionselectfromlayerstatusnew", "editactionclearoutofselectarea", "selectactiondeselect"])).unwrap().actions;
+            s.actions.list =
+                compile(&source(&["layeractionselectfromlayerstatusnew", "editactionclearoutofselectarea", "selectactiondeselect"])).unwrap().actions;
             s.execute("actions.play", json!({"action":0})).unwrap();
             let d = s.active().unwrap();
             let surf = d.doc.layer(id).unwrap().surface().unwrap();

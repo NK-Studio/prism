@@ -2,15 +2,15 @@
 //! Layout observations: CSP2PC (https://github.com/Leon-Schoenbrunn/CSP2PC),
 //! plus locally inspected files. No converter code or brush assets are bundled.
 mod blend;
+pub mod color_set;
 mod display;
 mod dual;
 mod effector;
-pub mod color_set;
 pub mod gradient_material;
 pub mod layer_material;
 pub mod library;
-pub mod pose;
 mod material;
+pub mod pose;
 mod sqlite;
 use crate::abr_map::AbrImport;
 use prism_paint::{
@@ -192,8 +192,7 @@ fn reference_paths(refs: &[u8], what: &str) -> Result<Vec<String>, String> {
             return Err(invalid());
         }
         let path_bytes = record.get(8..8usize.checked_add(path_len).ok_or_else(invalid)?).ok_or_else(invalid)?;
-        let units =
-            path_bytes.as_chunks::<2>().0.iter().map(|unit| u16::from_le_bytes(*unit)).collect::<Vec<_>>();
+        let units = path_bytes.as_chunks::<2>().0.iter().map(|unit| u16::from_le_bytes(*unit)).collect::<Vec<_>>();
         ordered.push(String::from_utf16(&units).map_err(|_| invalid())?);
         at = end;
     }

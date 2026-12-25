@@ -241,10 +241,15 @@ mod tests {
 
     #[test]
     fn notes_reach_the_update_cleaned_and_capped() {
-        let with_notes = feed("9.9.9").replacen(r#""schema":1,"#, r#""schema":1,"notes":{"KO":["  빨라졌어요  ","","줄\n바꿈"],"en":["Faster"],"":["x"],"de":[]},"#, 1);
+        let with_notes =
+            feed("9.9.9").replacen(r#""schema":1,"#, r#""schema":1,"notes":{"KO":["  빨라졌어요  ","","줄\n바꿈"],"en":["Faster"],"":["x"],"de":[]},"#, 1);
         let m: Manifest = serde_json::from_str(&with_notes).unwrap();
         let u = evaluate(&m, "1.0.0", &["macos-universal"]).unwrap().unwrap();
-        assert_eq!(u.notes.get("ko").map(Vec::as_slice), Some(&["빨라졌어요".to_string(), "줄 바꿈".to_string()][..]), "trimmed, one line each, blanks dropped");
+        assert_eq!(
+            u.notes.get("ko").map(Vec::as_slice),
+            Some(&["빨라졌어요".to_string(), "줄 바꿈".to_string()][..]),
+            "trimmed, one line each, blanks dropped"
+        );
         assert_eq!(u.notes.get("en").map(Vec::as_slice), Some(&["Faster".to_string()][..]));
         assert_eq!(u.notes.len(), 2, "no unnamed or empty languages: {:?}", u.notes);
 

@@ -362,7 +362,10 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
     let recent = recent_documents(&app.ui.recent_files);
     if recent.is_empty() {
         // Nothing opened yet: Photoshop's drop area, as wide as the space beside the rail.
-        let wide = Rect::from_min_max(pos2(body.left() + SIDEBAR_W + 40.0, body.top() + 40.0), pos2((body.right() - 40.0).max(body.left() + SIDEBAR_W + 80.0), body.bottom()));
+        let wide = Rect::from_min_max(
+            pos2(body.left() + SIDEBAR_W + 40.0, body.top() + 40.0),
+            pos2((body.right() - 40.0).max(body.left() + SIDEBAR_W + 80.0), body.bottom()),
+        );
         ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| drop_zone(app, ui));
         return;
     }

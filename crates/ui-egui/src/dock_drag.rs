@@ -13,7 +13,7 @@ use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 
 use crate::PrismApp;
 use crate::dock::Group;
-use crate::dock_model::{DragKind, DropTarget, Payload, PanelId, Side, allowed};
+use crate::dock_model::{DragKind, DropTarget, PanelId, Payload, Side, allowed};
 use crate::theme::{self, Tokens};
 
 /// A dock drag in progress.
@@ -192,7 +192,11 @@ pub fn edge_zones(app: &PrismApp, canvas: Rect) -> Vec<Zone> {
             kind: ZoneKind::Edge { side: Side::Bottom, index: count(Side::Bottom) },
             float: None,
         },
-        Zone { rect: Rect::from_min_max(canvas.min, pos2(canvas.left() + EDGE, canvas.bottom())), kind: ZoneKind::Edge { side: Side::Left, index: count(Side::Left) }, float: None },
+        Zone {
+            rect: Rect::from_min_max(canvas.min, pos2(canvas.left() + EDGE, canvas.bottom())),
+            kind: ZoneKind::Edge { side: Side::Left, index: count(Side::Left) },
+            float: None,
+        },
         Zone {
             rect: Rect::from_min_max(pos2(canvas.right() - EDGE, canvas.top()), canvas.max),
             kind: ZoneKind::Edge { side: Side::Right, index: count(Side::Right) },

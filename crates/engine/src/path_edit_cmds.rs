@@ -150,10 +150,7 @@ fn all(path: &Path) -> Vec<usize> {
 }
 
 fn edge(cmd: &str, p: &Value) -> Result<edit::Edge> {
-    p.get("edge")
-        .and_then(Value::as_str)
-        .and_then(edit::Edge::parse)
-        .ok_or_else(|| bad(cmd, "`edge` must be left, hcenter, right, top, vcenter or bottom"))
+    p.get("edge").and_then(Value::as_str).and_then(edit::Edge::parse).ok_or_else(|| bad(cmd, "`edge` must be left, hcenter, right, top, vcenter or bottom"))
 }
 
 fn align_components(s: &mut Session, p: &Value) -> Result<Value> {
@@ -186,11 +183,7 @@ fn distribute_components(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn arrange_components(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "path.arrangeComponents";
-    let to = p
-        .get("to")
-        .and_then(Value::as_str)
-        .and_then(edit::Arrange::parse)
-        .ok_or_else(|| bad(CMD, "`to` must be front, forward, backward or back"))?;
+    let to = p.get("to").and_then(Value::as_str).and_then(edit::Arrange::parse).ok_or_else(|| bad(CMD, "`to` must be front, forward, backward or back"))?;
     let subs = subpath_list(CMD, p)?.ok_or_else(|| bad(CMD, "missing `subpaths`"))?;
     let mut moved = Vec::new();
     let mut r = edit_path(s, CMD, p, "Arrange Components", |path| {

@@ -8,8 +8,11 @@ fn session() -> (Session, u64, u64) {
     let mut s = Session::new();
     s.execute("file.new", json!({"width": 200, "height": 100, "background": "transparent"})).unwrap();
     let lines = s.active().unwrap().active_layer.unwrap().0;
-    s.execute("paint.stroke", json!({"points": [[101.5, -5], [101.5, 105]], "brush": {"size": 3, "hardness": 1.0, "pressureSize": false, "smoothing": {"amount": 0}}}))
-        .unwrap();
+    s.execute(
+        "paint.stroke",
+        json!({"points": [[101.5, -5], [101.5, 105]], "brush": {"size": 3, "hardness": 1.0, "pressureSize": false, "smoothing": {"amount": 0}}}),
+    )
+    .unwrap();
     s.execute("layer.new.layer", json!({})).unwrap();
     let paint = s.active().unwrap().active_layer.unwrap().0;
     (s, lines, paint)
@@ -89,12 +92,7 @@ fn crossing_the_line_paints_both_sides_and_the_selection_still_applies() {
 fn hostile_strokes_and_documents_never_panic() {
     let (mut s, lines, _) = session();
     s.execute("layer.setReference", json!({"layer": lines})).unwrap();
-    for pts in [
-        json!([[1e300, 50], [-1e300, 50]]),
-        json!([[60, 50]]),
-        json!([[-500, -500], [900, 900]]),
-        json!([[101, 50], [101, 60]]),
-    ] {
+    for pts in [json!([[1e300, 50], [-1e300, 50]]), json!([[60, 50]]), json!([[-500, -500], [900, 900]]), json!([[101, 50], [101, 60]])] {
         let _ = s.execute("paint.stroke", json!({"points": pts, "brush": brush(true)}));
     }
     for size in [json!(0.5), json!(5000), json!(1e30)] {

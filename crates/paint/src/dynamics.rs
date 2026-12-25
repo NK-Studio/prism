@@ -816,7 +816,8 @@ pub fn dab_diameter(b: &BrushSettings, s: &StepInput, r: f32) -> f32 {
     } else {
         1.0
     };
-    (b.size * if sd.enabled { jittered(&sd.size, cv, r) * csp_tilt(&sd.size, s) * csp_speed(&sd.size, s) * csp_random(&sd.size, r) } else { cv }).min(crate::brush::MAX_BRUSH_SIZE)
+    (b.size * if sd.enabled { jittered(&sd.size, cv, r) * csp_tilt(&sd.size, s) * csp_speed(&sd.size, s) * csp_random(&sd.size, r) } else { cv })
+        .min(crate::brush::MAX_BRUSH_SIZE)
 }
 
 /// Tilt Scale: the factor on the tip's height with the size control on Pen Tilt. Photoshop

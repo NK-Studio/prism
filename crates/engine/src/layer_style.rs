@@ -73,8 +73,12 @@ pub fn effect_defaults(kind: &str) -> Value {
         "innerShadow" => {
             json!({"blend": "Multiply", "color": "#000000", "opacity": 75, "angle": 120, "useGlobalLight": true, "distance": 5, "choke": 0, "size": 5, "contour": "Linear", "noise": 0})
         }
-        "outerGlow" => json!({"blend": "Screen", "opacity": 75, "color": "#ffffbe", "technique": "softer", "spread": 0, "size": 5, "range": 50, "contour": "Linear", "noise": 0}),
-        "innerGlow" => json!({"blend": "Screen", "opacity": 75, "color": "#ffffbe", "technique": "softer", "source": "edge", "choke": 0, "size": 5, "range": 50, "contour": "Linear", "noise": 0}),
+        "outerGlow" => {
+            json!({"blend": "Screen", "opacity": 75, "color": "#ffffbe", "technique": "softer", "spread": 0, "size": 5, "range": 50, "contour": "Linear", "noise": 0})
+        }
+        "innerGlow" => {
+            json!({"blend": "Screen", "opacity": 75, "color": "#ffffbe", "technique": "softer", "source": "edge", "choke": 0, "size": 5, "range": 50, "contour": "Linear", "noise": 0})
+        }
         "stroke" => json!({"size": 3, "position": "outside", "blend": "Normal", "opacity": 100, "color": "#000000"}),
         "colorOverlay" => json!({"blend": "Normal", "color": "#ff0000", "opacity": 100}),
         "gradientOverlay" => {
@@ -1038,7 +1042,10 @@ mod tests {
         };
         let mut fx = effect_from_params("bevelEmboss", &json!({})).unwrap();
         assert!(bevel(&fx).contour.is_none() && bevel(&fx).texture.is_none());
-        overlay_effect(&mut fx, &json!({"contour": true, "contourName": "Cone", "contourRange": 70, "contourAntiAlias": true, "texture": "Bubbles", "textureScale": 50, "textureDepth": -200, "textureInvert": true, "textureLink": false}));
+        overlay_effect(
+            &mut fx,
+            &json!({"contour": true, "contourName": "Cone", "contourRange": 70, "contourAntiAlias": true, "texture": "Bubbles", "textureScale": 50, "textureDepth": -200, "textureInvert": true, "textureLink": false}),
+        );
         let b = bevel(&fx);
         let c = b.contour.unwrap();
         assert_eq!((c.range, c.anti_alias), (0.7, true));
@@ -1048,7 +1055,10 @@ mod tests {
         // An imported curve and a moved pattern survive the dialog's apply of the same values.
         if let Effect::BevelEmboss(b) = &mut fx {
             b.contour = Some(prism_doc::BevelContour {
-                contour: Contour::Custom { name: "Imported".into(), points: vec![CurvePoint { input: 0.0, output: 0.3 }, CurvePoint { input: 1.0, output: 1.0 }] },
+                contour: Contour::Custom {
+                    name: "Imported".into(),
+                    points: vec![CurvePoint { input: 0.0, output: 0.3 }, CurvePoint { input: 1.0, output: 1.0 }],
+                },
                 range: 0.7,
                 anti_alias: true,
             });

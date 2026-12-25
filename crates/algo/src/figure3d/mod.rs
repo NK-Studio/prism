@@ -190,7 +190,8 @@ pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed
                     let y = ext0 + r as i32;
                     for (c, d) in row.iter_mut().enumerate() {
                         let x = band.x0 + c as i32;
-                        let traced = if near.is_empty() { f64::INFINITY } else { sample(&view, &near, light, color, [f64::from(x) + 0.5, f64::from(y) + 0.5]).0 };
+                        let traced =
+                            if near.is_empty() { f64::INFINITY } else { sample(&view, &near, light, color, [f64::from(x) + 0.5, f64::from(y) + 0.5]).0 };
                         let meshed = mesh_centre.get(r * wu + c).map_or(f64::INFINITY, |m| m.0);
                         *d = traced.min(meshed);
                     }
@@ -209,7 +210,11 @@ pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed
                         let x = band.x0 + c;
                         let mut acc = [0.0f32; 4];
                         for (k, o) in offsets.iter().enumerate() {
-                            let traced = if near.is_empty() { (f64::INFINITY, [0.0; 4]) } else { sample(&view, &near, light, color, [f64::from(x) + o[0], f64::from(y) + o[1]]) };
+                            let traced = if near.is_empty() {
+                                (f64::INFINITY, [0.0; 4])
+                            } else {
+                                sample(&view, &near, light, color, [f64::from(x) + o[0], f64::from(y) + o[1]])
+                            };
                             let meshed = mesh_subs.get(k).and_then(|m| m.get(i * wu + c as usize)).copied().unwrap_or((f64::INFINITY, [0.0; 4]));
                             let s = if meshed.0 < traced.0 { meshed.1 } else { traced.1 };
                             for k in 0..4 {

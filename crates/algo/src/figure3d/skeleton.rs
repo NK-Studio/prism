@@ -53,7 +53,10 @@ mod tests {
     fn a_chain_turns_with_its_parents() {
         let j = |name: &str, offset: V3, rotation: Q, children: Vec<Joint>| Joint { name: name.into(), rotation, offset, children };
         let quarter = axis_angle([0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2);
-        let f = Figure { root: j("a", [1.0, 0.0, 0.0], quarter, vec![j("b", [2.0, 0.0, 0.0], IDENTITY, vec![j("c", [3.0, 0.0, 0.0], IDENTITY, vec![])])]), ..Default::default() };
+        let f = Figure {
+            root: j("a", [1.0, 0.0, 0.0], quarter, vec![j("b", [2.0, 0.0, 0.0], IDENTITY, vec![j("c", [3.0, 0.0, 0.0], IDENTITY, vec![])])]),
+            ..Default::default()
+        };
         let p = pose(&f);
         assert_eq!(p.len(), 3);
         assert!(len(sub(find(&p, "b").unwrap().pos, [1.0, 2.0, 0.0])) < 1e-9, "b hangs off a, turned a quarter");

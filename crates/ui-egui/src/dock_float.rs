@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::PrismApp;
 use crate::dock::{COLUMN_HEADER, Group, StackOpts, show_stack};
 use crate::dock_drag;
-use crate::dock_model::{self, DropTarget, FLOAT_H, FLOAT_W, Payload, PanelId, Side, Slot};
+use crate::dock_model::{self, DropTarget, FLOAT_H, FLOAT_W, PanelId, Payload, Side, Slot};
 use crate::theme::{self, Tokens};
 
 /// Width of a column or window collapsed to icons (icon and name).
@@ -107,10 +107,11 @@ pub fn iconic_list(app: &mut PrismApp, ui: &mut egui::Ui, area: Rect, groups: &[
             let r = Rect::from_min_size(pos2(area.left() + 2.0, y), vec2((area.width() - 4.0).max(0.0), ROW_H));
             y += ROW_H + 2.0;
             let resp = ui.interact(r, egui::Id::new(("dock-icon", g.key(), p.key())), Sense::click_and_drag());
-            let on = open.is_some_and(|f| f.group == g) && app.ui.dock.active.get(&g).copied().or_else(|| {
-                let tabs = app.ui.dock.tabs_of(g, pro);
-                app.ui.dock.active_panel(g, &tabs, &app.ui.dock_tabs, pro)
-            }) == Some(p);
+            let on = open.is_some_and(|f| f.group == g)
+                && app.ui.dock.active.get(&g).copied().or_else(|| {
+                    let tabs = app.ui.dock.tabs_of(g, pro);
+                    app.ui.dock.active_panel(g, &tabs, &app.ui.dock_tabs, pro)
+                }) == Some(p);
             if on || resp.hovered() {
                 ui.painter().rect_filled(r, t.radius_sm, if on { t.hover } else { t.hover.gamma_multiply(0.6) });
             }
@@ -226,10 +227,12 @@ pub fn floats(app: &mut PrismApp, ctx: &egui::Context) {
         let w = if f.iconic { ICONIC_W } else { sane(f.size[0], FLOAT_W, 280.0) };
         let h = if f.iconic { TITLE_H + iconic_height(app, &groups, pro) } else { sane(f.size[1], FLOAT_H, 400.0) };
         let pos = crate::tools_window::sane_pos(f.pos, w, screen);
-        let frame = egui::Frame::NONE
-            .fill(t.dock)
-            .stroke(Stroke::new(1.0, t.card_border))
-            .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
+        let frame = egui::Frame::NONE.fill(t.dock).stroke(Stroke::new(1.0, t.card_border)).shadow(egui::Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: t.shadow,
+        });
         let mut act = FloatActions::default();
         egui::Area::new(egui::Id::new(("dock-float", f.id))).order(egui::Order::Middle).current_pos(pos).movable(false).constrain(false).show(ctx, |ui| {
             frame.show(ui, |ui| {
@@ -318,7 +321,11 @@ fn in_iconic(app: &PrismApp, g: Group) -> bool {
 pub fn flyout(app: &mut PrismApp, ctx: &egui::Context) {
     let Some(fl) = open_flyout(ctx) else { return };
     let pro = Tokens::get(ctx).pro;
-    if dock_drag::current(ctx).is_some() || !in_iconic(app, fl.group) || !dock_model::group_visible(&app.ui, fl.group, pro) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if dock_drag::current(ctx).is_some()
+        || !in_iconic(app, fl.group)
+        || !dock_model::group_visible(&app.ui, fl.group, pro)
+        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
+    {
         close_flyout(ctx);
         return;
     }
@@ -329,11 +336,12 @@ pub fn flyout(app: &mut PrismApp, ctx: &egui::Context) {
     let x = if fl.to_left { fl.anchor.left() - w - 6.0 } else { fl.anchor.right() + 6.0 };
     let y = fl.anchor.top().min(screen.bottom() - h - 8.0).max(screen.top());
     let rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
-    let frame = egui::Frame::NONE
-        .fill(t.dock)
-        .stroke(Stroke::new(1.0, t.card_border))
-        .inner_margin(egui::Margin::same(2))
-        .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: t.shadow });
+    let frame = egui::Frame::NONE.fill(t.dock).stroke(Stroke::new(1.0, t.card_border)).inner_margin(egui::Margin::same(2)).shadow(egui::Shadow {
+        offset: [0, 6],
+        blur: 18,
+        spread: 0,
+        color: t.shadow,
+    });
     let resp = egui::Area::new(flyout_id()).order(egui::Order::Foreground).fixed_pos(rect.min).constrain(true).show(ctx, |ui| {
         frame.show(ui, |ui| {
             let (area, _) = ui.allocate_exact_size(rect.size() - vec2(4.0, 4.0), Sense::hover());

@@ -407,7 +407,15 @@ pub(crate) fn wind(src: &Image, out: Rect, ctx: &Ctx, method: WindMethod, from_r
         starts.clear();
         for x in wx0..wx1 {
             let u = hash01(x, y, 60, seed);
-            let count = if u < 0.3679 { 0 } else if u < 0.7358 { 1 } else if u < 0.9197 { 2 } else { 3 };
+            let count = if u < 0.3679 {
+                0
+            } else if u < 0.7358 {
+                1
+            } else if u < 0.9197 {
+                2
+            } else {
+                3
+            };
             for c in 0..count {
                 starts.push(((hash01(x, y, 61 + c, seed) * 16_777_216.0) as u32, x));
             }

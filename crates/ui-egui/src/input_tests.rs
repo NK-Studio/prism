@@ -565,7 +565,9 @@ fn enter_ends_a_pen_path_and_hides_it() {
     h.key_press(Key::Enter);
     h.run_steps(2);
     assert!(shown_work_path(h.state()).is_none());
-    h.state_mut().run("path.set", json!({"name": "work", "path": {"subpaths": [{"closed": false, "knots": [{"anchor": [0, 0]}, {"anchor": [9, 9]}]}]}})).unwrap();
+    h.state_mut()
+        .run("path.set", json!({"name": "work", "path": {"subpaths": [{"closed": false, "knots": [{"anchor": [0, 0]}, {"anchor": [9, 9]}]}]}}))
+        .unwrap();
     assert!(shown_work_path(h.state()).is_some(), "a changed work path shows");
     // Shape mode: ↩ makes the shape layer, as before; nothing is hidden.
     h.state_mut().ui.tool_options.vector_mode = "shape".into();

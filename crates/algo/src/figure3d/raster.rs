@@ -101,7 +101,12 @@ impl<'a> Meshes<'a> {
                     if !ok || p.iter().flatten().any(|v| !v.is_finite()) {
                         continue;
                     }
-                    let bbox = [p[0][0].min(p[1][0]).min(p[2][0]), p[0][1].min(p[1][1]).min(p[2][1]), p[0][0].max(p[1][0]).max(p[2][0]), p[0][1].max(p[1][1]).max(p[2][1])];
+                    let bbox = [
+                        p[0][0].min(p[1][0]).min(p[2][0]),
+                        p[0][1].min(p[1][1]).min(p[2][1]),
+                        p[0][0].max(p[1][0]).max(p[2][0]),
+                        p[0][1].max(p[1][1]).max(p[2][1]),
+                    ];
                     tris.push(Tri { p, iz, uvz, nz, model: mi, material: *mat, bbox });
                 }
             }
@@ -176,7 +181,10 @@ impl<'a> Meshes<'a> {
                     if depth.get(i).is_none_or(|d| z >= *d) {
                         continue;
                     }
-                    let uv = [((w0 * t.uvz[0][0] + w1 * t.uvz[1][0] + w2 * t.uvz[2][0]) * z) as f32, ((w0 * t.uvz[0][1] + w1 * t.uvz[1][1] + w2 * t.uvz[2][1]) * z) as f32];
+                    let uv = [
+                        ((w0 * t.uvz[0][0] + w1 * t.uvz[1][0] + w2 * t.uvz[2][0]) * z) as f32,
+                        ((w0 * t.uvz[0][1] + w1 * t.uvz[1][1] + w2 * t.uvz[2][1]) * z) as f32,
+                    ];
                     if !self.coverage(t, uv) {
                         continue;
                     }
@@ -202,7 +210,10 @@ impl<'a> Meshes<'a> {
     }
 
     fn shade(&self, t: &Tri, w: [f64; 3], z: f64, p: [f64; 2], light: V3, view: &View) -> [f32; 4] {
-        let uv = [((w[0] * t.uvz[0][0] + w[1] * t.uvz[1][0] + w[2] * t.uvz[2][0]) * z) as f32, ((w[0] * t.uvz[0][1] + w[1] * t.uvz[1][1] + w[2] * t.uvz[2][1]) * z) as f32];
+        let uv = [
+            ((w[0] * t.uvz[0][0] + w[1] * t.uvz[1][0] + w[2] * t.uvz[2][0]) * z) as f32,
+            ((w[0] * t.uvz[0][1] + w[1] * t.uvz[1][1] + w[2] * t.uvz[2][1]) * z) as f32,
+        ];
         let n: V3 = std::array::from_fn(|k| (w[0] * t.nz[0][k] + w[1] * t.nz[1][k] + w[2] * t.nz[2][k]) * z);
         let mut n = normalize_or(n, [0.0, 0.0, 1.0]);
         // Double-sided: a face seen from behind is lit like its front.
@@ -211,7 +222,8 @@ impl<'a> Meshes<'a> {
             n = scale(n, -1.0);
         }
         let material = self.models.get(t.model).and_then(|m| m.materials.get(usize::from(t.material)));
-        let tex = material.and_then(|m| m.texture.and_then(|i| self.models.get(t.model).and_then(|md| md.textures.get(i)))).map_or([1.0; 4], |tx| tx.sample(uv));
+        let tex =
+            material.and_then(|m| m.texture.and_then(|i| self.models.get(t.model).and_then(|md| md.textures.get(i)))).map_or([1.0; 4], |tx| tx.sample(uv));
         let base = material.map_or([1.0; 4], |m| m.color);
         // Gentle, toon-friendly light: characters keep their painted colours.
         let shade = (0.62 + 0.38 * dot(n, light).max(0.0)) as f32;

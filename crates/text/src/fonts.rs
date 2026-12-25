@@ -248,7 +248,11 @@ impl FontDb {
     pub fn face_features(&mut self, family: &str, weight: u16, italic: bool) -> Vec<String> {
         let family = if family.is_empty() || !self.has_family(family) { DEFAULT_FAMILY } else { family };
         let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
-        let Some(face) = self.fcx.collection.family_by_name(family).and_then(|info| info.match_font(FontWidth::default(), style, FontWeight::new(f32::from(weight.clamp(1, 1000))), true).cloned())
+        let Some(face) = self
+            .fcx
+            .collection
+            .family_by_name(family)
+            .and_then(|info| info.match_font(FontWidth::default(), style, FontWeight::new(f32::from(weight.clamp(1, 1000))), true).cloned())
         else {
             return Vec::new();
         };

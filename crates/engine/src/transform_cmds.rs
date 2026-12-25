@@ -178,7 +178,9 @@ pub(crate) fn transform_layer(doc_sel: Option<&Surface>, group: Locks, l: &mut L
     }
     // With a selection only the selected pixels move, and so only the same region of a linked
     // mask (#205). Groups, type, shapes and smart objects move whole.
-    let mask_sel = doc_sel.filter(|_| l.figure.is_none() && !matches!(l.content, LayerContent::Group(_) | LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_)));
+    let mask_sel = doc_sel.filter(|_| {
+        l.figure.is_none() && !matches!(l.content, LayerContent::Group(_) | LayerContent::Text(_) | LayerContent::Shape(_) | LayerContent::Smart(_))
+    });
     // A 3D figure layer moves whole and keeps an affine map in its scene (it re-renders in
     // `refresh_text`); Distort and Perspective would bend the figure, which a render can't do.
     let doc_sel = if l.figure.is_some() { None } else { doc_sel };

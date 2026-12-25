@@ -63,7 +63,10 @@ fn click(app: &mut PrismApp, at: [f64; 2], mods: Modifiers) {
 /// Presses `key` (with `mods`) in a frame running Path Selection's keys.
 fn key(app: &mut PrismApp, key: egui::Key, mods: Modifiers) -> bool {
     let ctx = egui::Context::default();
-    let input = egui::RawInput { events: vec![egui::Event::ModifiersChanged(mods), egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }], ..Default::default() };
+    let input = egui::RawInput {
+        events: vec![egui::Event::ModifiersChanged(mods), egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }],
+        ..Default::default()
+    };
     let mut used = false;
     let mut out = ctx.run_ui(input, |ui| used = keys(app, ui.ctx()));
     // epaint refuses to drop an unapplied font atlas upload in debug builds.

@@ -141,7 +141,10 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) {
                         p.rect_filled(panel, egui::CornerRadius { se: 4, ..Default::default() }, k.dock);
                         let row = egui::Rect::from_min_size(panel.min + egui::vec2(5.0, 6.0), egui::vec2(36.0, 6.0));
                         p.rect_filled(row, 2.0, k.accent);
-                        let doc = egui::Rect::from_center_size(egui::pos2((tools.max.x + panel.min.x) / 2.0, (bar.max.y + preview.max.y) / 2.0), egui::vec2(40.0, 28.0));
+                        let doc = egui::Rect::from_center_size(
+                            egui::pos2((tools.max.x + panel.min.x) / 2.0, (bar.max.y + preview.max.y) / 2.0),
+                            egui::vec2(40.0, 28.0),
+                        );
                         p.rect_filled(doc, 1.0, egui::Color32::WHITE);
                         p.text(egui::pos2(rect.center().x, rect.max.y - 15.0), egui::Align2::CENTER_CENTER, &label, font.clone(), t.text);
                     });

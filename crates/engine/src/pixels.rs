@@ -221,7 +221,8 @@ fn merge_sharing_tiles(tmp: &Document, area: Rect, lower: &Layer, upper: &Layer,
     if upper.video.is_some() || prism_compose::effects::has_effects(upper) || !upper.advanced.is_default() {
         return None;
     }
-    let busy: std::collections::BTreeSet<_> = if upper.visible { us.tiles().filter(|(_, t)| !zero(t.bytes())).map(|(c, _)| *c).collect() } else { Default::default() };
+    let busy: std::collections::BTreeSet<_> =
+        if upper.visible { us.tiles().filter(|(_, t)| !zero(t.bytes())).map(|(c, _)| *c).collect() } else { Default::default() };
     // A lower tile composites to itself if no pixel is fully transparent with leftover colour
     // bytes (the compositor writes those back as zeros).
     let bpp = format.bytes_per_pixel();

@@ -406,7 +406,12 @@ fn pen_subpath(pen: &PenPath, op: prism_doc::PathOp) -> prism_doc::Subpath {
         .knots
         .iter()
         .enumerate()
-        .map(|(i, k)| prism_doc::Knot { anchor: p(k[0]), in_ctrl: p(k[1]), out_ctrl: p(k[2]), smooth: !pen.unlinked.contains(&i) && (k[1] != k[0] || k[2] != k[0]) })
+        .map(|(i, k)| prism_doc::Knot {
+            anchor: p(k[0]),
+            in_ctrl: p(k[1]),
+            out_ctrl: p(k[2]),
+            smooth: !pen.unlinked.contains(&i) && (k[1] != k[0] || k[2] != k[0]),
+        })
         .collect();
     prism_doc::Subpath { closed: true, knots, op }
 }
@@ -653,7 +658,6 @@ pub(crate) fn active_shape_path(app: &PrismApp) -> Option<(u64, Path)> {
         _ => None,
     }
 }
-
 
 // ---------------------------------------------------------------------------------------------
 // Drawing
@@ -1264,7 +1268,9 @@ fn corner_grid(ui: &mut egui::Ui, key: &str, radii: [f64; 4], style: prism_doc::
         // The link button sits level with the middle of the two rows of fields below.
         let (column, _) = ui.allocate_exact_size(vec2(22.0, 2.0 * 24.0 + ROW_GAP), Sense::hover());
         let slot = Rect::from_center_size(column.center(), vec2(22.0, 22.0));
-        let link = ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| crate::icons::button(ui, if linked { "link" } else { "unlink" }, 22.0, linked, tip)).inner;
+        let link = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| crate::icons::button(ui, if linked { "link" } else { "unlink" }, 22.0, linked, tip))
+            .inner;
         // Named for screen readers and the control channel.
         link.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, linked, tl!(tip)));
         if link.clicked() {
@@ -2023,7 +2029,11 @@ mod tests {
         finish_shape(&mut app, Tool::Rectangle, [10.0, 10.0], [60.0, 40.0], none);
         let st = app.session.active().unwrap();
         let LayerContent::Shape(sh) = &st.doc.layer(st.active_layer.unwrap()).unwrap().content else { panic!("no shape layer") };
-        assert!(matches!(sh.live, Some(prism_doc::LiveShape::Rect { corners: prism_doc::CornerStyle::Chamfer, radii: [8.0, 8.0, 8.0, 8.0], .. })), "{:?}", sh.live);
+        assert!(
+            matches!(sh.live, Some(prism_doc::LiveShape::Rect { corners: prism_doc::CornerStyle::Chamfer, radii: [8.0, 8.0, 8.0, 8.0], .. })),
+            "{:?}",
+            sh.live
+        );
         assert_eq!(sh.path, shown);
         assert_eq!(sh.path.subpaths[0].knots.len(), 8, "four straight cuts");
         // With no radius it is a sharp rectangle, but it keeps the style: rounding it later
@@ -2158,7 +2168,11 @@ mod tests {
         assert_eq!(sh.path.subpaths.len(), 2);
         assert!(st.doc.work_path.is_none());
         let ds = &app.ui.direct_selection;
-        assert_eq!((ds.target, ds.anchors.clone()), (Some(crate::direct_select::PathRef::Layer(shape.0)), vec![[1, 0], [1, 1], [1, 2]]), "the new part is selected");
+        assert_eq!(
+            (ds.target, ds.anchors.clone()),
+            (Some(crate::direct_select::PathRef::Layer(shape.0)), vec![[1, 0], [1, 1], [1, 2]]),
+            "the new part is selected"
+        );
         // A work path being added to (selected in the Paths panel) shows its outline only.
         app.run("path.set", json!({"name": "work", "path": {"subpaths": [{"closed": false, "knots": [{"anchor": [5, 5]}, {"anchor": [9, 9]}]}]}})).unwrap();
         app.ui.selected_path = Some("work".into());

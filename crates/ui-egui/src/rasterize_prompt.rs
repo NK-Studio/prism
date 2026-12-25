@@ -52,7 +52,9 @@ impl Kind {
         match self {
             Kind::Type => "This type layer must be rasterized before proceeding. Its text will no longer be editable. Rasterize the type?",
             Kind::Shape => "This shape layer must be rasterized before proceeding. Rasterize the shape?",
-            Kind::SmartObject => "This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?",
+            Kind::SmartObject => {
+                "This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?"
+            }
             Kind::Fill => "The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?",
         }
     }

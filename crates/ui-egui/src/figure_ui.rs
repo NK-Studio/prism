@@ -66,9 +66,19 @@ enum Mode {
     Pan,
     Dolly,
     /// Turn `parent` about the view axis around `pivot` (document pixels).
-    Turn { figure: usize, parent: String, pivot: [f64; 2] },
-    Twist { figure: usize, parent: String },
-    Reach { figure: usize, joint: String },
+    Turn {
+        figure: usize,
+        parent: String,
+        pivot: [f64; 2],
+    },
+    Twist {
+        figure: usize,
+        parent: String,
+    },
+    Reach {
+        figure: usize,
+        joint: String,
+    },
 }
 
 /// A gesture in progress.
@@ -247,7 +257,10 @@ pub fn at(handles: &[Handle], p: [f64; 2], zoom: f64) -> Option<Handle> {
     let zoom = zoom.max(1e-3);
     let near: Vec<(&Handle, f64)> = handles.iter().map(|h| (h, (h.x - p[0]).hypot(h.y - p[1]))).filter(|(_, d)| d.is_finite() && *d <= HIT / zoom).collect();
     let best = near.iter().map(|(_, d)| *d).fold(f64::INFINITY, f64::min);
-    near.into_iter().filter(|(_, d)| *d <= best + OVERLAP / zoom).min_by(|a, b| a.0.depth.total_cmp(&b.0.depth).then(a.1.total_cmp(&b.1))).map(|(h, _)| h.clone())
+    near.into_iter()
+        .filter(|(_, d)| *d <= best + OVERLAP / zoom)
+        .min_by(|a, b| a.0.depth.total_cmp(&b.0.depth).then(a.1.total_cmp(&b.1)))
+        .map(|(h, _)| h.clone())
 }
 
 /// Screen-point angle (degrees, clockwise) from `pivot` to `p`.
@@ -676,8 +689,17 @@ fn hand_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64) {
     }
     let at = pad_point(c, pad.weights);
     painter.circle(at, 5.0, t.accent, Stroke::new(1.5, Color32::WHITE));
-    let label = format!("{} {:.0}% · {} {:.0}% · {} {:.0}%", hand_label("Flat"), pad.weights[0] * 100.0, hand_label("Spread"), pad.weights[1] * 100.0, hand_label(closed_label), pad.weights[2] * 100.0);
-    resp.on_hover_text(tl!("Drag in the triangle to blend the hands between flat, spread and closed")).widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, &label));
+    let label = format!(
+        "{} {:.0}% · {} {:.0}% · {} {:.0}%",
+        hand_label("Flat"),
+        pad.weights[0] * 100.0,
+        hand_label("Spread"),
+        pad.weights[1] * 100.0,
+        hand_label(closed_label),
+        pad.weights[2] * 100.0
+    );
+    resp.on_hover_text(tl!("Drag in the triangle to blend the hands between flat, spread and closed"))
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, &label));
     ui.horizontal_wrapped(|ui| {
         for (k, (_, label)) in CLOSED.iter().enumerate() {
             if widgets::pill_tab(ui, hand_label(label), pad.closed == k).clicked() && pad.closed != k {

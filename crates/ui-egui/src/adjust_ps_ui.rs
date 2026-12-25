@@ -73,8 +73,10 @@ fn kind(f: &Map<String, Value>) -> &str {
 
 /// Is this dialog drawn in Photoshop's classic adjustment layout?
 pub fn owns(f: &Map<String, Value>) -> bool {
-    matches!(kind(f), "brightnessContrast" | "levels" | "curves" | "exposure" | "vibrance" | "hueSaturation" | "colorBalance" | "blackWhite" | "photoFilter" | "channelMixer")
-        || crate::adjust_ps_more::owns(kind(f))
+    matches!(
+        kind(f),
+        "brightnessContrast" | "levels" | "curves" | "exposure" | "vibrance" | "hueSaturation" | "colorBalance" | "blackWhite" | "photoFilter" | "channelMixer"
+    ) || crate::adjust_ps_more::owns(kind(f))
 }
 
 /// The dialog's content width.
@@ -280,11 +282,14 @@ fn levels(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
             ui.add_space(8.0);
             let ch = adjust_editors::levels_channel(ui, &values, &cx);
             let t = crate::theme::Tokens::get(ui.ctx());
-            egui::Frame::new().stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(t.radius_sm).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let e = adjust_editors::levels_ranges(ui, &mut values, &cx, ch, Some(tl!("Input Levels:")));
-                changed |= e.changed;
-            });
+            egui::Frame::new().stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(t.radius_sm).inner_margin(egui::Margin::symmetric(10, 8)).show(
+                ui,
+                |ui| {
+                    ui.set_width(ui.available_width());
+                    let e = adjust_editors::levels_ranges(ui, &mut values, &cx, ch, Some(tl!("Input Levels:")));
+                    changed |= e.changed;
+                },
+            );
             f.insert("__levelsChannel".into(), json!(ch));
         });
         ui.add_space(GAP);
@@ -530,7 +535,9 @@ fn hue_saturation(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<Stri
                 ui.add_space(6.0);
                 let enabled = range > 0 && !c && mode == prism_doc::ColorMode::Rgb;
                 let armed = f.get(HS_PICKER).and_then(Value::as_str).map(str::to_owned);
-                for (id, badge, tip) in [("sample", "", tl!("Eyedropper Tool")), ("add", "+", tl!("Add to Sample")), ("subtract", "−", tl!("Subtract from Sample"))] {
+                for (id, badge, tip) in
+                    [("sample", "", tl!("Eyedropper Tool")), ("add", "+", tl!("Add to Sample")), ("subtract", "−", tl!("Subtract from Sample"))]
+                {
                     if hs_picker_button(ui, badge, armed.as_deref() == Some(id), enabled, tip).clicked() {
                         f.insert(HS_PICKER.into(), json!(id));
                     }
@@ -766,9 +773,10 @@ fn channel_mixer(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<Strin
                 *x = x.round().clamp(-200.0, 200.0);
                 ui.add_space(6.0);
             };
-            for (i, (name, c)) in [("Red", egui::Color32::from_rgb(255, 0, 0)), ("Green", egui::Color32::from_rgb(0, 255, 0)), ("Blue", egui::Color32::from_rgb(0, 0, 255))]
-                .into_iter()
-                .enumerate()
+            for (i, (name, c)) in
+                [("Red", egui::Color32::from_rgb(255, 0, 0)), ("Green", egui::Color32::from_rgb(0, 255, 0)), ("Blue", egui::Color32::from_rgb(0, 0, 255))]
+                    .into_iter()
+                    .enumerate()
             {
                 if let Some(x) = row.get_mut(i) {
                     mix_row(ui, label(name), x, &[egui::Color32::BLACK, c, egui::Color32::WHITE]);
@@ -1020,26 +1028,36 @@ fn black_white(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<String,
             let [h, s, v] = hsv(colour);
             let (mut h, mut sat) = (h.round(), (s * 100.0).round());
             ui.add_enabled_ui(tint, |ui| {
-                let tint_row = |ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str, track: &[egui::Color32]| -> bool {
-                    let before = *x;
-                    ui.horizontal(|ui| {
-                        ui.label(text);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            widgets::value_field(ui, x, range.clone(), unit, FIELD_W);
+                let tint_row =
+                    |ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeInclusive<f32>, unit: &str, track: &[egui::Color32]| -> bool {
+                        let before = *x;
+                        ui.horizontal(|ui| {
+                            ui.label(text);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                widgets::value_field(ui, x, range.clone(), unit, FIELD_W);
+                            });
                         });
-                    });
-                    widgets::slider(ui, x, range.clone(), Some(track));
-                    *x = x.round().clamp(*range.start(), *range.end());
-                    *x != before
-                };
-                let dull: Vec<egui::Color32> = (0..=12).map(|k| {
-                    let c = from_hsv([k as f32 * 30.0, 0.55, 0.75]).map(|x| (x * 255.0).round() as u8);
-                    egui::Color32::from_rgb(c[0], c[1], c[2])
-                }).collect();
+                        widgets::slider(ui, x, range.clone(), Some(track));
+                        *x = x.round().clamp(*range.start(), *range.end());
+                        *x != before
+                    };
+                let dull: Vec<egui::Color32> = (0..=12)
+                    .map(|k| {
+                        let c = from_hsv([k as f32 * 30.0, 0.55, 0.75]).map(|x| (x * 255.0).round() as u8);
+                        egui::Color32::from_rgb(c[0], c[1], c[2])
+                    })
+                    .collect();
                 let hue_changed = tint_row(ui, label("Hue"), &mut h, 0.0..=360.0, "°", &dull);
                 ui.add_space(6.0);
                 let full = from_hsv([h, 1.0, v.max(0.5)]).map(|x| (x * 255.0).round() as u8);
-                let sat_changed = tint_row(ui, label("Saturation"), &mut sat, 0.0..=100.0, "%", &[egui::Color32::from_gray(128), egui::Color32::from_rgb(full[0], full[1], full[2])]);
+                let sat_changed = tint_row(
+                    ui,
+                    label("Saturation"),
+                    &mut sat,
+                    0.0..=100.0,
+                    "%",
+                    &[egui::Color32::from_gray(128), egui::Color32::from_rgb(full[0], full[1], full[2])],
+                );
                 if hue_changed || sat_changed {
                     values["tintColor"] = json!(prism_engine::adjust_params::hex(from_hsv([h, sat / 100.0, v])));
                     changed = true;
@@ -1203,17 +1221,21 @@ fn curves(app: &mut crate::PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Valu
                     ui.set_width(CURVES_W);
                     let ch = adjust_editors::curves_channel(ui, &values, &cx);
                     let t = crate::theme::Tokens::get(ui.ctx());
-                    egui::Frame::new().stroke(egui::Stroke::new(1.0, t.field_border)).corner_radius(t.radius_sm).inner_margin(egui::Margin::symmetric(8, 8)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let e = adjust_editors::curves_graph(ui, &mut values, &cx, ch, &view);
-                        changed |= e.changed;
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(110.0);
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            crate::adjust_dialog::picker_buttons(ui, f, mode);
+                    egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, t.field_border))
+                        .corner_radius(t.radius_sm)
+                        .inner_margin(egui::Margin::symmetric(8, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let e = adjust_editors::curves_graph(ui, &mut values, &cx, ch, &view);
+                            changed |= e.changed;
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(110.0);
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                crate::adjust_dialog::picker_buttons(ui, f, mode);
+                            });
                         });
-                    });
                     f.insert("__curvesChannel".into(), json!(ch));
                 });
                 ui.add_space(GAP);
@@ -1577,7 +1599,9 @@ mod tests {
         }
         h.event(egui::Event::PointerButton { pos: at(64.0, 114.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
         h.run_steps(3);
-        let pts = |h: &Harness<'static, PrismApp>| field(h, id, "points").as_array().map(|a| a.iter().map(|q| q[1].as_f64().unwrap_or(-1.0)).collect::<Vec<_>>()).unwrap_or_default();
+        let pts = |h: &Harness<'static, PrismApp>| {
+            field(h, id, "points").as_array().map(|a| a.iter().map(|q| q[1].as_f64().unwrap_or(-1.0)).collect::<Vec<_>>()).unwrap_or_default()
+        };
         assert_eq!(pts(&h), vec![0.0, 114.0, 255.0]);
         let revision = h.state().session.active().unwrap().revision;
         key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
@@ -1627,7 +1651,10 @@ mod tests {
     /// linear (0.42 three quarters of the way right).
     #[test]
     fn exposure_fields_and_gamma_slider_match_photoshop() {
-        assert_eq!([20.0, 11.86, 1.0, 0.5, 0.42, -0.5, -20.0, 0.0, 9.99].map(exposure_text), ["+20", "+11.86", "+1", "0.5", "0.42", "-0.5", "-20", "0", "+9.99"]);
+        assert_eq!(
+            [20.0, 11.86, 1.0, 0.5, 0.42, -0.5, -20.0, 0.0, 9.99].map(exposure_text),
+            ["+20", "+11.86", "+1", "0.5", "0.42", "-0.5", "-20", "0", "+9.99"]
+        );
         assert_eq!(offset_text(0.1234), "0.1234");
         assert_eq!(offset_text(-0.00001), "0");
         assert_eq!((gamma_at(-1.0), gamma_at(0.0), gamma_at(1.0)), (9.99, 1.0, 0.01));
@@ -1985,7 +2012,9 @@ mod tests {
     fn write_curves_dialog_sheet() {
         let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/curves-dialog");
         std::fs::create_dir_all(&out).unwrap();
-        for (kind, pigment) in [(crate::theme::ThemeKind::ProMedium, false), (crate::theme::ThemeKind::ProMedium, true), (crate::theme::ThemeKind::StudioLight, false)] {
+        for (kind, pigment) in
+            [(crate::theme::ThemeKind::ProMedium, false), (crate::theme::ThemeKind::ProMedium, true), (crate::theme::ThemeKind::StudioLight, false)]
+        {
             let mut s = prism_engine::Session::new();
             s.execute("file.new", json!({"width": 64, "height": 48})).unwrap();
             s.execute("edit.fill", json!({"color": "#806040"})).unwrap();

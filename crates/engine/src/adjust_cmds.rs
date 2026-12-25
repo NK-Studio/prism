@@ -230,7 +230,12 @@ pub fn resolve_brightness_contrast(s: &Session, adj: Adjustment, p: &Value) -> R
     let auto = opt_bool("brightnessContrast", p, "auto")?.unwrap_or(false);
     let given_mean = given(p, "mean").is_some();
     if auto && let Some(a) = brightness_contrast_auto(s, legacy) {
-        return Ok(Adjustment::BrightnessContrast { brightness: a.brightness as f32, contrast: a.contrast as f32, legacy, mean: if given_mean { mean } else { a.mean } });
+        return Ok(Adjustment::BrightnessContrast {
+            brightness: a.brightness as f32,
+            contrast: a.contrast as f32,
+            legacy,
+            mean: if given_mean { mean } else { a.mean },
+        });
     }
     let mean = if given_mean { mean } else { brightness_contrast_mean(s) };
     Ok(Adjustment::BrightnessContrast { brightness, contrast, legacy, mean })

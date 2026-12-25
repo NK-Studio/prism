@@ -309,16 +309,14 @@ mod tests {
     #[test]
     fn import_warnings_are_titled_and_listed_in_the_ui_language() {
         let mut app = PrismApp::new(Session::new(), Services::default());
-        let warnings = vec!["隙間無く囲って塗るツール: SUT tip ordering is approximated by cyclic order".to_string(), "Pen: a message nobody translated".to_string()];
+        let warnings =
+            vec!["隙間無く囲って塗るツール: SUT tip ordering is approximated by cyclic order".to_string(), "Pen: a message nobody translated".to_string()];
         crate::i18n::with_language(crate::i18n::Lang::from_pref("ko"), || {
             io_warnings(&mut app, "Imported from CLIP STUDIO", &warnings);
             let n = app.ui.notices.last().unwrap().clone();
             assert_eq!(n.text(&n.title), "클립 스튜디오에서 가져옴 — 경고 2개");
             // The brush name stays; the message after it is translated when the catalog has it.
-            assert_eq!(
-                n.text(&n.lines[0]),
-                "隙間無く囲って塗るツール: SUT 팁 순서는 순환 순서로 근사합니다"
-            );
+            assert_eq!(n.text(&n.lines[0]), "隙間無く囲って塗るツール: SUT 팁 순서는 순환 순서로 근사합니다");
             assert_eq!(n.text(&n.lines[1]), "Pen: a message nobody translated");
             assert!(app.ui.status.starts_with("클립 스튜디오에서 가져옴 — 경고 2개: 隙間無く囲って塗るツール: SUT 팁"), "{}", app.ui.status);
         });

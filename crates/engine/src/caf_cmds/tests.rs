@@ -138,7 +138,8 @@ fn bad_params_are_errors_not_panics() {
 #[test]
 fn custom_area_from_strokes_only_fills() {
     let mut s = blob(8);
-    let r = s.execute(CMD, json!({"sampling": "custom", "samplingStrokes": [{"size": 20, "points": [[10, 10], [80, 10], [80, 55], [10, 55], [10, 10]]}]})).unwrap();
+    let r =
+        s.execute(CMD, json!({"sampling": "custom", "samplingStrokes": [{"size": 20, "points": [[10, 10], [80, 10], [80, 55], [10, 55], [10, 10]]}]})).unwrap();
     assert!(r["filled"].as_u64().unwrap() > 100);
     assert!(!red(&px(&s, 46, 28)));
 }

@@ -193,7 +193,12 @@ impl RibbonSlice {
             x1 = x1.max(x);
             y1 = y1.max(y);
         }
-        Rect::new((x0.floor() as i32).saturating_sub(1), (y0.floor() as i32).saturating_sub(1), (x1.ceil() as i32).saturating_add(1), (y1.ceil() as i32).saturating_add(1))
+        Rect::new(
+            (x0.floor() as i32).saturating_sub(1),
+            (y0.floor() as i32).saturating_sub(1),
+            (x1.ceil() as i32).saturating_add(1),
+            (y1.ceil() as i32).saturating_add(1),
+        )
     }
 
     /// The x range of the slice's outline on the horizontal line `y` (`None` where it misses).
@@ -233,11 +238,7 @@ impl RibbonSlice {
         // s for a given t: h = s·(e + g·t) + f·t, solved on the better-conditioned axis.
         let s_for = |t: f64| {
             let (dx, dy) = (e.0 + g.0 * t, e.1 + g.1 * t);
-            if dx.abs() >= dy.abs() {
-                (dx.abs() > 1e-12).then(|| (h.0 - f.0 * t) / dx)
-            } else {
-                Some((h.1 - f.1 * t) / dy)
-            }
+            if dx.abs() >= dy.abs() { (dx.abs() > 1e-12).then(|| (h.0 - f.0 * t) / dx) } else { Some((h.1 - f.1 * t) / dy) }
         };
         let inside = |s: f64, t: f64| (-1e-9..=1.0 + 1e-9).contains(&s) && (0.0..1.0).contains(&t);
         let candidates: [Option<f64>; 2] = if (k2 * k0).abs() <= 1e-10 * k1 * k1 {

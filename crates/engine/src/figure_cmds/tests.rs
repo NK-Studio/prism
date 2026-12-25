@@ -274,7 +274,13 @@ fn a_pose_goes_onto_one_figure_where_it_stands() {
     s.execute(POSE, json!({"data": data, "figure": 0})).unwrap();
     assert!(fig(&s, 0).root.find("lefthand_bb_").is_none());
     let hand = prism_paint::tile::b64_encode(HAND_PEP.as_bytes());
-    for bad in [json!({"data": hand, "figure": 0}), json!({"figure": 0}), json!({"data": data, "figure": 7}), json!({"data": "%%%", "figure": 0}), json!({"data": data, "at": ["x", 1]})] {
+    for bad in [
+        json!({"data": hand, "figure": 0}),
+        json!({"figure": 0}),
+        json!({"data": data, "figure": 7}),
+        json!({"data": "%%%", "figure": 0}),
+        json!({"data": data, "at": ["x", 1]}),
+    ] {
         assert!(s.execute(POSE, bad.clone()).is_err(), "{bad}");
     }
     // A pose rooted at the hips hangs under the figure's own root.

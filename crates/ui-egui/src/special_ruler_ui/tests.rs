@@ -9,7 +9,8 @@ fn app() -> PrismApp {
     app.run("tools.setBrush", json!({"brush": {"size": 4, "hardness": 1.0}})).unwrap();
     app.session.tools.brush.smoothing.amount = 0.0;
     // The CLIP STUDIO "Isometric ruler" material: three parallel vanishing points.
-    app.run("layer.specialRuler.addPerspective", json!({"points": [{"parallel": 30.6163181116636}, {"parallel": 149.39613684716832}, {"parallel": 270}]})).unwrap();
+    app.run("layer.specialRuler.addPerspective", json!({"points": [{"parallel": 30.6163181116636}, {"parallel": 149.39613684716832}, {"parallel": 270}]}))
+        .unwrap();
     app.ui.tool = Tool::Brush;
     app
 }

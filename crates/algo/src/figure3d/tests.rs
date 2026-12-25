@@ -42,13 +42,8 @@ fn every_depth_and_colour_model_gets_the_same_coverage() {
     let s = scene([120.0, 160.0]);
     let allowed = Rect::new(0, 0, 120, 160);
     let reference = render(&s, &[], PixelFormat::RGBA8, allowed, RenderOptions { draft: true }, &Interrupt::NONE).unwrap();
-    for format in [
-        PixelFormat::RGBA16,
-        PixelFormat::RGBA32F,
-        PixelFormat::GRAYA8,
-        PixelFormat::CMYKA8,
-        PixelFormat::new(ColorMode::Lab, SampleType::U16, true),
-    ] {
+    for format in [PixelFormat::RGBA16, PixelFormat::RGBA32F, PixelFormat::GRAYA8, PixelFormat::CMYKA8, PixelFormat::new(ColorMode::Lab, SampleType::U16, true)]
+    {
         let out = render(&s, &[], format, allowed, RenderOptions { draft: true }, &Interrupt::NONE).unwrap();
         for (x, y) in [(60, 80), (60, 20), (5, 5), (60, 150)] {
             assert!((alpha_at(&out, x, y) - alpha_at(&reference, x, y)).abs() < 0.01, "{format:?} at {x},{y}");
@@ -111,7 +106,17 @@ fn hostile_scenes_are_errors_or_empty() {
     assert!(render(&bad, &[], PixelFormat::RGBA8, Rect::new(0, 0, 10, 10), RenderOptions::default(), &Interrupt::NONE).is_err());
     let mut huge = scene([100.0, 100.0]);
     huge.placement = Affine::scale(1e5).mul(&huge.placement);
-    assert!(render(&huge, &[], PixelFormat::RGBA8, Rect::new(-1_000_000_000, -1_000_000_000, 1_000_000_000, 1_000_000_000), RenderOptions::default(), &Interrupt::NONE).is_err());
+    assert!(
+        render(
+            &huge,
+            &[],
+            PixelFormat::RGBA8,
+            Rect::new(-1_000_000_000, -1_000_000_000, 1_000_000_000, 1_000_000_000),
+            RenderOptions::default(),
+            &Interrupt::NONE
+        )
+        .is_err()
+    );
     // A camera inside the figure leaves out what touches the eye instead of failing.
     let mut inside = scene([100.0, 100.0]);
     inside.camera.distance = FigureCamera::MIN_DISTANCE;

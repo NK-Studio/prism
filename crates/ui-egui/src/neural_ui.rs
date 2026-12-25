@@ -85,11 +85,7 @@ pub fn body(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
         if !installed {
             ui.label("");
             let can = f.get("__canInstall").and_then(Value::as_bool).unwrap_or(false);
-            let note = if can {
-                tl!("The first run downloads Real-ESRGAN (about 50 MB) from GitHub.")
-            } else {
-                tl!("Real-ESRGAN is not installed.")
-            };
+            let note = if can { tl!("The first run downloads Real-ESRGAN (about 50 MB) from GitHub.") } else { tl!("Real-ESRGAN is not installed.") };
             ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap());
             ui.end_row();
         }

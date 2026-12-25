@@ -218,7 +218,8 @@ pub(crate) fn release(app: &mut PrismApp, target: PathRef, base: &Path, subs: &[
     }
     // ⌥-drag: the copies, moved, are what's selected afterwards.
     let Some(r) = run_on(app, "path.duplicateComponents", target, json!({"subpaths": subs, "move": d})) else { return };
-    let copies: Vec<usize> = r["subpaths"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok())).collect()).unwrap_or_default();
+    let copies: Vec<usize> =
+        r["subpaths"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok())).collect()).unwrap_or_default();
     if let Some((_, path)) = candidates(app).into_iter().find(|(r, _)| *r == target) {
         app.ui.direct_selection = DirectSelection { target: Some(target), anchors: anchors_of(&path, copies), ..Default::default() };
     }

@@ -349,7 +349,17 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { patch_size: PATCH_SIZE, em_iters: EM_ITERS, color_limit: 0.06, membrane: 0.65, rotations: Vec::new(), scale: false, mirror: false, alpha: None, seed: 1 }
+        Self {
+            patch_size: PATCH_SIZE,
+            em_iters: EM_ITERS,
+            color_limit: 0.06,
+            membrane: 0.65,
+            rotations: Vec::new(),
+            scale: false,
+            mirror: false,
+            alpha: None,
+            seed: 1,
+        }
     }
 }
 

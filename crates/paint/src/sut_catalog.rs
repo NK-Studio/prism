@@ -306,7 +306,12 @@ pub const ITEMS: &[Item] = &[
             (3, "Fill transparent gaps with foreground color"),
         ])
     ),
-    one!(5511, "Mode", "DustModeForSelect", Kind::List(&[(0, "Select dust on transparency"), (1, "Select dust on white background"), (2, "Select transparent hole")])),
+    one!(
+        5511,
+        "Mode",
+        "DustModeForSelect",
+        Kind::List(&[(0, "Select dust on transparency"), (1, "Select dust on white background"), (2, "Select transparent hole")])
+    ),
     one!(5600, "Black", "ContourFillUseBlack", Kind::List(&[(0, "Do not cover black"), (1, "Cover black"), (2, "Replace black with drawing color")])),
     one!(
         5601,
@@ -330,7 +335,10 @@ pub const ITEMS: &[Item] = &[
     many!(
         7004,
         "Alignment",
-        [f("TextAlignment", "", Kind::List(&[(0, "Left/Top"), (1, "Center"), (2, "Right/Bottom")])), f("TextAlignmentJustify", "Justify", Kind::Code { max: 8 })]
+        [
+            f("TextAlignment", "", Kind::List(&[(0, "Left/Top"), (1, "Center"), (2, "Right/Bottom")])),
+            f("TextAlignmentJustify", "Justify", Kind::Code { max: 8 })
+        ]
     ),
     one!(7005, "Line space", "TextLineSpace", slider(0.0, 1000.0, Unit::None)),
     one!(7006, "Auto TateChuYoko (Horizontal in Vertical)", "TextTateChuYoko", whole(0.0, 4.0, Unit::None)),
@@ -427,10 +435,14 @@ pub fn numeric_keys() -> impl Iterator<Item = &'static str> {
 
 /// Every text setting key of the catalogue: font names and unique names.
 pub fn string_keys() -> impl Iterator<Item = &'static str> {
-    ITEMS.iter().flat_map(|i| i.fields).flat_map(|fl| match fl.kind {
-        Kind::Font { unique } => std::iter::once(fl.key).chain(unique),
-        _ => std::iter::once("").chain(None),
-    }).filter(|k| !k.is_empty())
+    ITEMS
+        .iter()
+        .flat_map(|i| i.fields)
+        .flat_map(|fl| match fl.kind {
+            Kind::Font { unique } => std::iter::once(fl.key).chain(unique),
+            _ => std::iter::once("").chain(None),
+        })
+        .filter(|k| !k.is_empty())
 }
 
 #[cfg(test)]

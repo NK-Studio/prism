@@ -77,7 +77,8 @@ fn channel(v: Option<&Value>) -> R<f64> {
 }
 
 fn rgb(v: Option<&Value>, what: &str) -> R<[f64; 3]> {
-    let o = v.and_then(Value::as_object).filter(|o| o.get("typename").and_then(Value::as_str) == Some("rgbcolor")).ok_or_else(|| format!("missing `{what}`"))?;
+    let o =
+        v.and_then(Value::as_object).filter(|o| o.get("typename").and_then(Value::as_str) == Some("rgbcolor")).ok_or_else(|| format!("missing `{what}`"))?;
     Ok([channel(o.get("red"))?, channel(o.get("green"))?, channel(o.get("blue"))?])
 }
 
@@ -143,7 +144,9 @@ fn level(v: Option<&Value>, what: &str) -> R<(Value, bool)> {
     let part = |k: &str, keys: &[&str]| -> R<Vec<f64>> {
         let o = c.get(k).and_then(Value::as_object).ok_or_else(|| format!("invalid `{what}` {k}"))?;
         only(o, keys)?;
-        keys.iter().map(|key| int(o, key).and_then(|v| if (0..=65535).contains(&v) { Ok(v as f64) } else { Err(format!("`{what}` {k} {key} is out of range")) })).collect()
+        keys.iter()
+            .map(|key| int(o, key).and_then(|v| if (0..=65535).contains(&v) { Ok(v as f64) } else { Err(format!("`{what}` {k} {key} is out of range")) }))
+            .collect()
     };
     let (input, output) = (part("input", &["low", "mid", "high"])?, part("output", &["low", "high"])?);
     let ([low, mid, high], [out_low, out_high]) = (
@@ -159,7 +162,10 @@ fn level(v: Option<&Value>, what: &str) -> R<(Value, bool)> {
     let exact = (mid - (low + high) / 2.0).abs() <= 1.5;
     let gamma = if exact { 1.0 } else { (r.ln() / 0.5f64.ln()).clamp(0.01, 9.99) };
     let level = |v: f64| (v * 255.0 / 65535.0 * 100.0).round() / 100.0;
-    Ok((json!({"inBlack": level(low), "inWhite": level(high), "gamma": (gamma * 1000.0).round() / 1000.0, "outBlack": level(out_low), "outWhite": level(out_high)}), exact))
+    Ok((
+        json!({"inBlack": level(low), "inWhite": level(high), "gamma": (gamma * 1000.0).round() / 1000.0, "outBlack": level(out_low), "outWhite": level(out_high)}),
+        exact,
+    ))
 }
 
 /// Level Correction: the composite (`channelmaster`) and red, green, blue, every channel written
@@ -241,7 +247,11 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         // Pixel Perfect Outline deselects before anything is selected: nothing to do then.
         "selectactiondeselect" => only(p, &[]).and_then(|_| one("select.deselect", json!({"ifAny": true}))),
         "selectactionexpand" | "selectactionreduce" => {
-            let (id, size, edge) = if kind == "selectactionexpand" { ("select.modify.expand", "sizelength", None) } else { ("select.modify.contract", "sizelength", Some("reduceatpageedge")) };
+            let (id, size, edge) = if kind == "selectactionexpand" {
+                ("select.modify.expand", "sizelength", None)
+            } else {
+                ("select.modify.contract", "sizelength", Some("reduceatpageedge"))
+            };
             only(p, &["expandtype", "reducetype", "sizelength", "reduceatpageedge"])?;
             let radius = pixels(p.get(size), size)?;
             if !(1.0..=500.0).contains(&radius) {
@@ -278,10 +288,23 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         "editactionbrightnesstoalpha" => only(p, &[]).and_then(|_| one("edit.convertBrightnessToOpacity", json!({}))),
         "editactionpaint" => only(p, &[]).and_then(|_| one("edit.fillForeground", json!({}))),
         "editactiondetailpaint" => {
-            only(p, &[
-                "antialias", "colormargin", "compositemode", "expandsize", "isrefermultilayer", "isshrink", "opacity", "paintexpandtype", "rgbcolor", "targetcolor", "useflame",
-                "vectorcenterline",
-            ])?;
+            only(
+                p,
+                &[
+                    "antialias",
+                    "colormargin",
+                    "compositemode",
+                    "expandsize",
+                    "isrefermultilayer",
+                    "isshrink",
+                    "opacity",
+                    "paintexpandtype",
+                    "rgbcolor",
+                    "targetcolor",
+                    "useflame",
+                    "vectorcenterline",
+                ],
+            )?;
             for k in ["isrefermultilayer", "isshrink", "useflame", "vectorcenterline"] {
                 expect(p, k, 0)?;
             }
@@ -300,13 +323,31 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         }
         "editactionchangecanvassize" => {
             only(p, &["basepoint", "width", "height"])?;
-            let size = |k: &str| pixels(p.get(k), k).and_then(|v| if (1.0..=300_000.0).contains(&v) { Ok(v.round()) } else { Err(format!("`{k}` is out of range")) });
-            one("image.canvasSize", json!({"width": size("width")?, "height": size("height")?, "anchor": anchor(int(p, "basepoint")?)?, "extensionColor": "transparent"}))
+            let size =
+                |k: &str| pixels(p.get(k), k).and_then(|v| if (1.0..=300_000.0).contains(&v) { Ok(v.round()) } else { Err(format!("`{k}` is out of range")) });
+            one(
+                "image.canvasSize",
+                json!({"width": size("width")?, "height": size("height")?, "anchor": anchor(int(p, "basepoint")?)?, "extensionColor": "transparent"}),
+            )
         }
         "editactiontransformstretch" => {
-            only(p, &[
-                "anchortype", "changevectorwidth", "fixaspect", "move", "positiontype", "quality", "remainoriginal", "rotation", "scalex", "scaley", "transformoperation", "transformtype",
-            ])?;
+            only(
+                p,
+                &[
+                    "anchortype",
+                    "changevectorwidth",
+                    "fixaspect",
+                    "move",
+                    "positiontype",
+                    "quality",
+                    "remainoriginal",
+                    "rotation",
+                    "scalex",
+                    "scaley",
+                    "transformoperation",
+                    "transformtype",
+                ],
+            )?;
             expect(p, "transformoperation", 1)?;
             expect(p, "anchortype", 0)?;
             // 0 and 1 are the tool property's scale and rotate modes; both store an affine
@@ -344,7 +385,11 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
             let (dx, dy) = (pixels(p.get("movelayerx"), "movelayerx")?, pixels(p.get("movelayery"), "movelayery")?);
             // A recorded drag stores fractions (511.87 for 512); pixel layers move whole pixels.
             let q = json!({"dx": dx.round() as i64, "dy": dy.round() as i64});
-            if dx.fract() == 0.0 && dy.fract() == 0.0 { one("layer.translate", q) } else { noted("layer.translate", q, "layer moves are rounded to whole pixels") }
+            if dx.fract() == 0.0 && dy.fract() == 0.0 {
+                one("layer.translate", q)
+            } else {
+                noted("layer.translate", q, "layer moves are rounded to whole pixels")
+            }
         }
 
         // ---- adjustments on the layer ----
@@ -365,7 +410,11 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
             if b.abs() > 100 || c.abs() > 100 {
                 return Err("brightness or contrast is out of range".into());
             }
-            noted("image.adjustments.brightnessContrast", json!({"brightness": b, "contrast": c.clamp(-50, 100)}), "CLIP STUDIO's Brightness/Contrast scale is approximated")
+            noted(
+                "image.adjustments.brightnessContrast",
+                json!({"brightness": b, "contrast": c.clamp(-50, 100)}),
+                "CLIP STUDIO's Brightness/Contrast scale is approximated",
+            )
         }
         "adjustmentactionLevel" if p.keys().all(|k| k == "typename") => one("image.adjustments.levels", json!({})),
         "layeractionlevelnew" => level_step("layer.newAdjustmentLayer.levels", p),
@@ -509,14 +558,29 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         }
         "fileactionnewfromclipboard" => only(p, &[]).and_then(|_| one("file.newFromClipboard", json!({}))),
         "fileactionnew" => {
-            only(p, &[
-                "canvasheight", "canvaswidth", "defaultcolor", "defaultcolor122", "filename", "papercolor", "presetid", "resolution", "settingtype", "usecropframe", "uselayertemplate",
-                "usemulticanvas", "usepaperlayer",
-            ])?;
+            only(
+                p,
+                &[
+                    "canvasheight",
+                    "canvaswidth",
+                    "defaultcolor",
+                    "defaultcolor122",
+                    "filename",
+                    "papercolor",
+                    "presetid",
+                    "resolution",
+                    "settingtype",
+                    "usecropframe",
+                    "uselayertemplate",
+                    "usemulticanvas",
+                    "usepaperlayer",
+                ],
+            )?;
             for k in ["usecropframe", "uselayertemplate", "usemulticanvas"] {
                 expect(p, k, 0)?;
             }
-            let size = |k: &str| pixels(p.get(k), k).and_then(|v| if (1.0..=300_000.0).contains(&v) { Ok(v.round()) } else { Err(format!("`{k}` is out of range")) });
+            let size =
+                |k: &str| pixels(p.get(k), k).and_then(|v| if (1.0..=300_000.0).contains(&v) { Ok(v.round()) } else { Err(format!("`{k}` is out of range")) });
             let resolution = number(p.get("resolution"), "resolution")?;
             if !(1.0..=10_000.0).contains(&resolution) {
                 return Err("`resolution` is out of range".into());
@@ -576,7 +640,10 @@ mod tests {
         assert_eq!(mapped("layeractionchangebelowclip", json!({"belowclip": 0})).0, "layer.releaseClippingMask");
         assert_eq!(mapped("layeractionsetcurrentlayer", json!({"layername": "_M"})), ("layer.selectByName".into(), json!({"name": "_M"})));
         assert_eq!(mapped("layeractionselectcontinuouslayer", json!({"layername": "u_Kg"})).1, json!({"name": "u_Kg", "mode": "range"}));
-        assert_eq!(mapped("layeractionselectfromlayerstatusmultiply", json!({"referselected": 0, "layername": "_C"})).1, json!({"channel": "transparency", "layerName": "_C", "operation": "intersect"}));
+        assert_eq!(
+            mapped("layeractionselectfromlayerstatusmultiply", json!({"referselected": 0, "layername": "_C"})).1,
+            json!({"channel": "transparency", "layerName": "_C", "operation": "intersect"})
+        );
         assert_eq!(mapped("layeractionselectfromlayerstatusnew", json!({"referselected": 0})).1, json!({"channel": "transparency", "operation": "new"}));
         assert!(map("layeractionmergelowerlayer", &params(json!({"keepmask": 1}))).is_err());
         assert!(map("layeractionfoldernewandinsert", &params(json!({"duplicate": 1}))).is_err());
@@ -590,7 +657,10 @@ mod tests {
         assert_eq!(mapped("editactionchangecanvassize", json!({"basepoint": 1, "width": len(8.0), "height": len(8.0)})).1["anchor"], "topLeft");
         let mm = json!({"typename":"length","unit":2,"value":14.1});
         assert!(map("editactionchangecanvassize", &params(json!({"basepoint": 5, "width": mm, "height": len(8.0)}))).is_err(), "only pixels");
-        let mv = mapped("toolactionmovelayer", json!({"inselectarea":0,"movegrid":0,"movetarget":0,"remainoriginal":0,"selectlayer":0,"movelayerx":len(20.0),"movelayery":len(-40.0)}));
+        let mv = mapped(
+            "toolactionmovelayer",
+            json!({"inselectarea":0,"movegrid":0,"movetarget":0,"remainoriginal":0,"selectlayer":0,"movelayerx":len(20.0),"movelayery":len(-40.0)}),
+        );
         assert_eq!(mv, ("layer.translate".into(), json!({"dx": 20, "dy": -40})));
         let curve = mapped("adjustmentactionToneCurve", json!({"channelred":[{"x":0,"y":65535,"typename":""},{"x":65535,"y":0,"typename":""}]}));
         assert_eq!(curve.1, json!({"red": [[0.0, 255.0], [255.0, 0.0]]}));
@@ -606,7 +676,10 @@ mod tests {
             "editactiontransformstretch",
             json!({"anchortype":0,"changevectorwidth":0,"fixaspect":0,"positiontype":4,"quality":4,"scalex":101.0,"scaley":102.0,"transformoperation":1,"transformtype":0}),
         );
-        assert_eq!(scale.1, json!({"scaleX":101.0,"scaleY":102.0,"angle":0.0,"dx":0.0,"dy":0.0,"reference":"center","interpolation":"bicubic","keepOriginal":false}));
+        assert_eq!(
+            scale.1,
+            json!({"scaleX":101.0,"scaleY":102.0,"angle":0.0,"dx":0.0,"dy":0.0,"reference":"center","interpolation":"bicubic","keepOriginal":false})
+        );
         // Isometric 30° L's second step: scale, then rotate counter-clockwise.
         let rotate = mapped(
             "editactiontransformstretch",
@@ -624,7 +697,9 @@ mod tests {
     fn level_and_gradient_map_layers() {
         let ch = |low: i64, mid: i64, high: i64| json!({"input":{"high":high,"low":low,"mid":mid,"typename":""},"output":{"high":65535,"low":0,"typename":""},"typename":""});
         // The normal-map action: red and green stretched from 0..127.
-        let new = map("layeractionlevelnew", &params(json!({"adjustment":{"channelred":ch(0, 16318, 32638),"channelgreen":ch(0, 16189, 32379),"typename":""}}))).unwrap();
+        let new =
+            map("layeractionlevelnew", &params(json!({"adjustment":{"channelred":ch(0, 16318, 32638),"channelgreen":ch(0, 16189, 32379),"typename":""}})))
+                .unwrap();
         assert_eq!(new.steps[0].0, "layer.newAdjustmentLayer.levels");
         let q = &new.steps[0].1;
         assert_eq!(q["red"], json!({"inBlack": 0.0, "inWhite": 127.0, "gamma": 1.0, "outBlack": 0.0, "outWhite": 255.0}));
@@ -648,8 +723,12 @@ mod tests {
         let word = |v: u32| format!("{v:08x}");
         let stop = |rgb: [u32; 3], flags: u32, pos: u32, points: u32| [rgb[0], rgb[1], rgb[2], u32::MAX, flags, pos, points].map(word).concat();
         let straight = ["0000000000000000", "0000000000000000", "3ff0000000000000", "3ff0000000000000"].concat();
-        let blob = |first: String, last: String, curve: &str| json!({"gradation":{"$bytes": format!("{}{first}{last}{curve}", [16, 28, 2, 16].map(word).concat())}});
-        let g = mapped("layeractiongradientmapnew", json!({"adjustment": blob(stop([0x2425_2425, 0, 0], 0x10, 0, 2), stop([u32::MAX; 3], 0, 0x8000, 0), &straight)}));
+        let blob =
+            |first: String, last: String, curve: &str| json!({"gradation":{"$bytes": format!("{}{first}{last}{curve}", [16, 28, 2, 16].map(word).concat())}});
+        let g = mapped(
+            "layeractiongradientmapnew",
+            json!({"adjustment": blob(stop([0x2425_2425, 0, 0], 0x10, 0, 2), stop([u32::MAX; 3], 0, 0x8000, 0), &straight)}),
+        );
         assert_eq!(g.0, "layer.newAdjustmentLayer.gradientMap");
         let stops = g.1["stops"].as_array().unwrap();
         assert_eq!(stops.len(), 2);
@@ -698,15 +777,44 @@ mod tests {
             }
         }
         // Every mapping refuses hostile values without panicking.
-        let hostile = [json!(null), json!(-1), json!(i64::MAX), json!(1e308), json!("x"), json!([]), json!({}), json!({"typename":"length","unit":0,"value":1e300})];
+        let hostile =
+            [json!(null), json!(-1), json!(i64::MAX), json!(1e308), json!("x"), json!([]), json!({}), json!({"typename":"length","unit":0,"value":1e300})];
         for kind in [
-            "selectactionexpand", "selectactionreduce", "editactiondetailpaint", "editactionchangecanvassize", "editactiontransformstretch", "toolactionmovelayer",
-            "adjustmentactionToneCurve", "adjustmentactionposterize", "adjustmentactionbrightnessandcontrast", "layeractionhsvnew", "layeractiontonecurvenew",
-            "layeractionmonochromefillnew", "applicationactionchangecurrentcolor", "fileactionnew", "layeractionsetcompositemode",
-            "layeractionlevelnew", "layeractionlevelsettings", "layeractiongradientmapnew", "layeractionconvert",
+            "selectactionexpand",
+            "selectactionreduce",
+            "editactiondetailpaint",
+            "editactionchangecanvassize",
+            "editactiontransformstretch",
+            "toolactionmovelayer",
+            "adjustmentactionToneCurve",
+            "adjustmentactionposterize",
+            "adjustmentactionbrightnessandcontrast",
+            "layeractionhsvnew",
+            "layeractiontonecurvenew",
+            "layeractionmonochromefillnew",
+            "applicationactionchangecurrentcolor",
+            "fileactionnew",
+            "layeractionsetcompositemode",
+            "layeractionlevelnew",
+            "layeractionlevelsettings",
+            "layeractiongradientmapnew",
+            "layeractionconvert",
         ] {
             for v in &hostile {
-                for key in ["sizelength", "opacity", "width", "scalex", "movelayerx", "channelred", "steps", "adjustment", "fillcolor", "currentcolor", "canvaswidth", "compositemode"] {
+                for key in [
+                    "sizelength",
+                    "opacity",
+                    "width",
+                    "scalex",
+                    "movelayerx",
+                    "channelred",
+                    "steps",
+                    "adjustment",
+                    "fillcolor",
+                    "currentcolor",
+                    "canvaswidth",
+                    "compositemode",
+                ] {
                     let mut m = Params::new();
                     m.insert(key.into(), v.clone());
                     let _ = map(kind, &m);
