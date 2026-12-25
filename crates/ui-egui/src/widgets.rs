@@ -395,6 +395,48 @@ pub fn popup_value_field(ui: &mut Ui, name: &str, value: &mut f32, range: std::o
     out
 }
 
+/// A [`value_field`] with a list of common values behind a ▾ (Photoshop's font size and tracking).
+/// `name` (already translated) names the list. Returns whether the value changed.
+pub fn preset_value_field(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str, width: f32, presets: &[f32]) -> bool {
+    let (field, rect) = value_field_in(ui, value, range, suffix, width, POPUP_ARROW_W, &FieldLook::compact());
+    let mut changed = field.changed();
+    let unit = match suffix {
+        "" | "%" | "°" => suffix.to_string(),
+        s => format!(" {s}"),
+    };
+    preset_menu(ui, rect, field.id.with("presets"), name, |ui| {
+        for p in presets {
+            if ui.selectable_label((*p - *value).abs() < 1e-3, format!("{}{unit}", fmt_num(f64::from(*p)))).clicked() {
+                changed |= *p != *value;
+                *value = *p;
+                ui.close();
+            }
+        }
+    });
+    changed
+}
+
+/// The ▾ at the right edge of a field's box `rect`, and the list it opens below the field.
+pub(crate) fn preset_menu(ui: &Ui, rect: Rect, id: egui::Id, name: &str, items: impl FnOnce(&mut Ui)) {
+    let t = Tokens::get(ui.ctx());
+    let arrow = Rect::from_min_max(pos2(rect.right() - POPUP_ARROW_W - 2.0, rect.top() + 1.0), rect.max - vec2(1.0, 1.0));
+    let resp = ui.interact(arrow, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), name));
+    let popup = egui::Popup::from_toggle_button_response(&resp).anchor(rect).align(egui::RectAlign::BOTTOM_START).align_alternatives(&[egui::RectAlign::TOP_START]);
+    let open = popup.is_open();
+    if resp.hovered() || open {
+        ui.painter().rect_filled(arrow, t.radius_sm, t.hover);
+    }
+    // Photoshop sets the ▾ apart from the value as a button of its own.
+    let x = arrow.left() - 1.0;
+    ui.painter().line_segment([pos2(x, rect.top() + 1.0), pos2(x, rect.bottom() - 1.0)], Stroke::new(1.0, t.field_border));
+    chevron_icon(ui, arrow, ui.style().interact(&resp), open);
+    popup.show(|ui| {
+        ui.set_min_width(rect.width() - 12.0);
+        egui::ScrollArea::vertical().max_height(420.0).show(ui, items);
+    });
+}
+
 /// `v` within `lo..=hi` (`lo <= hi`), to the whole unit a drag moves in unless the range is a
 /// small one that works in hundredths (see [`value_field`]).
 fn whole(v: f32, lo: f32, hi: f32) -> f32 {

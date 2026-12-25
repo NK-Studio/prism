@@ -208,10 +208,13 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
             sizing = ui.is_sizing_pass();
             let classic_filter = crate::filter_ps_ui::owns(&fields);
             let classic_adjust = crate::adjust_ps_ui::owns(&fields);
+            let warp_text = crate::type_warp_ui::owns(&fields);
             ui.set_min_width(if classic_filter {
                 crate::filter_ps_ui::WIDTH
             } else if classic_adjust {
                 crate::adjust_ps_ui::width(&fields)
+            } else if warp_text {
+                crate::type_warp_ui::WIDTH
             } else {
                 380.0
             });
@@ -241,6 +244,8 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 crate::filter_ps_ui::WIDTH
             } else if classic_adjust {
                 crate::adjust_ps_ui::width(&fields)
+            } else if warp_text {
+                crate::type_warp_ui::WIDTH
             } else if d.fields.contains_key("__export") || crate::color_picker_ui::owns(&d.fields) || crate::new_layer_ui::owns(&d.fields) {
                 600.0
             } else {
@@ -304,7 +309,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 if close {
                     outcome = Some(false);
                 }
-            } else if crate::filter_ps_ui::owns(&fields) || crate::adjust_ps_ui::owns(&fields) {
+            } else if classic_filter || classic_adjust || warp_text {
                 // Photoshop centres a filter (or classic adjustment) dialog's title over a hairline.
                 let label = egui::Label::new(egui::RichText::new(&title).font(crate::theme::semibold(13.0))).selectable(false);
                 let t = ui.vertical_centered(|ui| ui.add(label).rect).inner;
@@ -346,6 +351,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 DialogKind::About => crate::about_ui::body(ui),
                 // Photoshop's New Layer keeps OK / Cancel in its own right-hand column too.
                 DialogKind::Command if crate::new_layer_ui::owns(&fields) => outcome = crate::new_layer_ui::body(ui, &mut fields),
+                DialogKind::Command if warp_text => outcome = crate::type_warp_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::fill_ui::owns(&fields) => crate::fill_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::rasterize_prompt::owns(&fields) => crate::rasterize_prompt::body(ui, &fields),
                 DialogKind::Command if crate::alert_ui::owns(&fields) => crate::alert_ui::body(ui, &mut fields),
@@ -390,6 +396,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 || crate::new_layer_ui::owns(&fields)
                 || crate::filter_ps_ui::owns(&fields)
                 || crate::adjust_ps_ui::owns(&fields)
+                || warp_text
             {
                 if outcome.is_none() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     outcome = Some(true);
@@ -546,7 +553,9 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 let _ = confirm(app, d.id);
             }
             Some(false) => {
-                app.ui.close_dialog(d.id);
+                if let Some(closed) = app.ui.close_dialog(d.id).filter(|c| crate::type_warp_ui::owns(&c.fields)) {
+                    crate::type_warp_ui::cancel(app, &closed.fields);
+                }
                 app.filter_preview = None;
                 app.color_range = None;
                 // Skipping (or Esc) also ends the setup: it doesn't come back on its own.
@@ -656,6 +665,7 @@ fn confirm_inner(app: &mut PrismApp, id: u64) -> Result<Value, String> {
         }
         DialogKind::Command if d.fields.contains_key("__actions") => crate::actions::confirm(app, &d.fields),
         DialogKind::Command if crate::new_layer_ui::owns(&d.fields) => crate::new_layer_ui::confirm(app, &d.fields),
+        DialogKind::Command if crate::type_warp_ui::owns(&d.fields) => crate::type_warp_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::fill_ui::owns(&d.fields) => crate::fill_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::rasterize_prompt::owns(&d.fields) => crate::rasterize_prompt::confirm(app, &d.fields),
         DialogKind::Command if crate::alert_ui::owns(&d.fields) => crate::alert_ui::confirm(app, &d.fields),

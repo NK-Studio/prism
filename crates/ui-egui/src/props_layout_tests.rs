@@ -213,22 +213,20 @@ fn field_width_divides_the_row() {
 }
 
 #[test]
-fn character_and_paragraph_dock_panels_share_the_headers_without_type_options() {
+fn character_and_paragraph_dock_panels_always_show_their_controls() {
     let (s, layers) = kinds();
     let (ty, px) = (layers.iter().find(|(k, _)| *k == "type").unwrap().1, layers[0].1);
     let mut h = harness(s, 1.0, 320.0);
     // Only the Window › Character group, expanded.
     set(&mut h, json!({"panels": {"character": true}, "dock": {"collapsed": ["color", "navigator", "history", "layers", "properties"]}}));
-    select(&mut h, ty);
-    for (tab, want) in [(0, "Character"), (1, "Paragraph")] {
-        set(&mut h, json!({"dockTabs": {"character": tab}}));
-        let hs = headers(&h);
-        assert!(hs.iter().all(|(_, r)| (r.height() - SECTION_H).abs() < 0.5), "{hs:?}");
-        let names: Vec<&str> = hs.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, [want], "tab {tab}");
+    // Without a type layer they set what new text starts with.
+    for layer in [ty, px] {
+        select(&mut h, layer);
+        for (tab, there, not) in [(0, "Faux Bold", "Justify all"), (1, "Justify all", "Faux Bold")] {
+            set(&mut h, json!({"dockTabs": {"character": tab}}));
+            assert!(headers(&h).is_empty(), "no section headers: the tab names the panel");
+            assert!(h.query_by_label(there).is_some(), "tab {tab}");
+            assert!(h.query_by_label(not).is_none(), "tab {tab}");
+        }
     }
-    // No type layer: the empty-state message, no sections.
-    select(&mut h, px);
-    assert!(headers(&h).is_empty());
-    assert!(h.query_by_value("Select a type layer to edit its character and paragraph settings.").is_some());
 }

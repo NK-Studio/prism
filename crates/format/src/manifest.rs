@@ -281,6 +281,8 @@ pub enum ContentM {
         antialias: text::AntiAlias,
         #[serde(default)]
         warp: Option<text::TextWarp>,
+        #[serde(default)]
+        dynamic: bool,
     },
     Shape {
         fill: Option<Fill>,

@@ -84,7 +84,7 @@ fn id_param(cmd: &str, p: &Value) -> Result<Option<u32>> {
 /// A character style with every field changed from the default, to see which fields a set of
 /// Character-panel keys touches.
 fn perturbed_char() -> CharStyle {
-    use prism_doc::text::{Caps, FontFeature, FontVariation, Kerning};
+    use prism_doc::text::{Caps, CharPosition, FontFeature, FontVariation, Kerning};
     CharStyle {
         font_family: "\u{1}".into(),
         font_style: "\u{1}".into(),
@@ -105,6 +105,8 @@ fn perturbed_char() -> CharStyle {
         kerning: Kerning::Off,
         kern: -12345.0,
         caps: Caps::AllCaps,
+        position: CharPosition::Superscript,
+        tsume: -1.0,
         ligatures: false,
         discretionary_ligatures: true,
         features: vec![FontFeature { tag: "\u{1}".into(), value: 9 }],
@@ -115,7 +117,7 @@ fn perturbed_char() -> CharStyle {
 }
 
 fn perturbed_para() -> ParagraphStyle {
-    use prism_doc::text::{TextAlign, TextDirection};
+    use prism_doc::text::{Kinsoku, ListKind, Mojikumi, TextAlign, TextDirection};
     ParagraphStyle {
         align: TextAlign::JustifyAll,
         first_line_indent_pt: -1.0,
@@ -126,6 +128,9 @@ fn perturbed_para() -> ParagraphStyle {
         auto_leading: -1.0,
         direction: TextDirection::Rtl,
         hyphenate: true,
+        kinsoku: Kinsoku::Maximum,
+        mojikumi: Mojikumi::Set4,
+        list: ListKind::Number,
         style_sheet: None,
     }
 }

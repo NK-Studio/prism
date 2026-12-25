@@ -244,6 +244,23 @@ impl FontDb {
             .is_some_and(|features| features.feature_records().iter().any(|record| record.feature_tag() == feature))
     }
 
+    /// OpenType substitution features ("liga", "salt", …) of the face a character style selects.
+    pub fn face_features(&mut self, family: &str, weight: u16, italic: bool) -> Vec<String> {
+        let family = if family.is_empty() || !self.has_family(family) { DEFAULT_FAMILY } else { family };
+        let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
+        let Some(face) = self.fcx.collection.family_by_name(family).and_then(|info| info.match_font(FontWidth::default(), style, FontWeight::new(f32::from(weight.clamp(1, 1000))), true).cloned())
+        else {
+            return Vec::new();
+        };
+        let Some(blob) = face.load(Some(&mut self.fcx.source_cache)) else { return Vec::new() };
+        let Ok(font) = skrifa::FontRef::from_index(blob.as_ref(), face.index()) else { return Vec::new() };
+        let Some(list) = font.gsub().ok().and_then(|g| g.feature_list().ok()) else { return Vec::new() };
+        let mut tags: Vec<String> = list.feature_records().iter().map(|r| r.feature_tag().to_string()).collect();
+        tags.sort_unstable();
+        tags.dedup();
+        tags
+    }
+
     /// Faces of a family (weights, italics, variation axes).
     pub fn faces(&mut self, family: &str) -> Vec<FaceInfo> {
         let Some(info) = self.fcx.collection.family_by_name(family) else {

@@ -43,6 +43,8 @@ pub(crate) enum Art {
     /// The I-beam in a dotted box: a click starts a new type layer.
     Text,
     TextVertical,
+    /// The I-beam alone: a click edits the text under it.
+    TextEdit,
     /// The pen nib alone (the next anchor of a path being drawn).
     Pen,
     /// The nib with an asterisk (a click starts a new path).
@@ -54,9 +56,12 @@ pub(crate) enum Art {
     Convert,
 }
 
+/// The role of the I-beam over existing text. Prism's own: no pack has an image under it.
+pub(crate) const TEXT_EDIT: u32 = 0x1_0000;
+
 impl Art {
     #[cfg(test)]
-    pub(crate) const ALL: [Art; 24] = [
+    pub(crate) const ALL: [Art; 25] = [
         Art::Arrow,
         Art::ArrowWhite,
         Art::Move,
@@ -75,6 +80,7 @@ impl Art {
         Art::Eyedropper,
         Art::Text,
         Art::TextVertical,
+        Art::TextEdit,
         Art::Pen,
         Art::PenNew,
         Art::PenAdd,
@@ -103,6 +109,7 @@ impl Art {
             Art::Eyedropper => include_bytes!("../../../../assets/cursors/eyedropper.svg"),
             Art::Text => include_bytes!("../../../../assets/cursors/text.svg"),
             Art::TextVertical => include_bytes!("../../../../assets/cursors/text-vertical.svg"),
+            Art::TextEdit => include_bytes!("../../../../assets/cursors/text-edit.svg"),
             Art::Pen => include_bytes!("../../../../assets/cursors/pen.svg"),
             Art::PenNew => include_bytes!("../../../../assets/cursors/pen-new.svg"),
             Art::PenAdd => include_bytes!("../../../../assets/cursors/pen-add.svg"),
@@ -128,7 +135,7 @@ impl Art {
             Art::Wand => [9.6, 9.6],
             Art::Crop => [8.5, 8.5],
             Art::Eyedropper => [6.8, 24.8],
-            Art::Text => [16.5, 20.5],
+            Art::Text | Art::TextEdit => [16.5, 20.5],
             Art::TextVertical => [12.5, 16.5],
             Art::Pen | Art::PenNew | Art::PenAdd | Art::PenDelete | Art::PenClose => [3.0, 3.0],
             Art::Convert => [3.5, 3.5],
@@ -143,7 +150,7 @@ impl Art {
             Art::HandClosed => CursorIcon::Grabbing,
             Art::ZoomIn => CursorIcon::ZoomIn,
             Art::ZoomOut => CursorIcon::ZoomOut,
-            Art::Text => CursorIcon::Text,
+            Art::Text | Art::TextEdit => CursorIcon::Text,
             Art::TextVertical => CursorIcon::VerticalText,
             _ => CursorIcon::Crosshair,
         }
@@ -175,6 +182,7 @@ impl Art {
             1458..=1461 => Art::Lasso,
             1462 => Art::Text,
             1474 => Art::TextVertical,
+            TEXT_EDIT => Art::TextEdit,
             1480..=1483 => Art::LassoPolygon,
             1490..=1493 => Art::LassoMagnetic,
             1500 => Art::ArrowWhite,

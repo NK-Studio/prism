@@ -11,7 +11,7 @@
 
 use prism_color::{Color, ColorMode};
 use prism_doc::TextLayer;
-use prism_doc::text::{AntiAlias, Caps, CharStyle, Kerning, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextRun, TextShape, TextWarp};
+use prism_doc::text::{AntiAlias, Caps, CharPosition, CharStyle, FontFeature, Kerning, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextRun, TextShape, TextWarp};
 use prism_geom::Affine;
 use prism_psd::descriptor::{Descriptor, Id, UnicodeString, Value as D, VersionedDescriptor};
 
@@ -405,8 +405,11 @@ pub(crate) fn char_style(base: Option<&E>, d: &E, fonts: &[String], k: f32) -> C
     s.ligatures = flag("Ligatures").unwrap_or(true);
     s.discretionary_ligatures = flag("DLigatures").unwrap_or(false);
     for (key, tag) in OPENTYPE_KEYS {
-        if flag(key) == Some(true) {
-            s.features.push(prism_doc::text::FontFeature { tag: tag.to_string(), value: 1 });
+        match flag(key) {
+            Some(true) => s.features.push(FontFeature { tag: tag.to_string(), value: 1 }),
+            // Contextual alternates are on unless a file turns them off.
+            Some(false) if tag == "calt" => s.features.push(FontFeature { tag: tag.to_string(), value: 0 }),
+            _ => {}
         }
     }
     s.kerning = if flag("AutoKerning") == Some(false) { Kerning::Off } else { Kerning::Metrics };
@@ -416,6 +419,12 @@ pub(crate) fn char_style(base: Option<&E>, d: &E, fonts: &[String], k: f32) -> C
         Some(2) => Caps::AllCaps,
         _ => Caps::Normal,
     };
+    s.position = match g("FontBaseline").and_then(E::as_i64) {
+        Some(1) => CharPosition::Superscript,
+        Some(2) => CharPosition::Subscript,
+        _ => CharPosition::Normal,
+    };
+    s.tsume = num("Tsume").filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0) as f32;
     if let Some(c) = g("FillColor") {
         let v = arr_f(c.get("Values"));
         let a = v.first().copied().unwrap_or(1.0) as f32;
@@ -626,6 +635,9 @@ pub(crate) fn style_sheet_data(s: &CharStyle, font: usize, k: f32) -> E {
         .filter(|(_, tag)| s.features.iter().any(|f| f.tag == *tag && f.value > 0))
         .map(|(key, _)| (key.to_string(), E::Bool(true)))
         .collect();
+    if s.features.iter().any(|f| f.tag == "calt" && f.value == 0) {
+        opentype.push(("ContextualLigatures".into(), E::Bool(false)));
+    }
     let mut dict = vec![
         ("Font".into(), E::Int(font as i64)),
         ("FontSize".into(), real(s.size_pt / k)),
@@ -647,6 +659,15 @@ pub(crate) fn style_sheet_data(s: &CharStyle, font: usize, k: f32) -> E {
                 Caps::AllCaps => 2,
             }),
         ),
+        (
+            "FontBaseline".into(),
+            E::Int(match s.position {
+                CharPosition::Normal => 0,
+                CharPosition::Superscript => 1,
+                CharPosition::Subscript => 2,
+            }),
+        ),
+        ("Tsume".into(), real(if s.tsume.is_finite() { s.tsume.clamp(0.0, 1.0) } else { 0.0 })),
         ("Underline".into(), E::Bool(s.underline)),
         ("Strikethrough".into(), E::Bool(s.strikethrough)),
         ("Ligatures".into(), E::Bool(s.ligatures)),

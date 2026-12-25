@@ -29,6 +29,7 @@ pub mod psd_styles;
 pub mod raster;
 pub mod render;
 pub mod spell;
+mod typeset;
 pub mod warp;
 
 use prism_color::PixelFormat;

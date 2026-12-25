@@ -87,14 +87,14 @@ fn character_size_icon_preserves_selection_and_uses_transformed_size() {
     let mut h = Harness::builder().with_size(vec2(420.0, 650.0)).build_ui_state(
         |ui, app: &mut PrismApp| {
             if ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("semibold".into()))) {
-                super::character_panel(app, ui, false);
+                crate::type_panel_ui::character(app, ui);
             }
         },
         app,
     );
     PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
     h.run_steps(3);
-    let start = h.get_by_label("Font size").rect().center();
+    let start = h.get_by_role_and_label(egui::accesskit::Role::Button, "Font size").rect().center();
     let steps = h.state().session.active().unwrap().history.entries().len();
     h.hover_at(start);
     h.run_steps(1);
@@ -122,7 +122,7 @@ fn size_icon_scrub_clamps_at_both_limits() {
         1295.0,
     );
     h.run();
-    let start = h.get_by_label("Font size").rect().center();
+    let start = h.get_by_role_and_label(egui::accesskit::Role::Button, "Font size").rect().center();
     h.hover_at(start);
     h.run_steps(1);
     h.event(egui::Event::PointerButton { pos: start, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
@@ -367,7 +367,7 @@ fn size_scrub_history(icon: bool) {
     let mut last = 20.0;
     for d in 0..2 {
         let field = if icon {
-            h.get_by_label("Font size").rect().center()
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Font size").rect().center()
         } else {
             h.get_all_by_role(egui::accesskit::Role::SpinButton).next().expect("size field").rect().center()
         };
@@ -1294,7 +1294,7 @@ fn size_icon_visual_evidence() {
         );
         PrismApp::setup_context(&h.ctx, theme);
         h.run_steps(3);
-        let start = h.get_by_label("Font size").rect().center();
+        let start = h.get_by_role_and_label(egui::accesskit::Role::Button, "Font size").rect().center();
         h.hover_at(start);
         h.run_steps(1);
         press(&mut h, start, true);
@@ -1316,7 +1316,7 @@ fn font_selection_in_both_panels_applies_the_canonical_family_to_text() {
             move |ui, app: &mut PrismApp| {
                 if ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
                     if character_panel {
-                        super::character_panel(app, ui, false);
+                        crate::type_panel_ui::character(app, ui);
                     } else {
                         ui.horizontal(|ui| super::options_bar(app, ui));
                     }
@@ -1425,4 +1425,103 @@ fn move_type_selection_visual_evidence() {
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/move-toolbar");
     std::fs::create_dir_all(&out).unwrap();
     h.render().unwrap().save(out.join("type-selected-2x.png")).unwrap();
+}
+
+/// The canvas cursor with the pointer at `p`: Prism's drawing if one is up, and the stock icon.
+fn cursor_at(h: &mut Harness<'static, PrismApp>, p: Pos2) -> (Option<crate::tool_cursor::Art>, egui::CursorIcon) {
+    use crate::tool_cursor::{Art, is_art};
+    h.hover_at(p);
+    h.run_steps(2);
+    let out = &h.output().platform_output;
+    let art = out.cursor_image.as_ref().and_then(|i| [Art::Text, Art::TextVertical, Art::TextEdit, Art::Cross].into_iter().find(|&a| is_art(i, a)));
+    (art, out.cursor_icon)
+}
+
+/// Over type the pointer loses its dotted box: a click edits that text instead of starting new
+/// text. The area is the text's own lines, gaps between the glyphs included (Photoshop 2026).
+#[test]
+fn the_type_cursor_tells_existing_text_from_a_new_one() {
+    use crate::tool_cursor::Art;
+    let mut app = new_app();
+    let id = LayerId(app.run("type.create", json!({"text": "Hello World", "size": 80, "x": 300, "y": 420})).unwrap()["layer"].as_u64().unwrap());
+    app.ui.tool = crate::state::Tool::Type;
+    let mut h = harness(1.0, app);
+    h.run_steps(2);
+    let [x0, y0, x1, y1] = layout(h.state_mut(), id).unwrap().0.bounds().unwrap();
+    let mid = (y0 + y1) / 2.0;
+    let zoom = h.state().current_zoom();
+    let at = |h: &mut Harness<'static, PrismApp>, x: f32, y: f32| {
+        let p = screen(h, id, x, y);
+        cursor_at(h, p).0
+    };
+    for (x, y) in [(x0 + 1.0, mid), ((x0 + x1) / 2.0, mid), (x1 - 1.0, mid), ((x0 + x1) / 2.0, y0 + 1.0), ((x0 + x1) / 2.0, y1 - 1.0)] {
+        assert_eq!(at(&mut h, x, y), Some(Art::TextEdit), "on the text at {x},{y}");
+    }
+    let off = 3.0 / zoom;
+    for (x, y) in [(x0 - off, mid), (x1 + off, mid), (x0 + 5.0, y0 - off), (x0 + 5.0, y1 + off)] {
+        assert_eq!(at(&mut h, x, y), Some(Art::Text), "beside the text at {x},{y}");
+    }
+    // The text decides the I-beam's direction, the tool the new text's.
+    h.state_mut().ui.tool = crate::state::Tool::VerticalType;
+    assert_eq!(at(&mut h, x0 + 5.0, mid), Some(Art::TextEdit));
+    assert_eq!(at(&mut h, x0 - 60.0, mid), Some(Art::TextVertical));
+    h.state_mut().ui.tool = crate::state::Tool::Type;
+    // Precise cursors keep the crosshair, and hidden text takes no clicks.
+    h.state_mut().run("prefs.set", json!({"values": {"cursors.other": "precise"}})).unwrap();
+    assert_eq!(at(&mut h, x0 + 5.0, mid), Some(Art::Cross));
+    h.state_mut().run("prefs.set", json!({"values": {"cursors.other": "standard"}})).unwrap();
+    assert_eq!(at(&mut h, x0 + 5.0, mid), Some(Art::TextEdit));
+    h.state_mut().run("layer.setProps", json!({"layer": id.0, "visible": false})).unwrap();
+    assert_eq!(at(&mut h, x0 + 5.0, mid), Some(Art::Text));
+}
+
+/// Vertical text shows the sideways I-beam under either Type tool.
+#[test]
+fn vertical_text_shows_the_vertical_type_cursor() {
+    use crate::tool_cursor::Art;
+    let mut app = new_app();
+    let id = LayerId(app.run("type.create", json!({"text": "ABC", "size": 60, "x": 500, "y": 200, "orientation": "vertical"})).unwrap()["layer"].as_u64().unwrap());
+    app.ui.tool = crate::state::Tool::Type;
+    let mut h = harness(1.0, app);
+    h.run_steps(2);
+    let b = layout(h.state_mut(), id).unwrap().0.bounds().unwrap();
+    let p = screen(&mut h, id, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+    assert_eq!(cursor_at(&mut h, p).0, Some(Art::TextVertical));
+    h.state_mut().ui.tool = crate::state::Tool::VerticalType;
+    assert_eq!(cursor_at(&mut h, p).0, Some(Art::TextVertical));
+}
+
+/// While text is edited the I-beam is only over it: elsewhere, other text included, a press ends
+/// the session and the pointer is an arrow.
+#[test]
+fn while_editing_the_type_cursor_is_an_arrow_off_the_text() {
+    use crate::tool_cursor::Art;
+    let mut app = new_app();
+    app.run("type.create", json!({"text": "Other", "size": 60, "x": 300, "y": 200})).unwrap();
+    let other = LayerId(app.session.active().unwrap().active_layer.unwrap().0);
+    let id = LayerId(app.run("type.create", json!({"text": "Hello", "size": 60, "x": 300, "y": 450})).unwrap()["layer"].as_u64().unwrap());
+    app.ui.tool = crate::state::Tool::Type;
+    super::edit_active(&mut app).unwrap();
+    let mut h = harness(1.0, app);
+    h.run_steps(2);
+    let centre = |h: &mut Harness<'static, PrismApp>, id: LayerId| {
+        let b = layout(h.state_mut(), id).unwrap().0.bounds().unwrap();
+        screen(h, id, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
+    };
+    let (on, off) = (centre(&mut h, id), centre(&mut h, other));
+    assert_eq!(cursor_at(&mut h, on).0, Some(Art::TextEdit));
+    assert_eq!(cursor_at(&mut h, off), (None, egui::CursorIcon::Default));
+    // Selecting text keeps the I-beam wherever the pointer goes.
+    h.hover_at(on);
+    h.run_steps(1);
+    transform_press(&mut h, on, true, Modifiers::NONE);
+    assert_eq!(cursor_at(&mut h, off).0, Some(Art::TextEdit));
+    transform_press(&mut h, off, false, Modifiers::NONE);
+    assert!(h.state().ui.text_edit.is_some());
+    // The press outside does end it, and the text there is offered again.
+    assert_eq!(cursor_at(&mut h, off), (None, egui::CursorIcon::Default));
+    transform_press(&mut h, off, true, Modifiers::NONE);
+    transform_press(&mut h, off, false, Modifiers::NONE);
+    assert!(h.state().ui.text_edit.is_none());
+    assert_eq!(cursor_at(&mut h, off).0, Some(Art::TextEdit));
 }

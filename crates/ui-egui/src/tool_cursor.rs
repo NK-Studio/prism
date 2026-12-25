@@ -5,7 +5,7 @@
 //! and their crosshairs are sized by the brush and the zoom, so they are computed here.
 
 mod art;
-pub(crate) use art::Art;
+pub(crate) use art::{Art, TEXT_EDIT};
 
 use std::sync::Arc;
 
@@ -97,11 +97,17 @@ pub(crate) fn standard(painter: &Painter, at: Pos2, role: u32, stock: CursorIcon
     crate::cursor_pack::show(painter.ctx(), at, role, stock).or_else(|| Art::for_role(role).map(|art| show(painter, at, Shape::Art(art), stock)))
 }
 
-/// Whether `image` is the Eyedropper's pipette as [`show`] uploads it (any DPI scale): tests read
-/// the bitmap, as `cursor_icon` then holds only the backend's fallback.
+/// Whether `image` is `art` as [`show`] uploads it (any DPI scale): tests read the bitmap, as
+/// `cursor_icon` then holds only the backend's fallback.
+#[cfg(test)]
+pub(crate) fn is_art(image: &CustomCursorImage, art: Art) -> bool {
+    [1.0, 1.25, 1.5, 2.0, 3.0].into_iter().any(|scale| rasterize(Shape::Art(art), scale).is_some_and(|p| p.size == image.size && p.rgba == image.rgba))
+}
+
+/// Whether `image` is the Eyedropper's pipette.
 #[cfg(test)]
 pub(crate) fn is_pipette(image: &CustomCursorImage) -> bool {
-    [1.0, 1.25, 1.5, 2.0, 3.0].into_iter().any(|scale| rasterize(Shape::Art(Art::Eyedropper), scale).is_some_and(|p| p.size == image.size && p.rgba == image.rgba))
+    is_art(image, Art::Eyedropper)
 }
 
 /// The crosshair with a centre dot, where a tool has no drawing of its own.

@@ -109,8 +109,8 @@ impl PanelId {
             PanelId::Patterns => "grid-3x3",
             PanelId::Properties => "settings",
             PanelId::Adjustments => "contrast",
-            PanelId::Character => "type",
-            PanelId::Paragraph => "align-left",
+            PanelId::Character => "opt-type-character-panel",
+            PanelId::Paragraph => "opt-type-paragraph-panel",
             PanelId::Navigator => "navigation",
             PanelId::Histogram => "gauge",
             PanelId::Info => "info",
@@ -176,6 +176,12 @@ impl PanelId {
     /// Panels that lay out their own list and footer, so they fill the group instead of scrolling.
     pub fn fills(self) -> bool {
         matches!(self, PanelId::Layers | PanelId::History | PanelId::Actions | PanelId::ToolSliders | PanelId::ClipStudio)
+    }
+
+    /// Height (tab strip included) that shows all of a panel whose controls are a fixed set: what
+    /// a group of its own gets when it is torn off.
+    pub fn content_height(self) -> Option<f32> {
+        matches!(self, PanelId::Character | PanelId::Paragraph).then(|| Group::Character.default_height())
     }
 
     /// Size of the floating window a panel without a home group opens in.
@@ -604,7 +610,12 @@ impl DockLayout {
                     self.cleanup();
                     return Ok(true);
                 }
-                (vec![self.new_group(panels)], None)
+                let content = panels.iter().filter_map(|p| p.content_height()).reduce(f32::max);
+                let g = self.new_group(panels);
+                if let Some(h) = content {
+                    self.heights.insert(g, h);
+                }
+                (vec![g], None)
             }
             Moving::Groups(groups, size) => (groups, size),
         };

@@ -139,47 +139,51 @@ fn set_orientation(s: &mut Session, p: &Value, o: Orientation) -> Result<Value> 
 // ---------- point ⇄ paragraph ----------
 
 fn to_paragraph(s: &mut Session, p: &Value) -> Result<Value> {
-    let r = with_text(s, p, "Convert to Paragraph Text", |t, doc| {
-        let l = layout(doc, t);
-        let size_px = t.char_runs().iter().map(|r| r.style.size_pt).fold(t.size_pt, f32::max) * doc.resolution_dpi / 72.0;
-        let ps = t.paragraph_runs().first().map(|p| p.style.clone()).unwrap_or_default();
-        let indents = (ps.start_indent_pt + ps.end_indent_pt).max(0.0) * doc.resolution_dpi / 72.0;
-        if l.vertical {
-            // Line space: u along the columns, v across them (first column centred on v = 0).
-            let [u0, v0, u1, v1] = l.line_bounds().unwrap_or([0.0, -size_px / 2.0, size_px, size_px / 2.0]);
-            let height = (u1 - u0).max(1.0) + indents + (size_px * 0.5).max(4.0);
-            let width = (v1 - v0).max(1.0) + size_px * 0.5;
-            let y = match ps.align {
-                TextAlign::Center | TextAlign::JustifyCenter => -height / 2.0,
-                TextAlign::Right | TextAlign::JustifyRight => -height,
-                _ => 0.0,
-            };
-            // The box's right edge is the first column's right edge, so the columns stay put.
-            let x = -v0 - width;
-            t.shape = TextShape::Box { x: 0.0, y: 0.0, width, height };
-            t.transform = then_translate(&t.transform, f64::from(x), f64::from(y));
-            return Ok(json!([x, y, width, height]));
-        }
-        let [x0, y0, x1, y1] = l.bounds().unwrap_or([0.0, -t.size_pt, t.size_pt, 0.0]);
-        // A little slack so no line re-wraps; the box keeps the text where it was.
-        let width = (x1 - x0).max(1.0) + indents + (size_px * 0.5).max(4.0);
-        let height = (y1 - y0).max(1.0) + size_px * 0.5;
-        let x = match ps.align {
-            TextAlign::Center | TextAlign::JustifyCenter => -width / 2.0,
-            TextAlign::Right | TextAlign::JustifyRight => -width,
+    let r = with_text(s, p, "Convert to Paragraph Text", |t, doc| Ok(json!(point_to_box(t, doc))))?;
+    Ok(json!({"box": r}))
+}
+
+/// Puts point text into a box around it, in place. Returns the box `[x, y, width, height]` in the
+/// layer's text space from before.
+fn point_to_box(t: &mut TextLayer, doc: &Document) -> [f32; 4] {
+    let l = layout(doc, t);
+    let size_px = t.char_runs().iter().map(|r| r.style.size_pt).fold(t.size_pt, f32::max) * doc.resolution_dpi / 72.0;
+    let ps = t.paragraph_runs().first().map(|p| p.style.clone()).unwrap_or_default();
+    let indents = (ps.start_indent_pt + ps.end_indent_pt).max(0.0) * doc.resolution_dpi / 72.0;
+    if l.vertical {
+        // Line space: u along the columns, v across them (first column centred on v = 0).
+        let [u0, v0, u1, v1] = l.line_bounds().unwrap_or([0.0, -size_px / 2.0, size_px, size_px / 2.0]);
+        let height = (u1 - u0).max(1.0) + indents + (size_px * 0.5).max(4.0);
+        let width = (v1 - v0).max(1.0) + size_px * 0.5;
+        let y = match ps.align {
+            TextAlign::Center | TextAlign::JustifyCenter => -height / 2.0,
+            TextAlign::Right | TextAlign::JustifyRight => -height,
             _ => 0.0,
         };
-        let mut probe = t.clone();
-        probe.shape = TextShape::Box { x, y: y0, width, height };
-        // Box text puts the first baseline at the box top plus the ascender height: measure it and
-        // shift the box so that baseline stays at the point-text anchor (y = 0).
-        let b0 = layout(doc, &probe).lines.first().map_or(0.0, |ln| ln.baseline);
-        let y = y0 - b0;
+        // The box's right edge is the first column's right edge, so the columns stay put.
+        let x = -v0 - width;
         t.shape = TextShape::Box { x: 0.0, y: 0.0, width, height };
         t.transform = then_translate(&t.transform, f64::from(x), f64::from(y));
-        Ok(json!([x, y, width, height]))
-    })?;
-    Ok(json!({"box": r}))
+        return [x, y, width, height];
+    }
+    let [x0, y0, x1, y1] = l.bounds().unwrap_or([0.0, -t.size_pt, t.size_pt, 0.0]);
+    // A little slack so no line re-wraps; the box keeps the text where it was.
+    let width = (x1 - x0).max(1.0) + indents + (size_px * 0.5).max(4.0);
+    let height = (y1 - y0).max(1.0) + size_px * 0.5;
+    let x = match ps.align {
+        TextAlign::Center | TextAlign::JustifyCenter => -width / 2.0,
+        TextAlign::Right | TextAlign::JustifyRight => -width,
+        _ => 0.0,
+    };
+    let mut probe = t.clone();
+    probe.shape = TextShape::Box { x, y: y0, width, height };
+    // Box text puts the first baseline at the box top plus the ascender height: measure it and
+    // shift the box so that baseline stays at the point-text anchor (y = 0).
+    let b0 = layout(doc, &probe).lines.first().map_or(0.0, |ln| ln.baseline);
+    let y = y0 - b0;
+    t.shape = TextShape::Box { x: 0.0, y: 0.0, width, height };
+    t.transform = then_translate(&t.transform, f64::from(x), f64::from(y));
+    [x, y, width, height]
 }
 
 fn to_point(s: &mut Session, p: &Value) -> Result<Value> {
@@ -203,6 +207,7 @@ fn to_point(s: &mut Session, p: &Value) -> Result<Value> {
             _ => x,
         };
         t.shape = TextShape::Point;
+        t.dynamic = false;
         // `baseline` is in line space (it already includes the box edge).
         let (tx, ty) = l.to_text(ax, baseline);
         t.transform = then_translate(&t.transform, f64::from(tx), f64::from(ty));
@@ -340,6 +345,29 @@ fn warp_text(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+// ---------- Dynamic Text ----------
+
+/// Turns Dynamic Text on or off. Point text becomes paragraph text in a box of its own size.
+fn dynamic_text(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = layer_param(s, p)?;
+    let (was, point) = match s.active().and_then(|d| d.doc.layer(id)).map(|l| &l.content) {
+        Some(LayerContent::Text(t)) => (t.dynamic, t.shape == TextShape::Point),
+        _ => return Err(EngineError::Other("not a type layer".into())),
+    };
+    let on = match p.get("on") {
+        None | Some(Value::Null) => !was,
+        Some(v) => v.as_bool().ok_or_else(|| EngineError::BadParams { cmd: "type.convertToDynamicText".into(), msg: "on must be a boolean".into() })?,
+    };
+    with_text(s, p, if on { "Convert to Dynamic Text" } else { "Convert to Paragraph Text" }, |t, doc| {
+        if on && point {
+            point_to_box(t, doc);
+        }
+        t.dynamic = on;
+        Ok(())
+    })?;
+    Ok(json!({"layer": id.0, "dynamic": on}))
+}
+
 // ---------- OpenType toggles ----------
 
 /// Is the OpenType toggle `tag` on for a character style? (`liga`/`dlig` have dedicated fields.)
@@ -347,6 +375,8 @@ pub fn feature_on(st: &prism_doc::text::CharStyle, tag: &str) -> bool {
     match tag {
         "liga" => st.ligatures,
         "dlig" => st.discretionary_ligatures,
+        // On unless turned off, as fonts expect.
+        "calt" => !st.features.iter().any(|f| f.tag == tag && f.value == 0),
         _ => st.features.iter().any(|f| f.tag == tag && f.value > 0),
     }
 }
@@ -357,8 +387,9 @@ fn set_feature(st: &mut prism_doc::text::CharStyle, tag: &str, on: bool) {
         "dlig" => st.discretionary_ligatures = on,
         _ => {
             st.features.retain(|f| f.tag != tag);
-            if on {
-                st.features.push(FontFeature { tag: tag.into(), value: 1 });
+            // Contextual alternates are on by default, the others off: store the difference.
+            if on != (tag == "calt") {
+                st.features.push(FontFeature { tag: tag.into(), value: u16::from(on) });
             }
         }
     }
@@ -547,6 +578,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_text,
             warp_text
         ),
+        spec!("type.convertToDynamicText", "Convert to Dynamic Text", &["Type"], r##"{"layer":id?,"on":bool? (default: toggle)} (font sizes follow the text box, so the text fills it)"##, has_text, dynamic_text),
         spec!("type.updateAllTextLayers", "Update All Text Layers", &["Type"], "{}", any_text, |s, _| update_all(s)),
         spec!("type.replaceAllMissingFonts", "Replace All Missing Fonts", &["Type"], "{} (with the default family)", any_text, |s, _| replace_fonts(
             s,

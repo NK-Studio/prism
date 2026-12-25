@@ -282,3 +282,76 @@ fn rasterize_type_layer() {
     assert!(matches!(s.active().unwrap().doc.layer(id).unwrap().content, LayerContent::Raster(_)));
     assert!(!s.is_enabled("type.rasterizeTypeLayer"));
 }
+
+#[test]
+fn dynamic_text_follows_its_box_and_undoes_in_one_step() {
+    let mut s = session(8);
+    let id = text_layer(&mut s, "Hello");
+    let before = text(&s, id).clone();
+    s.execute("type.convertToDynamicText", json!({})).unwrap();
+    assert!(text(&s, id).dynamic);
+    assert!(matches!(text(&s, id).shape, prism_doc::text::TextShape::Box { .. }));
+    assert_eq!(s.execute("type.info", json!({})).unwrap()["dynamic"], true);
+    let size = |s: &Session| text(s, id).char_runs()[0].style.size_pt;
+    let first = size(&s);
+    s.execute("type.edit", json!({"box": [0, 0, 280, 110]})).unwrap();
+    let grown = size(&s);
+    assert!(grown > first, "{first} -> {grown}");
+    // More text in the same box is smaller.
+    s.execute("type.edit", json!({"text": "Hello, a much longer sentence than before"})).unwrap();
+    assert!(size(&s) < grown);
+    s.execute("type.convertToDynamicText", json!({})).unwrap();
+    assert!(!text(&s, id).dynamic, "the command toggles");
+    for _ in 0..4 {
+        assert!(s.undo());
+    }
+    assert_eq!((text(&s, id).shape, size(&s)), (before.shape, before.char_runs()[0].style.size_pt));
+    // Point text is never dynamic.
+    s.execute("type.convertToDynamicText", json!({"on": true})).unwrap();
+    s.execute("type.convertToPointText", json!({})).unwrap();
+    assert!(!text(&s, id).dynamic);
+    assert!(s.execute("type.convertToDynamicText", json!({"on": "yes"})).is_err());
+    assert!(s.execute("type.convertToDynamicText", json!({"layer": 99999})).is_err());
+}
+
+#[test]
+fn panel_keys_set_the_style_and_reject_bad_values() {
+    use prism_doc::text::{CharPosition, Kinsoku, ListKind, Mojikumi};
+    let mut s = session(8);
+    let id = text_layer(&mut s, "x2 text");
+    s.execute("type.setStyle", json!({"range": [1, 2], "position": "superscript", "tsume": 50})).unwrap();
+    let runs = text(&s, id).char_runs();
+    assert_eq!(runs.len(), 3);
+    assert_eq!((runs[1].style.position, runs[1].style.tsume), (CharPosition::Superscript, 0.5));
+    assert_eq!((runs[2].style.position, runs[2].style.tsume), (CharPosition::Normal, 0.0));
+    s.execute("type.setStyle", json!({"kinsoku": "maximum", "mojikumi": "set2", "list": "number"})).unwrap();
+    let ps = text(&s, id).paragraph_runs()[0].style.clone();
+    assert_eq!((ps.kinsoku, ps.mojikumi, ps.list), (Kinsoku::Maximum, Mojikumi::Set2, ListKind::Number));
+    let kept = text(&s, id).clone();
+    for bad in [
+        json!({"tsume": 101}),
+        json!({"tsume": -1}),
+        json!({"tsume": "x"}),
+        json!({"position": "up"}),
+        json!({"kinsoku": 3}),
+        json!({"mojikumi": "set9"}),
+        json!({"list": null}),
+    ] {
+        assert!(s.execute("type.setStyle", bad.clone()).is_err(), "{bad}");
+        assert!(s.execute("type.create", bad.clone()).is_err(), "{bad}");
+    }
+    assert_eq!(text(&s, id).runs, kept.runs);
+}
+
+#[test]
+fn contextual_alternates_are_on_until_turned_off() {
+    let mut s = session(8);
+    let id = text_layer(&mut s, "a->b");
+    let on = |s: &Session| feature_on(&text(s, id).char_runs()[0].style, "calt");
+    assert!(on(&s));
+    s.execute("type.openType.contextualAlternates", json!({})).unwrap();
+    assert!(!on(&s));
+    s.execute("type.openType.contextualAlternates", json!({})).unwrap();
+    assert!(on(&s));
+    assert!(text(&s, id).char_runs()[0].style.features.is_empty());
+}

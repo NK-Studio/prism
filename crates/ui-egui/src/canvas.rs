@@ -2015,6 +2015,11 @@ fn tool_hover_cursor(
     let held = crate::workspace_ui::sticky_mods(app, ui.input(|i| i.modifiers));
     let cursor_mods = app.drag.as_ref().map_or(held, |d| d.modifiers);
     let badge = if idle { None } else { crate::tool_feedback::badge(app, tool, cursor_mods) };
+    // The Type tools say what a press does: new text, the text under the pointer, or done.
+    let type_hover = matches!(tool, Tool::Type | Tool::VerticalType).then(|| {
+        let [x, y] = xf.to_doc(p);
+        if idle { crate::type_tool::Hover::New } else { crate::type_tool::hover(app, x, y) }
+    });
     let icon = match tool {
         // Resizing the brush: the circle stays where the drag began (`brush_resize`).
         t if resizing && crate::brush_resize::applies(t) => egui::CursorIcon::None,
@@ -2082,7 +2087,11 @@ fn tool_hover_cursor(
         Tool::RotateView => crate::rotate_view::cursor(response.dragged()),
         // The magnifying glass, for the Zoom tool and the temporary zoom keys alike.
         Tool::Zoom => crate::tool_cursor::zoom(painter, p, zoom_out(alt)),
-        Tool::Type | Tool::VerticalType => egui::CursorIcon::Text,
+        Tool::Type | Tool::VerticalType => match type_hover {
+            Some(crate::type_tool::Hover::Text { vertical: true }) => egui::CursorIcon::VerticalText,
+            Some(crate::type_tool::Hover::Leave) => egui::CursorIcon::Default,
+            _ => egui::CursorIcon::Text,
+        },
         // Path Selection's black arrow, Direct Selection's white one; ⌘ swaps them while
         // held, with what a press does (direct_select.rs).
         Tool::PathSelection | Tool::DirectSelection => crate::tool_cursor::path_tool(painter, p, crate::direct_select::direct_cursor(app, held)),
@@ -2115,6 +2124,12 @@ fn tool_hover_cursor(
         None
     } else if precise && !brush && !matches!(tool, Tool::Hand | Tool::RotateView | Tool::Zoom) {
         Some(1025)
+    } else if let Some(hover @ (crate::type_tool::Hover::Text { .. } | crate::type_tool::Hover::Leave)) = type_hover {
+        match hover {
+            crate::type_tool::Hover::Text { vertical: true } => Some(crate::cursor_pack::tool_asset(Tool::VerticalType, None, false, false)),
+            crate::type_tool::Hover::Text { vertical: false } => Some(crate::tool_cursor::TEXT_EDIT),
+            _ => None,
+        }
     } else if tool == Tool::Pen && crate::direct_select::direct_cursor(app, held) {
         // ⌘: the Pen is Direct Selection (`tool_cursor::path_tool` drew its arrow).
         None

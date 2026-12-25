@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use prism_color::Color;
 use prism_doc::text::{
-    AntiAlias, Caps, CharStyle, FontFeature, FontVariation, Kerning, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextDirection, TextRun, TextShape,
+    AntiAlias, Caps, CharPosition, CharStyle, FontFeature, FontVariation, Kerning, Kinsoku, ListKind, Mojikumi, Orientation, ParagraphRun, ParagraphStyle,
+    TextAlign, TextDirection, TextRun, TextShape,
 };
 use prism_doc::{Affine, Document, Layer, LayerContent, LayerId, TextLayer};
 use serde_json::{Value, json};
@@ -121,6 +122,29 @@ pub fn check_size_tracking(p: &Value) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// Validates the keys the Character and Paragraph panels' menus and Tsume field set.
+pub fn check_panel_keys(p: &Value) -> std::result::Result<(), String> {
+    if let Some(v) = p.get("tsume")
+        && !v.as_f64().is_some_and(|t| (0.0..=100.0).contains(&t))
+    {
+        return Err("tsume must be between 0 and 100 (%)".into());
+    }
+    let one_of: [(&str, &[&str]); 4] = [
+        ("position", &["normal", "superscript", "subscript"]),
+        ("kinsoku", &["none", "weak", "maximum"]),
+        ("mojikumi", &["none", "set1", "set2", "set3", "set4"]),
+        ("list", &["none", "bullet", "number"]),
+    ];
+    for (key, values) in one_of {
+        if let Some(v) = p.get(key)
+            && !v.as_str().is_some_and(|s| values.contains(&s))
+        {
+            return Err(format!("{key} must be one of {}", values.join(", ")));
+        }
+    }
+    Ok(())
+}
+
 /// Applies character-style keys from JSON. Returns true if any key was present.
 pub fn apply_char_props(s: &mut CharStyle, p: &Value) -> bool {
     let mut any = false;
@@ -224,6 +248,18 @@ pub fn apply_char_props(s: &mut CharStyle, p: &Value) -> bool {
         };
         hit(true);
     }
+    if let Some(v) = p.get("position").and_then(Value::as_str) {
+        s.position = match v {
+            "superscript" => CharPosition::Superscript,
+            "subscript" => CharPosition::Subscript,
+            _ => CharPosition::Normal,
+        };
+        hit(true);
+    }
+    if let Some(v) = f32p(p, "tsume").filter(|v| v.is_finite()) {
+        s.tsume = (v / 100.0).clamp(0.0, 1.0);
+        hit(true);
+    }
     if let Some(Value::Object(m)) = p.get("features") {
         for (tag, v) in m {
             let value = v.as_u64().map(|x| x as u16).or_else(|| v.as_bool().map(u16::from)).unwrap_or(1);
@@ -286,6 +322,32 @@ pub fn apply_para_props(s: &mut ParagraphStyle, p: &Value) -> bool {
     }
     if let Some(v) = p.get("hyphenate").and_then(Value::as_bool) {
         s.hyphenate = v;
+        any = true;
+    }
+    if let Some(v) = p.get("kinsoku").and_then(Value::as_str) {
+        s.kinsoku = match v {
+            "weak" => Kinsoku::Weak,
+            "maximum" => Kinsoku::Maximum,
+            _ => Kinsoku::None,
+        };
+        any = true;
+    }
+    if let Some(v) = p.get("mojikumi").and_then(Value::as_str) {
+        s.mojikumi = match v {
+            "set1" => Mojikumi::Set1,
+            "set2" => Mojikumi::Set2,
+            "set3" => Mojikumi::Set3,
+            "set4" => Mojikumi::Set4,
+            _ => Mojikumi::None,
+        };
+        any = true;
+    }
+    if let Some(v) = p.get("list").and_then(Value::as_str) {
+        s.list = match v {
+            "bullet" => ListKind::Bullet,
+            "number" => ListKind::Number,
+            _ => ListKind::None,
+        };
         any = true;
     }
     any
@@ -404,6 +466,7 @@ pub fn replace_text(t: &mut TextLayer, a: usize, b: usize, new: &str) {
 pub fn refresh(doc: &Document, t: &mut TextLayer) {
     let dpi = doc.resolution_dpi;
     let mut eng = prism_text::shared().lock().unwrap_or_else(|e| e.into_inner());
+    eng.fit_dynamic(t, dpi);
     let (layout, r) = eng.render(t, dpi, doc.pixel_format());
     t.cache = Some(r.surface);
     t.psd_raw = Some(Arc::new(prism_text::psd::build_tysh(t, dpi, layout.bounds())));
@@ -496,6 +559,7 @@ fn info(s: &Session, p: &Value) -> Result<Value> {
         "antialias": t.antialias,
         "orientation": t.orientation,
         "warp": t.warp,
+        "dynamic": t.dynamic,
         "runs": runs,
         "paragraphs": paragraphs,
         "lines": lines,
@@ -504,7 +568,7 @@ fn info(s: &Session, p: &Value) -> Result<Value> {
     }))
 }
 
-const CHAR_PARAMS: &str = r##""font":str,"fontStyle":str,"weight":100..900,"italic":bool,"size":0.1..=1296 pt,"color":"#rrggbb"|[r,g,b,a],"tracking":-1000..=10000 (1/1000 em),"leading":pt|"auto","baselineShift":pt,"horizontalScale":%,"verticalScale":%,"underline":bool,"strikethrough":bool,"fauxBold":bool,"fauxItalic":bool,"kerning":1/1000em (manual, after each character)|"metrics"|"optical"|"off","caps":"normal|small|all","ligatures":bool,"discretionaryLigatures":bool,"features":{"ss01":1},"variations":{"wght":650},"language":str"##;
+const CHAR_PARAMS: &str = r##""font":str,"fontStyle":str,"weight":100..900,"italic":bool,"size":0.1..=1296 pt,"color":"#rrggbb"|[r,g,b,a],"tracking":-1000..=10000 (1/1000 em),"leading":pt|"auto","baselineShift":pt,"horizontalScale":%,"verticalScale":%,"underline":bool,"strikethrough":bool,"fauxBold":bool,"fauxItalic":bool,"kerning":1/1000em (manual, after each character)|"metrics"|"optical"|"off","caps":"normal|small|all","position":"normal|superscript|subscript","tsume":0..=100 %,"ligatures":bool,"discretionaryLigatures":bool,"features":{"ss01":1},"variations":{"wght":650},"language":str"##;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -525,6 +589,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 };
                 check_kerning(p).map_err(|m| bad("type.create", m))?;
                 check_size_tracking(p).map_err(|m| bad("type.create", m))?;
+                check_panel_keys(p).map_err(|m| bad("type.create", m))?;
                 let text = norm_text(p.get("text").and_then(Value::as_str).unwrap_or(""));
                 // Type › Save Default Type Styles sets the starting styles; the colour is always
                 // the foreground colour, as in Photoshop.
@@ -588,6 +653,7 @@ pub fn specs() -> Vec<CommandSpec> {
                             return Err(bad("type.edit", format!("runs[{i}]: `end` ({end}) is before `start` ({start})")));
                         }
                         check_size_tracking(r).map_err(|m| bad("type.edit", m))?;
+                        check_panel_keys(r).map_err(|m| bad("type.edit", m))?;
                     }
                 }
                 let kern_pair = match p.get("kernPair") {
@@ -690,7 +756,7 @@ pub fn specs() -> Vec<CommandSpec> {
             menu: &[],
             shortcut: None,
             params: Box::leak(
-                format!(r##"{{"layer":id?,"range":[startChar,endChar]? (default all), {CHAR_PARAMS}, paragraph keys: "align":"left|center|right|justify|justifyCenter|justifyRight|justifyAll","firstLineIndent":pt,"startIndent":pt,"endIndent":pt,"spaceBefore":pt,"spaceAfter":pt,"autoLeading":%,"direction":"auto|ltr|rtl","hyphenate":bool}}"##)
+                format!(r##"{{"layer":id?,"range":[startChar,endChar]? (default all), {CHAR_PARAMS}, paragraph keys: "align":"left|center|right|justify|justifyCenter|justifyRight|justifyAll","firstLineIndent":pt,"startIndent":pt,"endIndent":pt,"spaceBefore":pt,"spaceAfter":pt,"autoLeading":%,"direction":"auto|ltr|rtl","hyphenate":bool,"kinsoku":"none|weak|maximum" (JIS line breaking),"mojikumi":"none|set1|set2|set3|set4" (CJK punctuation spacing),"list":"none|bullet|number"}}"##)
                     .into_boxed_str(),
             ),
             enabled: has_doc,
@@ -699,6 +765,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 let id = layer_id(s, p)?;
                 check_kerning(p).map_err(|m| bad("type.setStyle", m))?;
                 check_size_tracking(p).map_err(|m| bad("type.setStyle", m))?;
+                check_panel_keys(p).map_err(|m| bad("type.setStyle", m))?;
                 with_text_layer(s, p, "Set Type Style", |t, _, _| {
                     let (a, b) = range_param(&t.text, p);
                     let mut probe = CharStyle::default();

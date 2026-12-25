@@ -405,6 +405,9 @@ fn type_checked(app: &PrismApp, id: &str) -> Option<bool> {
     if let Some(k) = id.strip_prefix("type.orientation.") {
         return Some((t.orientation == prism_doc::text::Orientation::Vertical) == (k == "vertical"));
     }
+    if id == "type.convertToDynamicText" {
+        return Some(t.dynamic);
+    }
     let tag = match id.strip_prefix("type.openType.")? {
         "standardLigatures" => "liga",
         "contextualAlternates" => "calt",
@@ -865,14 +868,7 @@ fn front(app: &mut PrismApp, id: &str, params: &Value) -> Option<Result<Value, S
             let fields = app.ui.view.guide_layout.clone();
             dialog(app, fields, json!({}))
         }
-        "type.warpText" => {
-            let styles: Vec<&str> = std::iter::once("none").chain(prism_text::warp::STYLES.iter().map(|(_, s)| *s)).collect();
-            dialog(
-                app,
-                json!({"style": "arc", "orientation": "horizontal", "bend": 50.0, "horizontalDistortion": 0.0, "verticalDistortion": 0.0}),
-                json!({"style": styles, "orientation": ["horizontal", "vertical"]}),
-            )
-        }
+        "type.warpText" => Some(crate::type_warp_ui::open(app).map(|id| json!({"dialog": id}))),
         "file.export.layersToFiles" => {
             let (_, _, name) = doc?;
             dialog(

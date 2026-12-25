@@ -51,24 +51,112 @@ fn to_text(aff: &Affine, x: f64, y: f64) -> (f32, f32) {
     (p.x as f32, p.y as f32)
 }
 
-/// Topmost visible type layer whose laid-out text contains the document point.
+/// Where a type layer takes the Type tool's pointer.
+#[derive(Clone)]
+pub(crate) struct TypeHit {
+    id: LayerId,
+    vertical: bool,
+    /// The laid-out lines and, for paragraph text, its box, in text space.
+    text: Option<[f32; 4]>,
+    /// The pixels shown, in document space. They count too: a PSD's type keeps Photoshop's
+    /// rendering until edited, which can sit off our layout when fonts are substituted (#123).
+    shown: Option<[f64; 4]>,
+    transform: Affine,
+}
+
+impl TypeHit {
+    fn new(doc: &Document, id: LayerId) -> Option<TypeHit> {
+        let t = text_layer(doc, id)?;
+        let lines = prism_text::shared().lock().unwrap_or_else(PoisonError::into_inner).layout(t, doc.resolution_dpi).bounds();
+        Self::with_lines(t, id, lines)
+    }
+
+    /// `lines`: the bounds of the layer's laid-out lines.
+    fn with_lines(t: &TextLayer, id: LayerId, lines: Option<[f32; 4]>) -> Option<TypeHit> {
+        let area = match t.shape {
+            prism_doc::text::TextShape::Box { x, y, width, height } => Some([x, y, x + width, y + height]),
+            _ => None,
+        };
+        let text = match (lines, area) {
+            (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
+            (a, b) => a.or(b),
+        };
+        let shown = t.cache.as_ref().map(|c| c.content_bounds()).filter(|r| !r.is_empty()).map(|r| [r.x0, r.y0, r.x1, r.y1].map(f64::from));
+        Some(TypeHit { id, vertical: t.orientation == prism_doc::text::Orientation::Vertical, text, shown, transform: t.transform })
+    }
+
+    /// Whether the document point is on the text, or within `slop` px of it.
+    fn contains(&self, app: &PrismApp, x: f64, y: f64, slop: f64) -> bool {
+        let within = |b: [f64; 4], x: f64, y: f64| x >= b[0] - slop && x <= b[2] + slop && y >= b[1] - slop && y <= b[3] + slop;
+        let transform = crate::type_transform::current_transform(app, self.id).unwrap_or(self.transform);
+        let (tx, ty) = to_text(&transform, x, y);
+        self.shown.is_some_and(|b| within(b, x, y)) || self.text.is_some_and(|b| within(b.map(f64::from), f64::from(tx), f64::from(ty)))
+    }
+}
+
+/// The type layer a press at the document point edits: the text being edited, a few points
+/// around it included, else the topmost visible one. Only its own area counts there, as in
+/// Photoshop: a press beside it starts new text.
 fn hit_layer(app: &mut PrismApp, x: f64, y: f64) -> Option<LayerId> {
-    let doc = app.session.active()?.doc.clone();
-    let slop = 6.0 / app.current_zoom().max(0.01);
-    let mut ids: Vec<LayerId> =
-        doc.walk().into_iter().filter(|(_, _, l)| l.visible && matches!(l.content, LayerContent::Text(_))).map(|(_, _, l)| l.id).collect();
-    ids.reverse(); // walk() is bottom-up; hit the topmost first
-    ids.into_iter().find(|id| {
-        // The pixels shown count too: a PSD's type keeps Photoshop's rendering until edited,
-        // which can sit off our layout when fonts are substituted (#123).
-        let shown = text_layer(&doc, *id).and_then(|t| t.cache.as_ref()).map(|c| c.content_bounds()).is_some_and(|r| {
-            let s = f64::from(slop);
-            !r.is_empty() && x >= f64::from(r.x0) - s && x <= f64::from(r.x1) + s && y >= f64::from(r.y0) - s && y <= f64::from(r.y1) + s
-        });
-        let Some((l, aff, _)) = layout(app, *id) else { return shown };
-        let (tx, ty) = to_text(&aff, x, y);
-        shown || prism_text::text_point_inside(&l, tx, ty, slop)
-    })
+    hit(app, x, y).map(|h| h.id)
+}
+
+/// The text being edited, if the document point is on it or a few points around it.
+fn hit_edited(app: &mut PrismApp, x: f64, y: f64) -> Option<TypeHit> {
+    let id = LayerId(app.ui.text_edit.as_ref()?.layer);
+    let lines = layout(app, id)?.0.bounds();
+    let slop = f64::from(6.0 / app.current_zoom().max(0.01));
+    let t = text_layer(&app.session.active()?.doc, id)?;
+    TypeHit::with_lines(t, id, lines).filter(|h| h.contains(app, x, y, slop))
+}
+
+fn hit(app: &mut PrismApp, x: f64, y: f64) -> Option<TypeHit> {
+    if let Some(edited) = hit_edited(app, x, y) {
+        return Some(edited);
+    }
+    let st = app.session.active()?;
+    let key = (st.doc.id.0, st.revision);
+    // The pointer asks on every move: the layouts are kept until the document changes.
+    if app.type_hits.as_ref().is_none_or(|(k, _)| *k != key) {
+        let shown = |path: &[usize]| (1..=path.len()).all(|n| path.get(..n).and_then(|p| st.doc.layer_at(p)).is_some_and(|l| l.visible));
+        // walk() is bottom-up: the topmost first.
+        let hits: Vec<TypeHit> = st.doc.walk().iter().rev().filter(|(path, _, _)| shown(path)).filter_map(|(_, _, l)| TypeHit::new(&st.doc, l.id)).collect();
+        app.type_hits = Some((key, hits));
+    }
+    let (_, hits) = app.type_hits.as_ref()?;
+    hits.iter().find(|h| h.contains(app, x, y, 0.0)).cloned()
+}
+
+/// What the Type tools' cursor says about a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hover {
+    /// It starts new text.
+    New,
+    /// It puts the caret into text that runs this way.
+    Text { vertical: bool },
+    /// It ends the editing session.
+    Leave,
+}
+
+/// The [`Hover`] at a document point (Photoshop 2026, observed on macOS).
+pub(crate) fn hover(app: &mut PrismApp, x: f64, y: f64) -> Hover {
+    let editing = app.ui.text_edit.as_ref().map(|ed| (ed.layer, ed.dragging));
+    let vertical = |app: &PrismApp, id: u64| {
+        let text = app.session.active().and_then(|st| text_layer(&st.doc, LayerId(id)));
+        text.is_some_and(|t| t.orientation == prism_doc::text::Orientation::Vertical)
+    };
+    match editing {
+        // Selecting text keeps the I-beam wherever the pointer goes.
+        Some((id, true)) => Hover::Text { vertical: vertical(app, id) },
+        // A press on other text only ends the session.
+        Some((_, false)) => match hit_edited(app, x, y) {
+            Some(h) => Hover::Text { vertical: h.vertical },
+            None => Hover::Leave,
+        },
+        // Dragging out a new box.
+        None if app.drag.is_some() => Hover::New,
+        None => hit(app, x, y).map_or(Hover::New, |h| Hover::Text { vertical: h.vertical }),
+    }
 }
 
 /// True when the layer's pixels are what our engine draws for it. A PSD's type layer keeps
@@ -282,15 +370,9 @@ pub fn pointer_up(app: &mut PrismApp, start: [f64; 2], end: [f64; 2]) {
     let (w, h) = ((end[0] - start[0]).abs(), (end[1] - start[1]).abs());
     let min = 4.0 / app.current_zoom().max(0.01) as f64;
     let o = app.ui.tool_options.clone();
-    let mut p = json!({
-        "text": PLACEHOLDER,
-        "orientation": if app.ui.tool == crate::state::Tool::VerticalType { "vertical" } else { "horizontal" },
-        "font": o.type_font,
-        "fontStyle": o.type_style,
-        "size": o.type_size,
-        "align": o.type_align,
-        "color": hex(app.session.tools.foreground),
-    });
+    let mut p = new_text_props(app);
+    p["text"] = json!(PLACEHOLDER);
+    p["orientation"] = json!(if app.ui.tool == crate::state::Tool::VerticalType { "vertical" } else { "horizontal" });
     if w >= min && h >= min {
         p["box"] = json!([start[0].min(end[0]).round(), start[1].min(end[1]).round(), w.round(), h.round()]);
     } else {
@@ -299,7 +381,16 @@ pub fn pointer_up(app: &mut PrismApp, start: [f64; 2], end: [f64; 2]) {
     }
     let key = session_key(app);
     p["coalesce"] = json!(key);
-    if let Ok(v) = app.run("type.create", p)
+    let created = app.run("type.create", p.clone()).or_else(|_| {
+        // Settings the engine refuses (an edited preferences file) must not disable the tool.
+        for (key, _) in std::mem::take(&mut app.ui.tool_options.type_props) {
+            if let Some(m) = p.as_object_mut() {
+                m.remove(&key);
+            }
+        }
+        app.run("type.create", p)
+    });
+    if let Ok(v) = created
         && let Some(id) = v.get("layer").and_then(serde_json::Value::as_u64)
     {
         if o.type_aa != "sharp" {
@@ -320,7 +411,7 @@ fn current_text(app: &PrismApp, id: LayerId) -> Option<String> {
 }
 
 /// Replace the selection with `s`.
-fn insert(app: &mut PrismApp, s: &str) {
+pub(crate) fn insert(app: &mut PrismApp, s: &str) {
     let Some(ed) = app.ui.text_edit.clone() else { return };
     let (a, b) = (ed.caret.min(ed.anchor), ed.caret.max(ed.anchor));
     let s = s.replace("\r\n", "\n").replace('\r', "\n");
@@ -1003,7 +1094,7 @@ fn target(app: &PrismApp) -> Option<(u64, Option<[usize; 2]>)> {
 
 /// Scale of the target layer's transform. Like Photoshop, sizes show and edit as the layer
 /// appears: a 12 pt layer scaled 200% (common in PSDs) reads 24 pt.
-fn shown_scale(app: &PrismApp) -> f32 {
+pub(crate) fn shown_scale(app: &PrismApp) -> f32 {
     let Some((id, _)) = target(app) else { return 1.0 };
     let Some(t) = app.session.active().and_then(|st| text_layer(&st.doc, LayerId(id))) else { return 1.0 };
     let m = t.transform.m;
@@ -1020,10 +1111,11 @@ fn drag_key(ctx: &egui::Context) -> Option<String> {
 }
 
 /// Apply character/paragraph properties to the target (selection, else whole layer) and remember
-/// them as tool defaults.
-fn apply(app: &mut PrismApp, ctx: &egui::Context, props: serde_json::Value) {
-    let Some((layer, range)) = target(app) else { return };
-    let mut p = props;
+/// them for new text; without a target, only remember them.
+pub(crate) fn apply(app: &mut PrismApp, ctx: &egui::Context, props: serde_json::Value) {
+    let scale = shown_scale(app);
+    let Some((layer, range)) = target(app) else { return remember(app, &props, scale) };
+    let mut p = props.clone();
     p["layer"] = json!(layer);
     if let Some(r) = range {
         p["range"] = json!(r);
@@ -1031,7 +1123,13 @@ fn apply(app: &mut PrismApp, ctx: &egui::Context, props: serde_json::Value) {
     if let Some(key) = app.ui.text_edit.as_ref().map(|ed| ed.session.clone()).or_else(|| drag_key(ctx)) {
         p["coalesce"] = json!(key);
     }
-    let _ = app.run("type.setStyle", p);
+    match app.run("type.setStyle", p) {
+        Ok(_) => remember(app, &props, scale),
+        Err(e) => {
+            app.ui.status = e;
+            app.ui.status_error = true;
+        }
+    }
 }
 
 /// Open the shared Color Picker with a snapshot of the text target. Sampling or cancelling
@@ -1060,119 +1158,234 @@ pub fn foreground_changed(app: &mut PrismApp) {
     let _ = app.run("type.setStyle", p);
 }
 
-/// Photoshop's Type options bar.
-pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
-    let t = crate::theme::Tokens::get(ui.ctx());
-    // Show the target layer's (first-run) style, else the tool defaults.
-    let shown = target(app).and_then(|(id, _)| {
-        let st = app.session.active()?;
-        let tl = text_layer(&st.doc, LayerId(id))?;
-        let run = tl.char_runs().into_iter().next().map(|r| r.style);
-        // The size at the selection (else the first run), as the layer shows it (#124).
-        let size = styles_at(app).map_or(tl.size_pt, |(c, _)| c.size_pt) * shown_scale(app);
-        Some((tl.font_family.clone(), run.as_ref().map(|s| s.font_style.clone()).unwrap_or_default(), size, styles_at(app).map_or(tl.color, |(c, _)| c.color)))
-    });
-    let o = app.ui.tool_options.clone();
-    let (mut fam, mut style, mut size) = match &shown {
-        Some((f, s, z, _)) => (f.clone(), if s.is_empty() { "Regular".into() } else { s.clone() }, *z),
-        None => (o.type_font.clone(), o.type_style.clone(), o.type_size),
-    };
-    if crate::icons::button(ui, "text-cursor", 24.0, false, tl!("Toggle text orientation")).clicked()
-        && let Some((layer, _)) = target(app)
-    {
-        let to = if is_vertical(app, LayerId(layer)) { "horizontal" } else { "vertical" };
-        if let Err(e) = app.run(&format!("type.orientation.{to}"), json!({"layer": layer})) {
-            app.ui.status = e;
-            app.ui.status_error = true;
+/// The type layer the options bar and panels show.
+pub(crate) fn target_text(app: &PrismApp) -> Option<TextLayer> {
+    let (id, _) = target(app)?;
+    text_layer(&app.session.active()?.doc, LayerId(id)).cloned()
+}
+
+/// The layer the Warp Text dialog edits and, while its text is being edited, that session's key.
+pub(crate) fn warp_target(app: &PrismApp) -> Option<(u64, Option<String>)> {
+    target(app).map(|(id, _)| (id, app.ui.text_edit.as_ref().map(|ed| ed.session.clone())))
+}
+
+/// What new text starts with, as `type.create` keys: the options bar's settings and everything
+/// set last in the Character and Paragraph panels.
+fn new_text_props(app: &PrismApp) -> serde_json::Value {
+    let o = &app.ui.tool_options;
+    let mut p = serde_json::Value::Object(o.type_props.clone());
+    p["font"] = json!(o.type_font);
+    p["fontStyle"] = json!(o.type_style);
+    p["size"] = json!(o.type_size);
+    p["align"] = json!(o.type_align);
+    p["color"] = json!(hex(app.session.tools.foreground));
+    p
+}
+
+/// The styles the Character and Paragraph panels show: the target's, else new text's.
+pub(crate) fn shown_styles(app: &PrismApp) -> (prism_doc::text::CharStyle, prism_doc::text::ParagraphStyle) {
+    styles_at(app).unwrap_or_else(|| {
+        let (mut c, mut p) = app.session.type_defaults.clone().unwrap_or_default();
+        let props = new_text_props(app);
+        prism_engine::type_cmds::apply_char_props(&mut c, &props);
+        prism_engine::type_cmds::apply_para_props(&mut p, &props);
+        (c, p)
+    })
+}
+
+/// Keeps `props` for the next new text. `size` is as shown (`shown` × the layer's own).
+fn remember(app: &mut PrismApp, props: &serde_json::Value, shown: f32) {
+    let Some(m) = props.as_object() else { return };
+    let o = &mut app.ui.tool_options;
+    for (key, v) in m {
+        match key.as_str() {
+            "font" => v.as_str().map(|f| o.type_font = f.into()),
+            "fontStyle" => v.as_str().map(|f| o.type_style = f.into()),
+            "size" => v.as_f64().filter(|v| v.is_finite()).map(|v| o.type_size = (v as f32 * shown).clamp(0.1, 1296.0)),
+            "align" => v.as_str().map(|a| o.type_align = a.into()),
+            // The foreground colour is the text's; a kerned pair is that pair's alone.
+            "color" => None,
+            "kerning" if !v.is_string() => None,
+            "features" => v.as_object().map(|tags| {
+                let mut kept = o.type_props.get("features").and_then(serde_json::Value::as_object).cloned().unwrap_or_default();
+                kept.extend(tags.clone());
+                o.type_props.insert(key.clone(), kept.into());
+            }),
+            _ => {
+                o.type_props.insert(key.clone(), v.clone());
+                None
+            }
+        };
+    }
+}
+
+/// The font family and style lists, side by side.
+pub(crate) fn font_fields(app: &mut PrismApp, ui: &mut egui::Ui, id: &str, c: &prism_doc::text::CharStyle, family_w: f32, style_w: f32) {
+    let mut fam = c.font_family.clone();
+    let mut style = if c.font_style.is_empty() { "Regular".to_string() } else { c.font_style.clone() };
+    ui.push_id(id, |ui| {
+        if font_picker(app, ui, &mut fam, family_w) {
+            let st = styles(&fam);
+            style = if st.contains(&style) { style.clone() } else { st.first().cloned().unwrap_or_else(|| "Regular".into()) };
+            apply(app, ui.ctx(), json!({"font": fam, "fontStyle": style}));
         }
-    }
-    if font_picker(app, ui, &mut fam, 170.0) {
-        app.ui.tool_options.type_font = fam.clone();
-        let st = styles(&fam);
-        style = if st.contains(&style) { style } else { st.first().cloned().unwrap_or_else(|| "Regular".into()) };
-        app.ui.tool_options.type_style = style.clone();
-        apply(app, ui.ctx(), json!({"font": fam, "fontStyle": style}));
-    }
+    });
     let opts: Vec<(String, String)> = styles(&fam).into_iter().map(|s| (s.clone(), style_label(&s))).collect();
     let opts_ref: Vec<(String, &str)> = opts.iter().map(|(a, b)| (a.clone(), b.as_str())).collect();
-    if crate::widgets::dropdown(ui, "type-style", &mut style, &opts_ref, 110.0) {
-        app.ui.tool_options.type_style = style.clone();
+    if crate::widgets::dropdown(ui, &format!("{id}-style"), &mut style, &opts_ref, style_w) {
         apply(app, ui.ctx(), json!({"fontStyle": style}));
     }
-    let icon_changed = font_size_icon(ui, &mut size, 18.0, 1.0..=1296.0);
-    let field_changed = crate::widgets::value_field(ui, &mut size, 1.0..=1296.0, "pt", 66.0).changed();
-    if icon_changed || field_changed {
-        app.ui.tool_options.type_size = size;
-        let k = shown_scale(app);
-        apply(app, ui.ctx(), json!({"size": size / k}));
+}
+
+/// The text colour's swatch: a click opens the Color Picker.
+pub(crate) fn color_swatch(app: &mut PrismApp, ui: &mut egui::Ui, c: &prism_doc::text::CharStyle, size: egui::Vec2) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let rgb = c.color.to_rgb();
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    ui.painter().rect_filled(rect, t.radius_sm, Color32::from_rgb(q(rgb[0]), q(rgb[1]), q(rgb[2])));
+    ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tl!("Set the text color"));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Set the text color")));
+    if resp.clicked() {
+        open_color_picker(app, rgb);
     }
-    let mut aa = o.type_aa.clone();
-    let aa_opts = [
-        ("none".to_string(), tl!("None")),
-        ("sharp".to_string(), tl!("Sharp")),
-        ("crisp".to_string(), tl!("Crisp")),
-        ("strong".to_string(), tl!("Strong")),
-        ("smooth".to_string(), tl!("Smooth")),
-    ];
-    if crate::widgets::dropdown(ui, "type-aa", &mut aa, &aa_opts, 80.0) {
+}
+
+/// The anti-aliasing list (the Type menu's methods).
+pub(crate) fn anti_alias_field(app: &mut PrismApp, ui: &mut egui::Ui, id: &str, width: f32) {
+    let shown = target_text(app).map(|t| prism_engine::type_extra_cmds::aa_name(t.antialias).to_string());
+    let mut aa = shown.unwrap_or_else(|| app.ui.tool_options.type_aa.clone());
+    let opts: Vec<(String, &str)> = ["none", "sharp", "crisp", "strong", "smooth", "windowsLcd", "windows"]
+        .into_iter()
+        .filter_map(|k| prism_engine::commands::find(&format!("type.antiAlias.{k}")).map(|c| (k.to_string(), c.label)))
+        .collect();
+    if crate::widgets::dropdown(ui, id, &mut aa, &opts, width) {
         app.ui.tool_options.type_aa = aa.clone();
         if let Some((layer, _)) = target(app) {
             let mut p = json!({"layer": layer, "antialias": aa});
             if let Some(ed) = &app.ui.text_edit {
                 p["coalesce"] = json!(ed.session);
             }
-            let _ = app.run("type.edit", p);
+            report(app, "type.edit", p);
         }
     }
-    crate::widgets::vline(ui, 22.0);
+}
+
+/// Runs a command, showing why it failed in the status bar.
+fn report(app: &mut PrismApp, id: &str, p: serde_json::Value) {
+    if let Err(e) = app.run(id, p) {
+        app.ui.status = e;
+        app.ui.status_error = true;
+    }
+}
+
+/// The dock's Character and Paragraph panels, wherever each one is.
+const PANELS: [crate::dock_model::PanelId; 2] = [crate::dock_model::PanelId::Character, crate::dock_model::PanelId::Paragraph];
+
+/// Shows the Character and Paragraph panels, or hides them when either is showing.
+fn toggle_panels(app: &mut PrismApp, pro: bool) {
+    use crate::dock_model::{panel_showing, toggle_panel};
+    let showing = PANELS.iter().any(|p| panel_showing(&app.ui, *p, pro));
+    // Paragraph first: in a shared group the panel shown last is the one in front.
+    for p in PANELS.iter().rev() {
+        toggle_panel(&mut app.ui, *p, pro, Some(!showing));
+    }
+}
+
+/// Photoshop's Type options bar.
+pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
+    use crate::type_panel_ui::toggle;
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let (c, para) = shown_styles(app);
+    let layer = target_text(app);
+    let vline = |ui: &mut egui::Ui| crate::widgets::vline(ui, 22.0);
+    ui.spacing_mut().item_spacing.x = 6.0;
+    if toggle(ui, "opt-type-orientation", 26.0, false, true, "Toggle text orientation") {
+        use crate::state::Tool;
+        match (target(app), &layer) {
+            (Some((id, _)), Some(_)) => {
+                let to = if is_vertical(app, LayerId(id)) { "horizontal" } else { "vertical" };
+                report(app, &format!("type.orientation.{to}"), json!({"layer": id}));
+            }
+            // Nothing to turn: the next text's direction is the tool's.
+            _ => app.ui.tool = if app.ui.tool == Tool::VerticalType { Tool::Type } else { Tool::VerticalType },
+        }
+    }
+    vline(ui);
+    font_fields(app, ui, "type-bar", &c, 165.0, 150.0);
+    vline(ui);
+    let k = shown_scale(app);
+    let mut size = c.size_pt * k;
+    let scrubbed = font_size_icon(ui, &mut size, 22.0, 0.1..=1296.0);
+    if crate::widgets::preset_value_field(ui, tl!("Font size"), &mut size, 0.1..=1296.0, "pt", 80.0, &crate::type_panel_ui::SIZES) || scrubbed {
+        apply(app, ui.ctx(), json!({"size": size / k}));
+    }
+    vline(ui);
     ui.spacing_mut().item_spacing.x = 2.0;
-    for (align, icon, tip) in
-        [("left", "align-left", tl!("Left align text")), ("center", "align-center", tl!("Center text")), ("right", "align-right", tl!("Right align text"))]
     {
-        if crate::icons::button(ui, icon, 24.0, o.type_align == align, tip).clicked() {
-            app.ui.tool_options.type_align = align.into();
-            apply(app, ui.ctx(), json!({"align": align}));
+        use prism_doc::text::TextAlign as A;
+        for (align, icon, on, tip) in [
+            ("left", "opt-type-align-left", para.align == A::Left, "Left align text"),
+            ("center", "opt-type-align-center", para.align == A::Center, "Center text"),
+            ("right", "opt-type-align-right", para.align == A::Right, "Right align text"),
+        ] {
+            if toggle(ui, icon, 26.0, on, true, tip) {
+                apply(app, ui.ctx(), json!({"align": align}));
+            }
         }
     }
-    ui.spacing_mut().item_spacing.x = 8.0;
-    crate::widgets::vline(ui, 22.0);
-    // Text colour swatch with a picker popup.
-    let c = shown
-        .as_ref()
-        .map(|s| s.3)
-        .map(|c| {
-            let v = c.to_rgb();
-            [v[0], v[1], v[2], 1.0]
-        })
-        .unwrap_or(app.session.tools.foreground);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 18.0), egui::Sense::click());
-    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(q(c[0]), q(c[1]), q(c[2])));
-    ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, t.field_border), egui::StrokeKind::Outside);
-    let resp = resp.on_hover_text(tl!("Set the text color"));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Set the text color")));
-    if resp.clicked() {
-        open_color_picker(app, [c[0], c[1], c[2]]);
+    ui.spacing_mut().item_spacing.x = 6.0;
+    vline(ui);
+    color_swatch(app, ui, &c, egui::vec2(28.0, 18.0));
+    vline(ui);
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let dynamic = layer.as_ref().is_some_and(|l| l.dynamic);
+    if toggle(ui, "opt-type-dynamic", 26.0, dynamic, layer.is_some(), "Dynamic Text")
+        && let Some((id, session)) = warp_target(app)
+    {
+        let mut p = json!({"layer": id, "on": !dynamic});
+        if let Some(key) = session {
+            p["coalesce"] = json!(key);
+        }
+        report(app, "type.convertToDynamicText", p);
     }
+    let warped = layer.as_ref().is_some_and(|l| l.warp.is_some());
+    if toggle(ui, "opt-type-warp", 26.0, warped, layer.is_some(), "Create warped text")
+        && let Err(e) = crate::type_warp_ui::open(app)
+    {
+        app.ui.status = e;
+        app.ui.status_error = true;
+    }
+    vline(ui);
+    let showing = PANELS.iter().any(|p| crate::dock_model::panel_showing(&app.ui, *p, t.pro));
+    if toggle(ui, "opt-type-panels", 26.0, showing, true, "Toggle the Character and Paragraph panels") {
+        toggle_panels(app, t.pro);
+    }
+    vline(ui);
     if app.ui.text_edit.is_some() {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(8.0);
-            if crate::icons::button(
-                ui,
-                "check",
-                24.0,
-                false,
-                &crate::i18n::fmt(tl!("Commit any current edits ({key})"), &[("key", &crate::shortcuts::pretty("Cmd+Enter"))]),
-            )
-            .clicked()
-            {
-                commit(app);
-            }
-            if crate::icons::button(ui, "ban", 24.0, false, tl!("Cancel any current edits (Esc)")).clicked() {
-                cancel(app);
-            }
-        });
+        let done = crate::i18n::fmt(tl!("Commit any current edits ({key})"), &[("key", &crate::shortcuts::pretty("Cmd+Enter"))]);
+        if word_button(ui, tl!("Cancel"), tl!("Cancel any current edits (Esc)")) {
+            cancel(app);
+        }
+        if word_button(ui, tl!("OK"), &done) {
+            commit(app);
+        }
+        vline(ui);
     }
+}
+
+/// A word on the options bar that acts as a button, without a box until the pointer is on it.
+fn word_button(ui: &mut egui::Ui, label: &str, tip: &str) -> bool {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let text = ui.painter().layout_no_wrap(label.to_owned(), crate::theme::medium(12.0), t.text);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(text.size().x + 14.0, 24.0), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, t.radius_sm, t.hover);
+    }
+    ui.painter().galley(rect.center() - text.size() / 2.0, text, t.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked()
 }
 
 /// Character and paragraph style at the target (selection start, else the layer's first run).
@@ -1200,7 +1413,7 @@ fn styles_at(app: &PrismApp) -> Option<(prism_doc::text::CharStyle, prism_doc::t
 
 /// Kerning shown for the target: at a collapsed caret, the pair before it (Photoshop's
 /// Character panel); else the style at the selection.
-fn kerning_at(app: &PrismApp) -> Option<(prism_doc::text::Kerning, f32)> {
+pub(crate) fn kerning_at(app: &PrismApp) -> Option<(prism_doc::text::Kerning, f32)> {
     let ed = app.ui.text_edit.as_ref().filter(|e| e.caret == e.anchor && e.caret > 0)?;
     let st = app.session.active()?;
     let t = text_layer(&st.doc, LayerId(ed.layer))?;
@@ -1267,7 +1480,7 @@ fn kerning_field(ui: &mut egui::Ui, shown: &str, width: f32) -> Option<serde_jso
 
 /// Applies a kerning value: at a collapsed caret to the pair before it, else to the selection
 /// (or the whole layer).
-fn apply_kerning(app: &mut PrismApp, ctx: &egui::Context, v: serde_json::Value) {
+pub(crate) fn apply_kerning(app: &mut PrismApp, ctx: &egui::Context, v: serde_json::Value) {
     match app.ui.text_edit.clone().filter(|e| e.caret == e.anchor) {
         Some(ed) if ed.caret > 0 => {
             let _ = app.run("type.edit", json!({"layer": ed.layer, "range": [ed.caret - 1, ed.caret], "kerning": v}));
@@ -1277,13 +1490,17 @@ fn apply_kerning(app: &mut PrismApp, ctx: &egui::Context, v: serde_json::Value) 
     }
 }
 
-/// Photoshop's font-size icon scrubs horizontally without taking the text selection.
 fn font_size_icon(ui: &mut egui::Ui, value: &mut f32, width: f32, range: std::ops::RangeInclusive<f32>) -> bool {
+    scrub_icon(ui, "opt-type-size", "Font size", value, width, range)
+}
+
+/// A field's icon: dragging it sideways scrubs the value without taking the text selection.
+pub(crate) fn scrub_icon(ui: &mut egui::Ui, icon: &str, tip: &str, value: &mut f32, width: f32, range: std::ops::RangeInclusive<f32>) -> bool {
     let t = crate::theme::Tokens::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::click_and_drag());
-    crate::icons::paint(ui, rect, "type", 13.0, t.icon);
-    let response = response.on_hover_text(tl!("Font size")).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tl!("Font size")));
+    crate::icons::paint(ui, rect, icon, width.min(18.0), if ui.is_enabled() { t.icon } else { t.text_faint });
+    let response = response.on_hover_text(tl!(tip)).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tl!(tip)));
     let held = response.id.with("size-scrub");
     if response.drag_started() {
         ui.data_mut(|d| d.insert_temp(held, f64::from(*value)));
@@ -1407,18 +1624,6 @@ pub fn type_properties(app: &mut PrismApp, ui: &mut egui::Ui) {
     type_options(app, ui);
 }
 
-/// Window › Character / Paragraph (#150): the same controls as Properties, in their own dock
-/// group. Without a type layer (or a type edit) there is nothing to show.
-pub fn character_panel(app: &mut PrismApp, ui: &mut egui::Ui, paragraph: bool) {
-    if styles_at(app).is_none() {
-        let t = crate::theme::Tokens::get(ui.ctx());
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new(tl!("Select a type layer to edit its character and paragraph settings.")).color(t.text_dim));
-        return;
-    }
-    type_sections(app, ui, !paragraph, paragraph);
-}
-
 /// The Character and/or Paragraph sections, with the shared collapsible headers and fields that
 /// fill the panel width (#155).
 fn type_sections(app: &mut PrismApp, ui: &mut egui::Ui, character: bool, paragraph: bool) {
@@ -1440,7 +1645,6 @@ fn type_sections(app: &mut PrismApp, ui: &mut egui::Ui, character: bool, paragra
         let mut fam = c.font_family.clone();
         row(ui, &mut |ui| {
             if font_picker(app, ui, &mut fam, full) {
-                app.ui.tool_options.type_font = fam.clone();
                 let st = styles(&fam);
                 let style = if st.contains(&c.font_style) { c.font_style.clone() } else { st.first().cloned().unwrap_or_else(|| tl!("Regular").into()) };
                 apply(app, ui.ctx(), json!({"font": fam, "fontStyle": style}));
@@ -1457,7 +1661,6 @@ fn type_sections(app: &mut PrismApp, ui: &mut egui::Ui, character: bool, paragra
         row(ui, &mut |ui| {
             let k = shown_scale(app);
             if let Some(v) = font_size_field(ui, c.size_pt * k, w) {
-                app.ui.tool_options.type_size = v;
                 apply(app, ui.ctx(), json!({"size": v / k}));
             }
             let lead = c.leading_pt.unwrap_or(c.size_pt * para.auto_leading.max(0.01)) * k;

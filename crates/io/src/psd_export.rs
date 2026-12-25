@@ -410,6 +410,11 @@ impl Ex {
         if l.figure.is_some() {
             self.warnings.push(format!("layer \"{}\": the 3D figures are kept only in .prism files (the PSD keeps their pixels)", l.name));
         }
+        if let LayerContent::Text(t) = &l.content
+            && prism_only_type(t)
+        {
+            self.warnings.push(format!("layer \"{}\": Dynamic Text, lists, Kinsoku, Mojikumi and the text language are kept only in .prism files", l.name));
+        }
         let mut raw: Vec<([u8; 4], Vec<u8>)> = l.psd_blocks.iter().filter(|(k, _)| !REGENERATED.contains(&k)).map(|(k, d)| (*k, d.to_vec())).collect();
         // A stale multi-effects block would override the regenerated lfx2.
         if effects_unchanged(l) == Some(false) {
@@ -1372,6 +1377,13 @@ fn mask_parameters(user: Option<(f32, f32)>, vector: Option<(f32, f32)>) -> Opti
         | u8::from(p.vector_density.is_some()) << 2
         | u8::from(p.vector_feather.is_some()) << 3;
     (flags != 0).then_some(MaskParameters { flags, ..p })
+}
+
+/// Whether type layer `t` uses settings its PSD text data has no place for yet.
+fn prism_only_type(t: &prism_doc::TextLayer) -> bool {
+    use prism_doc::text::{Kinsoku, ListKind, Mojikumi};
+    let para = |p: &prism_doc::text::ParagraphStyle| p.list != ListKind::None || p.kinsoku != Kinsoku::None || p.mojikumi != Mojikumi::None;
+    t.dynamic || t.paragraph_runs().iter().any(|r| para(&r.style)) || t.char_runs().iter().any(|r| r.style.language.is_some())
 }
 
 #[cfg(test)]

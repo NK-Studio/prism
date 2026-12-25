@@ -4113,3 +4113,70 @@ refusal	the area to clone has not been defined (Option-click to define a source 
 	Softens the edge of the selection	선택 영역 가장자리를 부드럽게 만듭니다
 	Selects only pixels connected to the click	클릭한 곳과 이어진 픽셀만 선택합니다
 	Samples colours from all visible layers	보이는 모든 레이어에서 색을 가져옵니다
+# Character and Paragraph panels, Warp Text
+	Style:	스타일:
+	Horizontal Distortion:	가로 왜곡:
+	Vertical Distortion:	세로 왜곡:
+	Tsume	비율 간격
+	Superscript	위 첨자
+	Subscript	아래 첨자
+	Kinsoku:	금칙
+	Mojikumi:	자간
+	JIS Weak	JIS 약하게
+	JIS Maximum	JIS 최대
+	Spacing Set 1	간격 세트 1
+	Spacing Set 2	간격 세트 2
+	Spacing Set 3	간격 세트 3
+	Spacing Set 4	간격 세트 4
+	Bullets and Numbering	글머리 기호 및 번호 매기기
+	Bulleted list	글머리 기호 목록
+	Numbered list	번호 매기기 목록
+	Dynamic Text	동적 텍스트
+	Create warped text	뒤틀어진 텍스트 만들기
+	Toggle the Character and Paragraph panels	문자 및 단락 패널 켜기/끄기
+	Convert to Dynamic Text	동적 텍스트로 변환
+	English: USA	영어: 미국
+	English: UK	영어: 영국
+	English: Canada	영어: 캐나다
+	Korean	한국어
+	Japanese	일본어
+	Chinese: Simplified	중국어: 간체
+	Chinese: Traditional	중국어: 번체
+	Bulgarian	불가리아어
+	Catalan	카탈로니아어
+	Croatian	크로아티아어
+	Czech	체코어
+	Danish	덴마크어
+	Dutch	네덜란드어
+	Finnish	핀란드어
+	French	프랑스어
+	German	독일어
+	Greek	그리스어
+	Hungarian	헝가리어
+	Italian	이탈리아어
+	Norwegian	노르웨이어
+	Polish	폴란드어
+	Portuguese: Brazil	포르투갈어: 브라질
+	Russian	러시아어
+	Spanish	스페인어
+	Swedish	스웨덴어
+	Turkish	터키어
+	Ukrainian	우크라이나어
+warp	Bend:	구부리기:
+warp	None	없음
+warp	Arc	부채꼴
+warp	Arc Lower	아래 부채꼴
+warp	Arc Upper	위 부채꼴
+warp	Arch	아치
+warp	Bulge	돌출
+warp	Shell Lower	아래가 넓은 조개
+warp	Shell Upper	위가 넓은 조개
+warp	Flag	깃발
+warp	Wave	파형
+warp	Fish	물고기
+warp	Rise	상승
+warp	Fisheye	어안
+warp	Inflate	부풀리기
+warp	Squeeze	양쪽 누르기
+warp	Twist	비틀기
+@id	type.convertToDynamicText	동적 텍스트로 변환

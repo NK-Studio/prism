@@ -22,7 +22,7 @@ use parley::{
     PositionedLayoutItem, StyleProperty,
 };
 use prism_doc::TextLayer;
-use prism_doc::text::{Caps, CharStyle, Kerning, Orientation, TextAlign, TextDirection, TextShape};
+use prism_doc::text::{Caps, CharPosition, CharStyle, Kerning, Mojikumi, Orientation, TextAlign, TextDirection, TextShape};
 use skrifa::raw::types::Tag;
 
 use crate::fonts::FontDb;
@@ -415,6 +415,9 @@ impl Layouter {
         let paras = t.paragraph_runs();
         let vertical = t.orientation == Orientation::Vertical;
         let mut out = TextLayout { px_per_pt: k, vertical, ..Default::default() };
+        // Font size of each run before superscript/subscript shrinks it: leading follows it.
+        let mut full_px: Vec<f32> = Vec::with_capacity(runs.len());
+        let mut lists = crate::typeset::ListCounter::default();
         // Resolve families (PostScript names from PSDs, unknown families).
         for r in &runs {
             let mut s = r.style.clone();
@@ -426,6 +429,11 @@ impl Layouter {
                     s.weight = f.weight;
                     s.italic = f.italic;
                 }
+            }
+            full_px.push(s.size_pt * k);
+            if s.position != CharPosition::Normal {
+                s.baseline_shift_pt += s.size_pt * s.position.shift();
+                s.size_pt *= s.position.scale();
             }
             out.styles.push(s);
         }
@@ -463,13 +471,18 @@ impl Layouter {
             let ps = para_style_at(prange.start).clone();
             let content_end = strip_break(text, &prange);
             let content = &text[prange.start..content_end];
+            // Text in front of the paragraph's own: a direction mark and the list marker. It has no
+            // characters in the layer text, so carets and hit tests skip it.
+            let marker = lists.marker(ps.list);
             let prefix = match ps.direction {
                 TextDirection::Auto => "",
                 TextDirection::Ltr => LRM,
                 TextDirection::Rtl => RLM,
-            };
+            }
+            .to_string()
+                + &marker;
             let mut ptext = String::with_capacity(prefix.len() + content.len());
-            ptext.push_str(prefix);
+            ptext.push_str(&prefix);
             // A real `smcp` substitution must receive lowercase source text; only the fallback
             // path uppercases it and scales it down.
             let small_caps: Vec<SmallCapsMode> = out
@@ -508,6 +521,7 @@ impl Layouter {
             let fallback: Vec<String> = fonts.fallback_stack().map(str::to_string).collect();
             let mut layout: Layout<RunBrush> = {
                 let mut b = self.lcx.ranged_builder(&mut fonts.fcx, &ptext, 1.0, false);
+                b.set_line_break_override(Some(crate::typeset::line_breaks(ps.kinsoku)));
                 // Paragraph-start style as the default (covers the direction mark and empty
                 // paragraphs), then every run piece intersecting this paragraph.
                 let si0 = style_at(prange.start);
@@ -561,7 +575,15 @@ impl Layouter {
             };
             let indent_start = ps.start_indent_pt * k;
             let indent_end = ps.end_indent_pt * k;
-            if ps.first_line_indent_pt != 0.0 {
+            // Lists hang: later lines start under the text, not under the marker.
+            let mut hang = 0.0f32;
+            if !marker.is_empty() {
+                layout.break_all_lines(None);
+                if let Some(line) = layout.lines().next() {
+                    hang = line.runs().flat_map(|r| r.visual_clusters().filter(|c| c.text_range().end <= prefix.len()).map(|c| c.advance()).collect::<Vec<_>>()).sum();
+                }
+                layout.set_text_indent(hang, IndentOptions { hanging: true, each_line: false });
+            } else if ps.first_line_indent_pt != 0.0 {
                 layout.set_text_indent(ps.first_line_indent_pt * k, IndentOptions::default());
             }
             // Box extent along the lines: width, or height for vertical type (columns).
@@ -592,7 +614,7 @@ impl Layouter {
                 for item in line.items() {
                     if let PositionedLayoutItem::GlyphRun(gr) = item {
                         let st = &out.styles[gr.style().brush.0 as usize];
-                        let px = gr.run().font_size();
+                        let px = if st.position == CharPosition::Normal { gr.run().font_size() } else { full_px.get(gr.style().brush.0 as usize).copied().unwrap_or(0.0) };
                         leading = leading.max(st.leading_pt.map_or(ps.auto_leading * px, |l| l * k));
                     }
                 }
@@ -704,6 +726,17 @@ impl Layouter {
                         }
                     }
                     kern_px[j] = units / 1000.0 * a.size;
+                    // Tsume takes the blank space on both sides of a character out.
+                    if !a.rtl && !b.rtl {
+                        let trim = |s: &KernSlot, g: Option<u32>, st: &CharStyle, after: bool| match g {
+                            Some(g) if st.tsume > 0.0 && !s.blank => {
+                                let (before, behind) = side_bearings(s, g);
+                                (if after { behind } else { before }) * st.tsume.min(1.0) * if vertical { 1.0 } else { st.horizontal_scale.max(0.0) }
+                            }
+                            _ => 0.0,
+                        };
+                        kern_px[j] -= trim(a, a.last, st, true) + trim(b, b.first, next, false);
+                    }
                 }
                 let line_kern: f32 = kern_px.iter().sum();
                 // Per run on the line: (run index, glyph → slot, glyphs emitted, first slot whose
@@ -750,7 +783,7 @@ impl Layouter {
                     let target = match ps.align {
                         TextAlign::Center | TextAlign::JustifyCenter => -(adv + line_kern) / 2.0,
                         TextAlign::Right | TextAlign::JustifyRight => -(adv + line_kern),
-                        _ => indent_start,
+                        _ => indent_start + if li > 0 { hang } else { 0.0 },
                     };
                     target - m.offset
                 };
@@ -759,6 +792,7 @@ impl Layouter {
                 let lr = line.text_range();
                 let g0 = out.glyphs.len();
                 let c0 = out.clusters.len();
+                let d0 = out.decorations.len();
                 let mut vinfo: Vec<VGlyph> = Vec::new();
                 let mut extra = 0.0f32; // horizontal-scale growth and kerning along the line
                 let mut seen_runs: Vec<usize> = Vec::new();
@@ -870,10 +904,34 @@ impl Layouter {
                         out.decorations.push(DecorationRect { x0: run_x0, y0, x1: run_x1, y1: y0 + rm.strikethrough_size.max(1.0), style: si });
                     }
                 }
-                if vertical {
+                // Vertical type without a Mojikumi set still squeezes neighbouring marks.
+                let squeezed = if vertical && ps.mojikumi == Mojikumi::None {
                     extra -= squeeze_punctuation(text, &mut out.clusters[c0..], &mut out.glyphs[g0..]);
+                    0.0
+                } else {
+                    let decorations = if vertical { &mut [] } else { &mut out.decorations[d0..] };
+                    crate::typeset::mojikumi(ps.mojikumi, text, &mut out.clusters[c0..], &mut out.glyphs[g0..], decorations)
+                };
+                extra -= squeezed;
+                // The line got shorter after it was aligned.
+                let realign = match ps.align {
+                    TextAlign::Center => squeezed / 2.0,
+                    TextAlign::Right => squeezed,
+                    TextAlign::JustifyCenter if last_line || !is_box => squeezed / 2.0,
+                    TextAlign::JustifyRight if last_line || !is_box => squeezed,
+                    _ => 0.0,
+                };
+                if realign > 0.0 {
+                    out.clusters[c0..].iter_mut().for_each(|c| c.x += realign);
+                    out.glyphs[g0..].iter_mut().for_each(|g| g.x += realign);
+                    if !vertical {
+                        out.decorations[d0..].iter_mut().for_each(|d| {
+                            d.x0 += realign;
+                            d.x1 += realign;
+                        });
+                    }
                 }
-                if justify_all {
+                if justify_all || (squeezed > 0.0 && is_box && !last_line && ps.align.is_justified()) {
                     let slack = avail.unwrap_or(0.0) - (adv + extra);
                     let n = out.clusters.len() - c0;
                     if n > 1 && slack > 0.0 {
@@ -904,7 +962,7 @@ impl Layouter {
                         }
                     }
                 }
-                let x0 = dx + m.offset;
+                let x0 = dx + m.offset + realign;
                 out.lines.push(LineInfo {
                     range: map(lr.start)..map(lr.end).min(content_end),
                     baseline,
@@ -1025,6 +1083,24 @@ impl<'a> VMetrics<'a> {
     }
 }
 
+/// Blank space (px) before and after a glyph's ink along the line: its side bearings, or for an
+/// upright glyph of vertical type the space above and below it. Never negative.
+fn side_bearings(s: &KernSlot, gid: u32) -> (f32, f32) {
+    use skrifa::MetadataProvider;
+    let Ok(font) = skrifa::FontRef::from_index(s.font.data.as_ref(), s.font.index) else { return (0.0, 0.0) };
+    let coords: Vec<skrifa::instance::NormalizedCoord> = s.coords.iter().map(|&c| skrifa::instance::NormalizedCoord::from_bits(c)).collect();
+    let m = font.glyph_metrics(skrifa::instance::Size::new(s.size), skrifa::instance::LocationRef::new(&coords));
+    let g = skrifa::GlyphId::new(gid);
+    let (Some(b), Some(adv)) = (m.bounds(g), m.advance_width(g)) else { return (0.0, 0.0) };
+    let (before, ink) = if s.upright {
+        (VMetrics::new(&s.font, &s.coords, s.size).origin(gid) - b.y_max, b.y_max - b.y_min)
+    } else {
+        (b.x_min, b.x_max - b.x_min)
+    };
+    let sane = |v: f32| if v.is_finite() { v.clamp(0.0, s.size) } else { 0.0 };
+    (sane(before), sane(adv - before - ink))
+}
+
 /// Outline pen recording the largest y.
 struct YMax(Option<f32>);
 
@@ -1110,12 +1186,12 @@ fn style_props(st: &CharStyle, k: f32, fallback: &[String], idx: u32, small_caps
 }
 
 /// Closing CJK punctuation: its full-width cell has blank space after the mark.
-fn is_closing(c: char) -> bool {
+pub(crate) fn is_closing(c: char) -> bool {
     matches!(c, '、' | '。' | '，' | '．' | '」' | '』' | '）' | '〕' | '】' | '〉' | '》' | '〙' | '〗' | '］' | '｝')
 }
 
 /// Opening CJK brackets: blank space before the mark.
-fn is_opening(c: char) -> bool {
+pub(crate) fn is_opening(c: char) -> bool {
     matches!(c, '「' | '『' | '（' | '〔' | '【' | '〈' | '《' | '〘' | '〖' | '［' | '｛')
 }
 

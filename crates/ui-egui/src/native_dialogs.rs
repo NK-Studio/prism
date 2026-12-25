@@ -67,6 +67,9 @@ pub fn cancel(app: &mut PrismApp, ctx: &Context, id: u64) -> Result<Value, Strin
     if d.presentation == DialogPresentation::Native {
         ctx.send_viewport_cmd_to(crate::doc_windows::viewport(d.window), egui::ViewportCommand::Focus);
     }
+    if crate::type_warp_ui::owns(&d.fields) {
+        crate::type_warp_ui::cancel(app, &d.fields);
+    }
     app.filter_preview = None;
     app.color_range = None;
     Ok(Value::Null)

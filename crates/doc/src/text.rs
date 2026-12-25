@@ -32,6 +32,31 @@ pub enum Caps {
     AllCaps,
 }
 
+/// Character position (Photoshop's Superscript / Subscript buttons; PSD `FontBaseline`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CharPosition {
+    #[default]
+    Normal,
+    Superscript,
+    Subscript,
+}
+
+impl CharPosition {
+    /// Glyph size as a fraction of the font size (Adobe's default superscript/subscript size).
+    pub fn scale(self) -> f32 {
+        if self == Self::Normal { 1.0 } else { 0.583 }
+    }
+
+    /// Baseline shift as a fraction of the font size (positive raises the text).
+    pub fn shift(self) -> f32 {
+        match self {
+            Self::Normal => 0.0,
+            Self::Superscript => 0.333,
+            Self::Subscript => -0.333,
+        }
+    }
+}
+
 /// An OpenType feature setting, e.g. `{ tag: "ss01", value: 1 }`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FontFeature {
@@ -79,6 +104,11 @@ pub struct CharStyle {
     /// per character run as `Kerning`). Added to the automatic kerning of the pair.
     pub kern: f32,
     pub caps: Caps,
+    /// Superscript / subscript.
+    pub position: CharPosition,
+    /// Tsume (Photoshop's proportional spacing), 0..=1: how much of the blank space on both sides
+    /// of each character is removed.
+    pub tsume: f32,
     /// Standard ligatures (`liga`/`clig`).
     pub ligatures: bool,
     /// Discretionary ligatures (`dlig`).
@@ -117,6 +147,8 @@ impl Default for CharStyle {
             kerning: Kerning::Metrics,
             kern: 0.0,
             caps: Caps::Normal,
+            position: CharPosition::Normal,
+            tsume: 0.0,
             ligatures: true,
             discretionary_ligatures: false,
             features: Vec::new(),
@@ -165,6 +197,43 @@ pub enum TextDirection {
     Rtl,
 }
 
+/// Kinsoku Shori: characters that may not start or end a line of CJK text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kinsoku {
+    /// No restriction: CJK text breaks between any two characters.
+    #[default]
+    None,
+    /// JIS Weak.
+    Weak,
+    /// JIS Maximum: also keeps small kana and the long-vowel mark off the start of a line.
+    Maximum,
+}
+
+/// Mojikumi: how much space full-width CJK punctuation takes (Photoshop's four sets).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mojikumi {
+    #[default]
+    None,
+    /// Half-width punctuation.
+    Set1,
+    /// Full-width, except next to other punctuation and at the end of a line.
+    Set2,
+    /// Full-width, also at the end of a line, except next to other punctuation.
+    Set3,
+    /// Full-width punctuation everywhere.
+    Set4,
+}
+
+/// Bullets and numbering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListKind {
+    #[default]
+    None,
+    Bullet,
+    /// 1. 2. 3. over consecutive numbered paragraphs.
+    Number,
+}
+
 /// Paragraph style (Photoshop's Paragraph panel).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -179,6 +248,9 @@ pub struct ParagraphStyle {
     pub auto_leading: f32,
     pub direction: TextDirection,
     pub hyphenate: bool,
+    pub kinsoku: Kinsoku,
+    pub mojikumi: Mojikumi,
+    pub list: ListKind,
     /// Applied paragraph style (id in [`crate::TextStyles`]); `None` = Basic Paragraph.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style_sheet: Option<u32>,
@@ -196,6 +268,9 @@ impl Default for ParagraphStyle {
             auto_leading: 1.2,
             direction: TextDirection::Auto,
             hyphenate: false,
+            kinsoku: Kinsoku::None,
+            mojikumi: Mojikumi::None,
+            list: ListKind::None,
             style_sheet: None,
         }
     }

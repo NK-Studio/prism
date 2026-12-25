@@ -366,6 +366,9 @@ pub struct TextLayer {
     pub antialias: text::AntiAlias,
     /// Warp Text settings (applied to the glyph outlines when rendering).
     pub warp: Option<text::TextWarp>,
+    /// Dynamic Text (block): the font sizes follow the text box, so the text always fills it.
+    /// Ignored for point text.
+    pub dynamic: bool,
 }
 
 impl Default for TextLayer {
@@ -384,6 +387,7 @@ impl Default for TextLayer {
             orientation: text::Orientation::Horizontal,
             antialias: text::AntiAlias::Smooth,
             warp: None,
+            dynamic: false,
         }
     }
 }

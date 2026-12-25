@@ -178,9 +178,11 @@ pub mod tool_sliders;
 pub mod tools_window;
 pub mod transform_tex;
 pub mod transform_tool;
+pub mod type_panel_ui;
 pub mod type_panels_ui;
 pub mod type_tool;
 mod type_transform;
+pub mod type_warp_ui;
 pub mod update_ui;
 mod variables_ui;
 pub mod vector_ui;
@@ -563,6 +565,8 @@ pub struct PrismApp {
     pub(crate) shape_color_runtime: shape_color_ui::Runtime,
     /// Type tool layout cache: ((doc, revision, layer), layout).
     pub(crate) type_layout: Option<((u64, u64, u64), std::sync::Arc<prism_text::TextLayout>)>,
+    /// Where the visible type layers take the pointer, topmost first: ((doc, revision), areas).
+    pub(crate) type_hits: Option<((u64, u64), Vec<type_tool::TypeHit>)>,
     pub(crate) type_transform_preview: Option<type_transform::Preview>,
     /// The shape the Pen is drawing, as the canvas shows it (`vector_ui::pen_display_doc`):
     /// its fingerprint and the document shown.
@@ -677,6 +681,7 @@ impl PrismApp {
             channel_thumbs: None,
             channel_views: HashMap::new(),
             type_layout: None,
+            type_hits: None,
             type_transform_preview: None,
             pen_preview: None,
             guide_drag: None,

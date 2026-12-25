@@ -742,7 +742,8 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
                         icons::paint(ui, r, "chevron-down", 10.0, t.text_faint);
                     }
                 } else {
-                    crate::preset_panels::tool_preset_picker(app, ui);
+                    // Photoshop dims the picker while text is being edited.
+                    ui.add_enabled_ui(app.ui.text_edit.is_none(), |ui| crate::preset_panels::tool_preset_picker(app, ui));
                 }
                 widgets::vline(ui, 22.0);
                 if app.ui.transform.is_some() {
@@ -1449,8 +1450,8 @@ pub(crate) fn panel_body(app: &mut PrismApp, ui: &mut egui::Ui, panel: crate::do
         P::Swatches => crate::swatches_ui::panel(app, ui),
         P::Properties => properties_body(app, ui),
         P::Adjustments => adjustments_grid(app, ui),
-        P::Character => crate::type_tool::character_panel(app, ui, false),
-        P::Paragraph => crate::type_tool::character_panel(app, ui, true),
+        P::Character => crate::type_panel_ui::character(app, ui),
+        P::Paragraph => crate::type_panel_ui::paragraph(app, ui),
         P::Navigator => navigator(app, ui),
         P::Histogram => crate::tone::histogram_panel(app, ui),
         P::Info => info_panel(app, ui),
