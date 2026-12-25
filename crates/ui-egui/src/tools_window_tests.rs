@@ -327,3 +327,101 @@ fn one_column_colour_field_has_its_glyphs_above() {
     assert!(default.center().x < swap.center().x, "Default left of Swap");
     assert_default_button_resets(&mut h);
 }
+
+/// A toolbar over a document (or none), with a file dialog to ask. The harness doesn't run the
+/// app's frame, so a request stays pending in `PrismApp::file_dialog`.
+fn harness_with_file_dialog(document: bool) -> Harness<'static, PrismApp> {
+    let services = crate::Services { file_dialog: Some(Box::new(|_, _, _| {})), ..Default::default() };
+    let mut session = prism_engine::Session::new();
+    if document {
+        session.execute("file.new", json!({"width": 32, "height": 32})).unwrap();
+    }
+    harness_sized(PrismApp::new(session, services), vec2(1200.0, 1100.0))
+}
+
+fn press(h: &mut Harness<'static, PrismApp>, at: Pos2, button: egui::PointerButton, pressed: bool) {
+    h.event(egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() });
+    h.run_steps(2);
+}
+
+fn right_click(h: &mut Harness<'static, PrismApp>, label: &str) {
+    let at = h.get_by_label(label).rect().center();
+    h.hover_at(at);
+    h.run_steps(2);
+    press(h, at, egui::PointerButton::Secondary, true);
+    press(h, at, egui::PointerButton::Secondary, false);
+}
+
+#[test]
+fn add_image_places_embedded_on_click_and_linked_from_its_flyout() {
+    let mut h = harness_with_file_dialog(true);
+    h.get_by_label("Add Image").click();
+    h.run_steps(3);
+    assert!(h.state().file_dialog.is_some(), "a click asks for the file to place");
+
+    let mut h = harness_with_file_dialog(true);
+    right_click(&mut h, "Add Image");
+    assert!(h.state().file_dialog.is_none(), "the flyout opens without placing");
+    h.get_by_label("Place Embedded…");
+    h.get_by_label("Place Linked…").click();
+    h.run_steps(3);
+    assert!(h.state().file_dialog.is_some());
+    assert!(h.query_by_label("Place Linked…").is_none(), "picking closes the flyout");
+}
+
+#[test]
+fn add_image_is_greyed_without_a_document() {
+    let mut h = harness_with_file_dialog(false);
+    h.get_by_label("Add Image").click();
+    h.run_steps(3);
+    right_click(&mut h, "Add Image");
+    assert!(h.state().file_dialog.is_none());
+    assert!(h.query_by_label("Place Embedded…").is_none());
+}
+
+#[test]
+fn screen_mode_button_cycles_on_click_and_lists_the_modes_on_a_long_press() {
+    let mut h = harness_sized(PrismApp::new(prism_engine::Session::new(), crate::Services::default()), vec2(1200.0, 1100.0));
+    h.get_by_label("Change Screen Mode  (F)").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.view.screen_mode, "fullScreenWithMenuBar");
+
+    let at = h.get_by_label("Change Screen Mode  (F)").rect().center();
+    h.hover_at(at);
+    h.run_steps(2);
+    press(&mut h, at, egui::PointerButton::Primary, true);
+    h.run_steps(30);
+    press(&mut h, at, egui::PointerButton::Primary, false);
+    assert_eq!(h.state().ui.view.screen_mode, "fullScreenWithMenuBar", "releasing the long press doesn't cycle");
+    h.get_by_label("Standard Screen Mode").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.view.screen_mode, "standard");
+    assert!(h.query_by_label("Standard Screen Mode").is_none(), "picking closes the flyout");
+}
+
+/// Run explicitly for visual QA: the toolbar in one and two columns.
+#[test]
+#[ignore = "writes target/toolbar/*.png for visual inspection"]
+fn write_toolbar_sheet() {
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/toolbar");
+    std::fs::create_dir_all(&out).unwrap();
+    for (double, name) in [(false, "one-column"), (true, "two-columns")] {
+        let mut session = prism_engine::Session::new();
+        session.execute("file.new", json!({"width": 32, "height": 32})).unwrap();
+        session.execute("tools.setColors", json!({"foreground": "#f2e6da", "background": "#ffffff"})).unwrap();
+        let mut app = PrismApp::new(session, crate::Services::default());
+        app.ui.panels.toolbar_double = double;
+        app.ui.tool = crate::state::Tool::Zoom;
+        let mut h = Harness::builder().with_size(vec2(100.0, 940.0)).with_pixels_per_point(2.0).wgpu().build_ui_state(
+            |ui, app: &mut PrismApp| {
+                if ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                    crate::panels::toolbar(app, ui);
+                }
+            },
+            app,
+        );
+        PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ProMedium);
+        h.run_steps(5);
+        h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+    }
+}

@@ -187,7 +187,7 @@ pub fn toolbar(app: &mut PrismApp, ui: &mut egui::Ui) {
     });
 }
 
-/// Tool slots, Edit Toolbar, colour chips, Quick Mask and Screen Mode: the toolbar below its
+/// Tool slots, Edit Toolbar, colour chips, Quick Mask, Screen Mode and Add Image: the toolbar below its
 /// header, docked or floating. `flyouts_left` opens tool flyouts to the left (docked right).
 pub(crate) fn toolbar_body(app: &mut PrismApp, ui: &mut egui::Ui, geo: &ToolbarGeometry, flyouts_left: bool) {
     let t = Tokens::get(ui.ctx());
@@ -227,7 +227,7 @@ pub(crate) fn toolbar_body(app: &mut PrismApp, ui: &mut egui::Ui, geo: &ToolbarG
                             let tool = slot_tool(ui, app.ui.tool, slot, key);
                             let sel = slot.contains(&app.ui.tool) && !crate::transform_tool::modal(app);
                             let resp = if extras {
-                                let resp = icons::button(ui, "ellipsis", bx, sel, tl!("Edit Toolbar…"));
+                                let resp = icons::button(ui, "tool-ellipsis", bx, sel, tl!("Edit Toolbar…"));
                                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, sel, tl!("Edit Toolbar…")));
                                 resp
                             } else {
@@ -236,178 +236,229 @@ pub(crate) fn toolbar_body(app: &mut PrismApp, ui: &mut egui::Ui, geo: &ToolbarG
                                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, sel, tl!(tool.label())));
                                 resp
                             };
-                            if slot.len() > 1 {
-                                let r = resp.rect;
-                                let tri = vec![r.right_bottom() + vec2(-2.0, -2.0), r.right_bottom() + vec2(-6.0, -2.0), r.right_bottom() + vec2(-2.0, -6.0)];
-                                ui.painter().add(egui::Shape::convex_polygon(tri, t.text_faint, Stroke::NONE));
+                            let has_flyout = slot.len() > 1;
+                            if has_flyout {
+                                paint_flyout_mark(ui, resp.rect, t.text_faint);
                             }
-                            if extras && resp.clicked() {
-                                let open = ui.data(|d| d.get_temp::<(egui::Id, Rect)>(flyout_id)).is_some_and(|(k, _)| k == key);
-                                ui.data_mut(|d| {
-                                    if open {
-                                        d.remove::<(egui::Id, Rect)>(flyout_id);
-                                    } else {
-                                        d.insert_temp(flyout_id, (key, resp.rect));
+                            let run = toolbar_flyout(ui, key, &resp, has_flyout, extras, flyouts_left, |ui| {
+                                let labels: Vec<&str> = slot.iter().map(|it| tl!(it.label())).collect();
+                                let fw = flyout_width(ui, &t, &labels);
+                                let mut picked = false;
+                                for &item in slot.iter() {
+                                    let shortcut = if item.key() == '\0' { String::new() } else { item.key().to_string() };
+                                    if flyout_row(ui, &t, fw, Some(icons::tool_icon(item)), tl!(item.label()), &shortcut, item == tool).clicked() {
+                                        app.ui.tool = item;
+                                        picked = true;
                                     }
-                                });
-                            } else if resp.clicked() && ui.data(|d| d.get_temp::<egui::Id>(held_id)) != Some(key) {
-                                app.ui.tool = tool;
-                            }
-                            // Right-click or long-press opens the flyout (Photoshop).
-                            let held_for = resp.is_pointer_button_down_on().then(|| ui.input(|i| i.pointer.press_start_time().map(|t0| i.time - t0))).flatten();
-                            if slot.len() > 1
-                                && let Some(seconds) = held_for
-                                && seconds < 0.35
-                            {
-                                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(0.35 - seconds));
-                            }
-                            let long_press = held_for.is_some_and(|seconds| seconds >= 0.35);
-                            if slot.len() > 1 && (resp.secondary_clicked() || long_press) {
-                                ui.data_mut(|d| {
-                                    d.insert_temp(flyout_id, (key, resp.rect));
-                                    if long_press {
-                                        d.insert_temp(held_id, key);
-                                    }
-                                });
-                            }
-                            if slot.len() > 1 && long_press {
-                                ui.ctx().request_repaint();
-                            }
-                            if let Some((open_key, anchor)) = ui.data(|d| d.get_temp::<(egui::Id, Rect)>(flyout_id))
-                                && open_key == key
-                            {
-                                let area = egui::Area::new(key.with("flyout"))
-                                    .order(egui::Order::Foreground)
-                                    .pivot(if flyouts_left { Align2::RIGHT_TOP } else { Align2::LEFT_TOP })
-                                    .fixed_pos(if flyouts_left { anchor.left_top() - vec2(6.0, 0.0) } else { anchor.right_top() + vec2(6.0, 0.0) })
-                                    .show(ui.ctx(), |ui| {
-                                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                                            let label_w = slot
-                                                .iter()
-                                                .map(|it| {
-                                                    ui.painter().layout_no_wrap(tl!(it.label()).to_string(), egui::FontId::proportional(12.5), t.text).size().x
-                                                })
-                                                .fold(0.0f32, f32::max);
-                                            let fw = (label_w + 42.0 + 40.0).max(180.0);
-                                            for &item in slot.iter() {
-                                                let (r, ir) = ui.allocate_exact_size(vec2(fw, 26.0), Sense::click());
-                                                if ir.hovered() {
-                                                    ui.painter().rect_filled(r, 3.0, t.hover);
-                                                }
-                                                if item == tool {
-                                                    ui.painter().rect_filled(
-                                                        Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(4.0, 4.0)),
-                                                        0.0,
-                                                        t.text,
-                                                    );
-                                                }
-                                                icons::paint(
-                                                    ui,
-                                                    Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(18.0, 18.0)),
-                                                    icons::tool_icon(item),
-                                                    14.0,
-                                                    t.icon,
-                                                );
-                                                ui.painter().text(
-                                                    pos2(r.left() + 42.0, r.center().y),
-                                                    Align2::LEFT_CENTER,
-                                                    tl!(item.label()),
-                                                    egui::FontId::proportional(12.5),
-                                                    t.text,
-                                                );
-                                                if item.key() != '\0' {
-                                                    ui.painter().text(
-                                                        pos2(r.right() - 8.0, r.center().y),
-                                                        Align2::RIGHT_CENTER,
-                                                        item.key().to_string(),
-                                                        egui::FontId::proportional(12.0),
-                                                        t.text_dim,
-                                                    );
-                                                }
-                                                if ir.clicked() {
-                                                    app.ui.tool = item;
-                                                    ui.data_mut(|d| d.remove::<(egui::Id, Rect)>(flyout_id));
-                                                }
-                                            }
-                                            if extras {
-                                                crate::widgets::hairline(ui);
-                                                let (r, ir) = ui.allocate_exact_size(vec2(fw, 26.0), Sense::click());
-                                                if ir.hovered() {
-                                                    ui.painter().rect_filled(r, 3.0, t.hover);
-                                                }
-                                                ui.painter().text(
-                                                    pos2(r.left() + 42.0, r.center().y),
-                                                    Align2::LEFT_CENTER,
-                                                    tl!("Edit Toolbar…"),
-                                                    egui::FontId::proportional(12.5),
-                                                    t.text,
-                                                );
-                                                if ir.clicked() {
-                                                    ui.data_mut(|d| d.remove::<(egui::Id, Rect)>(flyout_id));
-                                                    let ctx = ui.ctx().clone();
-                                                    let _ = crate::menus::invoke(app, &ctx, "edit.toolbar", json!({}));
-                                                }
-                                            }
-                                        });
-                                    });
-                                let held_release = resp.clicked() && ui.data(|d| d.get_temp::<egui::Id>(held_id)) == Some(key);
-                                let clicked_outside = ui.input(|i| i.pointer.any_click()) && !held_release && !area.response.hovered() && !resp.hovered();
-                                if clicked_outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    ui.data_mut(|d| d.remove::<(egui::Id, Rect)>(flyout_id));
                                 }
+                                if extras {
+                                    crate::widgets::hairline(ui);
+                                    if flyout_row(ui, &t, fw, None, tl!("Edit Toolbar…"), "", false).clicked() {
+                                        picked = true;
+                                        let ctx = ui.ctx().clone();
+                                        let _ = crate::menus::invoke(app, &ctx, "edit.toolbar", json!({}));
+                                    }
+                                }
+                                picked
+                            });
+                            if run {
+                                app.ui.tool = tool;
                             }
                         }
                     });
                 }
             }
-            let ctx = ui.ctx().clone();
             ui.add_space(if t.pro { 8.0 } else { 14.0 });
             color_chips(app, ui, double, bx);
             if t.pro {
                 ui.add_space(8.0);
                 // Two columns put Quick Mask and Screen Mode side by side, as Photoshop does.
-                let layout = if double { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
-                ui.with_layout(layout, |ui| {
-                    let quick_mask = app.session.active().is_some_and(|s| s.doc.quick_mask.is_some());
-                    let tip = if quick_mask { tl!("Edit in Standard Mode  (Q)") } else { tl!("Edit in Quick Mask Mode  (Q)") };
-                    let qm = icons::button(ui, "square-dashed", bx, quick_mask, tip);
-                    qm.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, quick_mask, tip));
-                    if qm.clicked() {
-                        let _ = crate::menus::invoke(app, &ctx, "select.editInQuickMaskMode", json!({}));
-                    }
-                    let sm = icons::button(ui, "app-window", bx, false, tl!("Change Screen Mode  (F)"));
-                    sm.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Change Screen Mode  (F)")));
-                    if sm.clicked() {
-                        let _ = crate::menus::invoke(app, &ctx, "view.screenMode.cycle", json!({}));
-                    }
-                    // Right-click (or long-press) lists the modes, like Photoshop's flyout.
-                    egui::Popup::context_menu(&sm).show(|ui| {
-                        ui.set_min_width(220.0);
-                        for (id, label) in [
-                            ("view.screenMode.standard", tl!("Standard Screen Mode")),
-                            ("view.screenMode.fullScreenWithMenuBar", tl!("Full Screen Mode With Menu Bar")),
-                            ("view.screenMode.fullScreen", tl!("Full Screen Mode")),
-                        ] {
-                            let on = crate::view_cmds::checked(app, id).unwrap_or(false);
-                            if ui.add(egui::Button::selectable(on, label)).clicked() {
-                                let _ = crate::menus::invoke(app, &ctx, id, json!({}));
-                                ui.close();
-                            }
-                        }
-                    });
-                });
+                if double {
+                    ui.horizontal(|ui| mode_buttons(app, ui, bx, flyouts_left));
+                } else {
+                    mode_buttons(app, ui, bx, flyouts_left);
+                }
+                ui.add_space(ADD_IMAGE_GAP);
+                add_image_button(app, ui, bx, flyouts_left);
             }
         }
     }
 }
 
+/// The space Photoshop leaves above its Add Image button.
+const ADD_IMAGE_GAP: f32 = 6.0;
+
+/// Quick Mask and Screen Mode, under the colour field.
+fn mode_buttons(app: &mut PrismApp, ui: &mut egui::Ui, bx: f32, flyouts_left: bool) {
+    let t = Tokens::get(ui.ctx());
+    let ctx = ui.ctx().clone();
+    let quick_mask = app.session.active().is_some_and(|s| s.doc.quick_mask.is_some());
+    let tip = if quick_mask { tl!("Edit in Standard Mode  (Q)") } else { tl!("Edit in Quick Mask Mode  (Q)") };
+    let qm = icons::button(ui, "tool-quick-mask", bx, quick_mask, tip);
+    qm.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, quick_mask, tip));
+    if qm.clicked() {
+        let _ = crate::menus::invoke(app, &ctx, "select.editInQuickMaskMode", json!({}));
+    }
+    let sm = icons::button(ui, "tool-screen-mode", bx, false, tl!("Change Screen Mode  (F)"));
+    sm.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Change Screen Mode  (F)")));
+    paint_flyout_mark(ui, sm.rect, t.text_faint);
+    // A click cycles the modes; a long press or right-click lists them.
+    let cycle = toolbar_flyout(ui, egui::Id::new("screen-mode-button"), &sm, true, false, flyouts_left, |ui| {
+        let modes = [
+            ("view.screenMode.standard", tl!("Standard Screen Mode")),
+            ("view.screenMode.fullScreenWithMenuBar", tl!("Full Screen Mode With Menu Bar")),
+            ("view.screenMode.fullScreen", tl!("Full Screen Mode")),
+        ];
+        let fw = flyout_width(ui, &t, &modes.map(|(_, label)| label));
+        let mut picked = false;
+        for (id, label) in modes {
+            let on = crate::view_cmds::checked(app, id).unwrap_or(false);
+            if flyout_row(ui, &t, fw, None, label, "F", on).clicked() {
+                let _ = crate::menus::invoke(app, &ctx, id, json!({}));
+                picked = true;
+            }
+        }
+        picked
+    });
+    if cycle {
+        let _ = crate::menus::invoke(app, &ctx, "view.screenMode.cycle", json!({}));
+    }
+}
+
+/// Photoshop's Add Image button: a click places a file as an embedded smart object; its flyout
+/// also offers a linked one. Greyed without a document.
+fn add_image_button(app: &mut PrismApp, ui: &mut egui::Ui, bx: f32, flyouts_left: bool) {
+    let t = Tokens::get(ui.ctx());
+    let ctx = ui.ctx().clone();
+    let enabled = crate::menus::is_enabled(app, "file.placeEmbedded");
+    let add = ui.add_enabled_ui(enabled, |ui| icons::button(ui, "tool-add-image", bx, false, tl!("Add Image"))).inner;
+    add.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tl!("Add Image")));
+    paint_flyout_mark(ui, add.rect, t.text_faint);
+    let place = toolbar_flyout(ui, egui::Id::new("add-image-button"), &add, enabled, false, flyouts_left, |ui| {
+        let sources = [("file.placeEmbedded", tl!("Place Embedded…")), ("file.placeLinked", tl!("Place Linked…"))];
+        let fw = flyout_width(ui, &t, &sources.map(|(_, label)| label));
+        let mut picked = false;
+        for (id, label) in sources {
+            if flyout_row(ui, &t, fw, None, label, "", false).clicked() {
+                let _ = crate::menus::invoke(app, &ctx, id, json!({}));
+                picked = true;
+            }
+        }
+        picked
+    });
+    if place {
+        let _ = crate::menus::invoke(app, &ctx, "file.placeEmbedded", json!({}));
+    }
+}
+
+/// The corner triangle of a toolbar button that has a flyout.
+fn paint_flyout_mark(ui: &egui::Ui, r: Rect, color: Color32) {
+    let tri = vec![r.right_bottom() + vec2(-2.0, -2.0), r.right_bottom() + vec2(-6.0, -2.0), r.right_bottom() + vec2(-2.0, -6.0)];
+    ui.painter().add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
+}
+
+/// A toolbar button's flyout, opened as Photoshop's are: by a long press or a right-click, or by a
+/// plain click when `click_opens` (the "…" button). `rows` draws it and says whether a row was
+/// picked, which closes it. True when this frame's click should run the button itself: one that
+/// doesn't open the list and isn't the release of the long press that did.
+fn toolbar_flyout(
+    ui: &mut egui::Ui,
+    key: egui::Id,
+    resp: &egui::Response,
+    has_flyout: bool,
+    click_opens: bool,
+    flyouts_left: bool,
+    rows: impl FnOnce(&mut egui::Ui) -> bool,
+) -> bool {
+    let flyout_id = egui::Id::new("tool-flyout");
+    let held_id = flyout_id.with("held");
+    let mut run = false;
+    if click_opens && resp.clicked() {
+        let open = ui.data(|d| d.get_temp::<(egui::Id, Rect)>(flyout_id)).is_some_and(|(k, _)| k == key);
+        ui.data_mut(|d| {
+            if open {
+                d.remove::<(egui::Id, Rect)>(flyout_id);
+            } else {
+                d.insert_temp(flyout_id, (key, resp.rect));
+            }
+        });
+    } else if resp.clicked() && ui.data(|d| d.get_temp::<egui::Id>(held_id)) != Some(key) {
+        run = true;
+    }
+    // Right-click or long-press opens the flyout (Photoshop).
+    let held_for = resp.is_pointer_button_down_on().then(|| ui.input(|i| i.pointer.press_start_time().map(|t0| i.time - t0))).flatten();
+    if has_flyout
+        && let Some(seconds) = held_for
+        && seconds < 0.35
+    {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(0.35 - seconds));
+    }
+    let long_press = held_for.is_some_and(|seconds| seconds >= 0.35);
+    if has_flyout && (resp.secondary_clicked() || long_press) {
+        ui.data_mut(|d| {
+            d.insert_temp(flyout_id, (key, resp.rect));
+            if long_press {
+                d.insert_temp(held_id, key);
+            }
+        });
+    }
+    if has_flyout && long_press {
+        ui.ctx().request_repaint();
+    }
+    if let Some((open_key, anchor)) = ui.data(|d| d.get_temp::<(egui::Id, Rect)>(flyout_id))
+        && open_key == key
+    {
+        let mut picked = false;
+        let area = egui::Area::new(key.with("flyout"))
+            .order(egui::Order::Foreground)
+            .pivot(if flyouts_left { Align2::RIGHT_TOP } else { Align2::LEFT_TOP })
+            .fixed_pos(if flyouts_left { anchor.left_top() - vec2(6.0, 0.0) } else { anchor.right_top() + vec2(6.0, 0.0) })
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| picked = rows(ui));
+            });
+        let held_release = resp.clicked() && ui.data(|d| d.get_temp::<egui::Id>(held_id)) == Some(key);
+        let clicked_outside = ui.input(|i| i.pointer.any_click()) && !held_release && !area.response.hovered() && !resp.hovered();
+        if picked || clicked_outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            ui.data_mut(|d| d.remove::<(egui::Id, Rect)>(flyout_id));
+        }
+    }
+    run
+}
+
+/// The width a flyout needs for its longest label, the icon column and a shortcut.
+fn flyout_width(ui: &egui::Ui, t: &Tokens, labels: &[&str]) -> f32 {
+    let widest =
+        labels.iter().map(|label| ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.5), t.text).size().x).fold(0.0f32, f32::max);
+    (widest + 42.0 + 40.0).max(180.0)
+}
+
+/// One flyout row: a square marking the current choice, an icon, the label and its shortcut.
+fn flyout_row(ui: &mut egui::Ui, t: &Tokens, width: f32, icon: Option<&str>, label: &str, shortcut: &str, current: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, current, label));
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 3.0, t.hover);
+    }
+    if current {
+        ui.painter().rect_filled(Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(4.0, 4.0)), 0.0, t.text);
+    }
+    if let Some(icon) = icon {
+        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(18.0, 18.0)), icon, 14.0, t.icon);
+    }
+    ui.painter().text(pos2(r.left() + 42.0, r.center().y), Align2::LEFT_CENTER, label, egui::FontId::proportional(12.5), t.text);
+    if !shortcut.is_empty() {
+        ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, shortcut, egui::FontId::proportional(12.0), t.text_dim);
+    }
+    resp
+}
+
 /// Does the toolbar need two columns? Height of one column (header, tool slots, Edit Toolbar,
-/// colour chips, Quick Mask and Screen Mode) against the height the toolbar gets.
+/// colour chips, Quick Mask, Screen Mode and Add Image) against the height the toolbar gets.
 pub fn toolbar_needs_double(slots: usize, sections: usize, bx: f32, pro: bool, avail_h: f32) -> bool {
     let pitch = bx + 3.0;
     let needed = if pro {
-        // margins + header + slots ("…" included) + gap + colour field + gap + 2 buttons
-        16.0 + 21.0 + slots as f32 * pitch + 8.0 + 46.0 + 8.0 + 2.0 * pitch
+        // margins + header + slots ("…" included) + gap + colour field + gap + 3 buttons
+        16.0 + 21.0 + slots as f32 * pitch + 8.0 + 46.0 + 8.0 + 3.0 * pitch + ADD_IMAGE_GAP
     } else {
         // margins + grip + slots + dividers + gap + chips
         16.0 + 8.0 + slots as f32 * pitch + sections.saturating_sub(1) as f32 * 12.0 + 14.0 + 46.0
@@ -490,9 +541,9 @@ fn chip_button(ui: &mut egui::Ui, rect: Rect, id: &str, tip: &str, t: &Tokens) -
 /// Swap's glyph: a quarter-turn arrow with a head pointing left and one pointing down.
 fn paint_swap_glyph(p: &egui::Painter, r: Rect, tint: Color32) {
     let at = |x: f32, y: f32| r.min + vec2(x, y) * (r.width() / 12.0);
-    let line = vec![at(3.0, 3.5), at(6.0, 3.5), at(7.4, 4.0), at(8.3, 4.9), at(8.8, 6.3), at(8.8, 9.0)];
-    p.add(egui::Shape::line(line, Stroke::new(2.0 * r.width() / 12.0, tint)));
-    for head in [[at(0.5, 3.5), at(3.8, 0.5), at(3.8, 6.5)], [at(8.8, 11.8), at(5.8, 8.5), at(11.8, 8.5)]] {
+    let line = vec![at(3.0, 3.3), at(6.0, 3.3), at(7.4, 3.8), at(8.3, 4.7), at(8.8, 6.1), at(8.8, 9.0)];
+    p.add(egui::Shape::line(line, Stroke::new(2.2 * r.width() / 12.0, tint)));
+    for head in [[at(0.0, 3.3), at(3.3, 0.0), at(3.3, 6.6)], [at(8.8, 12.0), at(5.5, 8.8), at(12.0, 8.8)]] {
         p.add(egui::Shape::convex_polygon(head.to_vec(), tint, Stroke::NONE));
     }
 }
