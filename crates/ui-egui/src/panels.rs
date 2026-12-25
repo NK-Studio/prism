@@ -1475,6 +1475,8 @@ pub(crate) fn panel_body(app: &mut PrismApp, ui: &mut egui::Ui, panel: crate::do
         P::History => history(app, ui),
         P::Actions => crate::actions::panel(app, ui),
         P::LayerComps => crate::comps_ui::panel(app, ui),
+        P::BrushSettings => crate::brush_panel::settings_body(app, ui),
+        P::Brushes => crate::brushes_tab::show(app, ui),
         P::Layers => layers(app, ui),
         P::Channels => channels(app, ui),
         P::Paths => crate::vector_ui::paths_panel(app, ui),

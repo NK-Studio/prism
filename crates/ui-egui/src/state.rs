@@ -324,7 +324,7 @@ pub struct Panels {
     pub toolbar: bool,
     pub options_bar: bool,
     pub status_bar: bool,
-    /// Window › Brush Settings (F5): floating, like Photoshop's.
+    /// Window › Brush Settings (F5) and Brushes: the Brush Settings | Brushes dock group.
     #[serde(default)]
     pub brush_settings: bool,
     /// Window › Character / Paragraph: the Character | Paragraph dock group (#150).
@@ -846,6 +846,8 @@ pub struct DockTabs {
     pub history: usize,
     /// Character | Paragraph.
     pub character: usize,
+    /// Brush Settings | Brushes.
+    pub brush: usize,
 }
 
 /// Color panel presentation; tool colours remain in the engine.
@@ -1033,11 +1035,9 @@ pub struct UiState {
     /// Which chip the Color panel edits.
     #[serde(default)]
     pub color_panel: ColorPanelState,
-    /// Brush Settings: selected section (0 = Brush Tip Shape) and tab (0 settings, 1 Brushes).
+    /// Brush Settings: the selected section (0 = Brush Tip Shape).
     #[serde(default)]
     pub brush_section: usize,
-    #[serde(default)]
-    pub brush_tab: usize,
     #[serde(default)]
     pub sut_panel: crate::sut_panel::SutPanelState,
     /// Window › Extensions › CLIP STUDIO Materials panel: checked materials, filters and the last listing.
@@ -1164,7 +1164,6 @@ impl Default for UiState {
             dock: Default::default(),
             color_panel: Default::default(),
             brush_section: 0,
-            brush_tab: 0,
             sut_panel: Default::default(),
             csp_library: Default::default(),
             tool_sliders: Default::default(),

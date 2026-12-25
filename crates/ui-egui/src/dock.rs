@@ -42,6 +42,8 @@ pub enum Group {
     Navigator,
     /// History | Actions | Layer Comps.
     History,
+    /// Brush Settings | Brushes (opt-in: see [`Group::opt_in`]).
+    Brush,
     /// Layers | Channels | Paths.
     Layers,
     /// A group made in the dock (see `dock_model`).
@@ -63,7 +65,7 @@ impl<'de> Deserialize<'de> for Group {
 
 impl Group {
     /// Photoshop Essentials order, top to bottom.
-    pub const ALL: [Group; 6] = [Group::Color, Group::Properties, Group::Character, Group::Navigator, Group::History, Group::Layers];
+    pub const ALL: [Group; 7] = [Group::Color, Group::Properties, Group::Character, Group::Navigator, Group::History, Group::Brush, Group::Layers];
 
     pub fn key(self) -> String {
         match self {
@@ -72,9 +74,16 @@ impl Group {
             Group::Character => "character".into(),
             Group::Navigator => "navigator".into(),
             Group::History => "history".into(),
+            Group::Brush => "brush".into(),
             Group::Layers => "layers".into(),
             Group::Custom(n) => format!("g{n}"),
         }
+    }
+
+    /// An opt-in group isn't part of the main column unless dragged there: it lives in the
+    /// Essentials icon column, or opens in a floating window of its own.
+    pub fn opt_in(self) -> bool {
+        self == Group::Brush
     }
 
     /// Height (points, tab strip included) a group gets until the user resizes it, when the
@@ -86,6 +95,7 @@ impl Group {
             Group::Character => 332.0,
             Group::Navigator => 210.0,
             Group::History => 200.0,
+            Group::Brush => 600.0,
             Group::Layers => 320.0,
             Group::Custom(_) => 220.0,
         }
@@ -100,6 +110,7 @@ impl Group {
             Group::Character => 260.0,
             Group::Navigator => 140.0,
             Group::History => 130.0,
+            Group::Brush => 200.0,
             Group::Layers => 200.0,
             Group::Custom(_) => 120.0,
         }
@@ -133,6 +144,7 @@ impl Group {
             Group::Character => vec![P::Character, P::Paragraph],
             Group::Navigator => vec![P::Navigator, P::Histogram, P::Info],
             Group::History => vec![P::History, P::Actions, P::LayerComps],
+            Group::Brush => vec![P::BrushSettings, P::Brushes],
             Group::Layers => vec![P::Layers, P::Channels, P::Paths],
             Group::Custom(_) => Vec::new(),
         }
@@ -151,6 +163,7 @@ impl Group {
             Group::Character => tabs.character,
             Group::Navigator => tabs.navigator,
             Group::History => tabs.history,
+            Group::Brush => tabs.brush,
             Group::Layers => tabs.layers,
             Group::Custom(_) => return None,
         })
@@ -163,6 +176,7 @@ impl Group {
             Group::Character => &mut tabs.character,
             Group::Navigator => &mut tabs.navigator,
             Group::History => &mut tabs.history,
+            Group::Brush => &mut tabs.brush,
             Group::Layers => &mut tabs.layers,
             Group::Custom(_) => return None,
         })
@@ -184,6 +198,7 @@ impl Group {
             Group::Character => panels.character,
             Group::Navigator => panels.navigator,
             Group::History => panels.history,
+            Group::Brush => panels.brush_settings,
             Group::Layers => panels.layers,
             Group::Custom(_) => true,
         }
@@ -199,6 +214,7 @@ impl Group {
             Group::Character => &mut panels.character,
             Group::Navigator => &mut panels.navigator,
             Group::History => &mut panels.history,
+            Group::Brush => &mut panels.brush_settings,
             Group::Layers => &mut panels.layers,
             Group::Custom(_) => &mut panels.toolbar_double,
         }
@@ -274,7 +290,7 @@ impl DockLayout {
         // Missing groups slot in below their default predecessor, so a group new to an old
         // saved layout (Character) never lands below Layers and takes over as the filler.
         for (i, g) in Group::ALL.iter().enumerate() {
-            if out.contains(g) || self.placed_elsewhere(*g) {
+            if g.opt_in() || out.contains(g) || self.placed_elsewhere(*g) {
                 continue;
             }
             let prev = Group::ALL.iter().take(i).rev().find_map(|p| out.iter().position(|x| x == p));

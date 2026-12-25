@@ -426,16 +426,23 @@ fn drop_targets_and_actions_reorder_presets() {
 
 fn harness(tab: usize, section: usize) -> Harness<'static, PrismApp> {
     let mut app = app();
-    app.ui.panels.brush_settings = true;
-    app.ui.brush_tab = tab;
     app.ui.brush_section = section;
     let mut h = Harness::builder().with_size(vec2(1200.0, 900.0)).build_ui_state(
-        |ui, app: &mut PrismApp| {
+        move |ui, app: &mut PrismApp| {
             let ctx = ui.ctx().clone();
             if !ctx.fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
                 return;
             }
-            window(app, &ctx);
+            // The panel's body alone, at the width a floating window gives it.
+            egui::Window::new("brush-panel").title_bar(false).resizable(false).show(&ctx, |ui| {
+                ui.set_width(540.0);
+                ui.set_height(640.0);
+                if tab == 0 {
+                    settings_body(app, ui);
+                } else {
+                    crate::brushes_tab::show(app, ui);
+                }
+            });
         },
         app,
     );
@@ -559,7 +566,14 @@ fn brushes_panel_groups_collapse_and_filter() {
     assert!(brush_preview::render_count(&ctx) >= n);
 }
 
-/// A fresh session with the Brush tool: shortcuts, the options bar and the Brush Settings window,
+/// The dock's floating windows, as the app draws them.
+fn floating_panels(app: &mut PrismApp, ctx: &egui::Context) {
+    let pro = crate::theme::Tokens::get(ctx).pro;
+    crate::dock_model::sync(&mut app.ui, pro);
+    crate::dock_float::floats(app, ctx);
+}
+
+/// A fresh session with the Brush tool: shortcuts, the options bar and the brush panels,
 /// in the default theme (#258).
 fn app_harness() -> Harness<'static, PrismApp> {
     app_harness_with_language(crate::i18n::Lang::EN)
@@ -578,7 +592,7 @@ fn app_harness_with_language(lang: crate::i18n::Lang) -> Harness<'static, PrismA
             crate::i18n::set_current(lang);
             crate::shortcuts::handle(app, &ctx);
             crate::panels::options_bar(app, ui);
-            window(app, &ctx);
+            floating_panels(app, &ctx);
             crate::paint_mouse::show_picker(app, &ctx);
             crate::i18n::set_current(previous);
         },
@@ -628,7 +642,7 @@ fn f5_edits_the_default_brush_with_every_section() {
     assert!(!fresh.shape_dynamics.enabled && !fresh.transfer.enabled, "the default round brush has no dynamics yet");
     h.key_press(egui::Key::F5);
     h.run_steps(3);
-    assert!(h.state().ui.panels.brush_settings && h.state().ui.brush_tab == 0, "F5 shows Brush Settings");
+    assert!(showing(h.state(), &h.ctx, PanelId::BrushSettings), "F5 shows Brush Settings");
     // Every section is there for the built-in round brush, not only for sampled or imported ones.
     for (name, _) in SECTIONS {
         assert!(h.query_all_by_label(name).next().is_some(), "{name} listed");
@@ -696,7 +710,7 @@ fn options_bar_reaches_brush_settings_and_the_preset_library() {
     h.run_steps(3);
     h.get_by_label("Brush Settings…").click();
     h.run_steps(3);
-    assert!(h.state().ui.panels.brush_settings && h.state().ui.brush_tab == 0);
+    assert!(showing(h.state(), &h.ctx, PanelId::BrushSettings));
     assert_eq!(h.state().ui.brush_picker, None);
 }
 

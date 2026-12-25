@@ -92,13 +92,9 @@ pub fn apply(app: &mut PrismApp, ctx: &egui::Context, picks: Vec<Pick>) {
     }
 }
 
-/// Show the Brush Settings panel on its settings tab (what F5 does when it is hidden).
+/// Show the Brush Settings panel (what F5 does when it isn't showing).
 pub fn open_settings(app: &mut PrismApp, ctx: &egui::Context) {
-    if app.ui.panels.brush_settings {
-        app.ui.brush_tab = 0;
-        return;
-    }
-    if let Err(e) = crate::menus::invoke(app, ctx, "window.panel.brushSettings", json!({})) {
+    if let Err(e) = crate::menus::invoke(app, ctx, "window.panel.brushSettings", json!({"show": true})) {
         app.ui.status = e;
     }
 }
@@ -106,7 +102,7 @@ pub fn open_settings(app: &mut PrismApp, ctx: &egui::Context) {
 /// The options-bar button beside the brush chip that shows and hides the Brush Settings panel
 /// (Photoshop's "Toggle the Brush Settings panel"). It runs Window › Brush Settings (F5).
 pub fn settings_toggle(app: &mut PrismApp, ui: &mut egui::Ui) {
-    let on = app.ui.panels.brush_settings;
+    let on = crate::brush_panel::showing(app, ui.ctx(), crate::dock_model::PanelId::BrushSettings);
     if named(icons::button(ui, "opt-brush-settings", 24.0, on, "Toggle the Brush Settings panel  (F5)"), "Toggle the Brush Settings panel").clicked()
         && let Err(e) = crate::menus::invoke(app, ui.ctx(), "window.panel.brushSettings", json!({}))
     {

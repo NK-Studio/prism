@@ -467,7 +467,8 @@ fn window_character_opens_its_own_group_and_keeps_properties() {
     }
     // A layout saved before the group existed keeps Layers last.
     let old = DockLayout { order: vec![Group::Color, Group::Properties, Group::Navigator, Group::History, Group::Layers], ..Default::default() };
-    assert_eq!(old.order(), Group::ALL.to_vec());
+    let main: Vec<Group> = Group::ALL.into_iter().filter(|g| !g.opt_in()).collect();
+    assert_eq!(old.order(), main);
     let moved = DockLayout { order: vec![Group::Layers, Group::Color], ..Default::default() };
     assert_eq!(moved.order(), vec![Group::Layers, Group::Color, Group::Properties, Group::Character, Group::Navigator, Group::History]);
 }

@@ -31,6 +31,10 @@ pub enum PanelId {
     History,
     Actions,
     LayerComps,
+    /// Window › Brush Settings (F5), see `brush_panel`.
+    BrushSettings,
+    /// Window › Brushes, see `brushes_tab`.
+    Brushes,
     Layers,
     Channels,
     Paths,
@@ -47,7 +51,7 @@ pub enum PanelId {
 }
 
 impl PanelId {
-    pub const ALL: [PanelId; 22] = [
+    pub const ALL: [PanelId; 24] = [
         PanelId::Color,
         PanelId::Swatches,
         PanelId::Gradients,
@@ -62,6 +66,8 @@ impl PanelId {
         PanelId::History,
         PanelId::Actions,
         PanelId::LayerComps,
+        PanelId::BrushSettings,
+        PanelId::Brushes,
         PanelId::Layers,
         PanelId::Channels,
         PanelId::Paths,
@@ -89,6 +95,8 @@ impl PanelId {
             PanelId::History => "History",
             PanelId::Actions => "Actions",
             PanelId::LayerComps => "Layer Comps",
+            PanelId::BrushSettings => "Brush Settings",
+            PanelId::Brushes => "Brushes",
             PanelId::Layers => "Layers",
             PanelId::Channels => "Channels",
             PanelId::Paths => "Paths",
@@ -117,6 +125,8 @@ impl PanelId {
             PanelId::History => "clock",
             PanelId::Actions => "play",
             PanelId::LayerComps => "copy",
+            PanelId::BrushSettings => "opt-brush-settings",
+            PanelId::Brushes => "brush",
             PanelId::Layers => "layers",
             PanelId::Channels => "panels-top-left",
             PanelId::Paths => "spline",
@@ -145,6 +155,8 @@ impl PanelId {
             PanelId::History => "history",
             PanelId::Actions => "actions",
             PanelId::LayerComps => "layerComps",
+            PanelId::BrushSettings => "brushSettings",
+            PanelId::Brushes => "brushes",
             PanelId::Layers => "layers",
             PanelId::Channels => "channels",
             PanelId::Paths => "paths",
@@ -168,6 +180,7 @@ impl PanelId {
             PanelId::Character | PanelId::Paragraph => Group::Character,
             PanelId::Navigator | PanelId::Histogram | PanelId::Info => Group::Navigator,
             PanelId::History | PanelId::Actions | PanelId::LayerComps => Group::History,
+            PanelId::BrushSettings | PanelId::Brushes => Group::Brush,
             PanelId::Layers | PanelId::Channels | PanelId::Paths => Group::Layers,
             PanelId::ToolSliders | PanelId::SubTool | PanelId::ToolProperty | PanelId::ClipStudio | PanelId::ColorSlider => return None,
         })
@@ -181,13 +194,29 @@ impl PanelId {
     /// Height (tab strip included) that shows all of a panel whose controls are a fixed set: what
     /// a group of its own gets when it is torn off.
     pub fn content_height(self) -> Option<f32> {
-        matches!(self, PanelId::Character | PanelId::Paragraph).then(|| Group::Character.default_height())
+        match self {
+            PanelId::Character | PanelId::Paragraph => Some(Group::Character.default_height()),
+            PanelId::BrushSettings | PanelId::Brushes => Some(Group::Brush.default_height()),
+            _ => None,
+        }
+    }
+
+    /// The size a flyout opens at when the panel's group needs more than the usual narrow one.
+    pub fn flyout_size(self) -> Option<[f32; 2]> {
+        (self == PanelId::BrushSettings).then_some([BRUSH_WIDE_W - 20.0, 600.0])
+    }
+
+    /// The width a floating window needs to show the panel as designed: Brush Settings puts its
+    /// section list beside the section's controls.
+    pub fn wide_width(self) -> Option<f32> {
+        (self == PanelId::BrushSettings).then_some(BRUSH_WIDE_W)
     }
 
     /// Size of the floating window a panel without a home group opens in.
     pub fn float_size(self) -> [f32; 2] {
         match self {
             PanelId::ClipStudio => [380.0, 560.0],
+            PanelId::BrushSettings | PanelId::Brushes => [BRUSH_WIDE_W, 640.0],
             PanelId::ColorSlider => [300.0, 170.0],
             _ => [180.0, 420.0],
         }
@@ -252,6 +281,12 @@ pub struct Float {
     /// Collapsed to icons («).
     pub iconic: bool,
 }
+
+/// Width a floating window holding Brush Settings opens at.
+pub const BRUSH_WIDE_W: f32 = 500.0;
+
+/// Where a brush panel group without a place of its own first floats.
+const BRUSH_FLOAT_POS: [f32; 2] = [320.0, 120.0];
 
 /// Bounds on a floating window's size.
 pub const FLOAT_W: std::ops::RangeInclusive<f32> = 160.0..=1400.0;
@@ -433,6 +468,19 @@ impl DockLayout {
         let id = self.new_id();
         self.columns.insert(0, Column { id, side, groups, size, iconic: false, icon_width: 0.0 });
         id
+    }
+
+    /// Float `g` in a window of its own when nothing holds it: an opt-in group (see
+    /// [`Group::opt_in`]) has no place in the main column until it is dragged there.
+    fn float_unplaced(&mut self, g: Group, pro: bool) {
+        if !g.opt_in() || self.slot_of(g).is_some() || self.floats.len() >= MAX_ITEMS {
+            return;
+        }
+        let tabs = self.tabs_of(g, pro);
+        let Some(first) = tabs.first() else { return };
+        let size = first.float_size();
+        let id = self.new_id();
+        self.floats.push(Float { id, groups: vec![g], pos: BRUSH_FLOAT_POS, size, iconic: false });
     }
 
     fn new_group(&mut self, tabs: Vec<PanelId>) -> Group {
@@ -648,7 +696,8 @@ impl DockLayout {
             DropTarget::Float { pos } => {
                 let id = self.new_id();
                 let h = 14.0 + 8.0 + groups.iter().map(|g| self.height(*g)).sum::<f32>();
-                let size = size.unwrap_or([280.0, h.clamp(*FLOAT_H.start(), 700.0)]);
+                let w = groups.iter().flat_map(|g| self.tabs_of(*g, pro)).filter_map(PanelId::wide_width).fold(280.0, f32::max);
+                let size = size.unwrap_or([w, h.clamp(*FLOAT_H.start(), 700.0)]);
                 self.floats.push(Float { id, groups, pos, size, iconic: false });
             }
         }
@@ -658,16 +707,17 @@ impl DockLayout {
 }
 
 /// Photoshop's Essentials arrangement: a column collapsed to icons left of the panel column,
-/// holding History | Actions | Layer Comps and Character | Paragraph. Does nothing when the
-/// layout already has columns of its own.
+/// holding History | Actions | Layer Comps, Brush Settings | Brushes and Character | Paragraph.
+/// Does nothing when the layout already has columns of its own.
 pub fn add_icon_column(ui: &mut UiState) {
     if !ui.dock.columns.is_empty() {
         return;
     }
     ui.panels.history = true;
+    ui.panels.brush_settings = true;
     ui.panels.character = true;
     let id = ui.dock.new_id();
-    let groups = vec![Group::History, Group::Character];
+    let groups = vec![Group::History, Group::Brush, Group::Character];
     ui.dock.columns.push(Column { id, side: Side::Right, groups, size: Side::Right.default_size(), iconic: true, icon_width: 0.0 });
 }
 
@@ -745,6 +795,7 @@ pub fn toggle_panel(ui: &mut UiState, panel: PanelId, pro: bool, show: Option<bo
             }
         },
     };
+    ui.dock.float_unplaced(g, pro);
     set_group_visible(ui, g, true);
     if panel == PanelId::ToolSliders {
         ui.panels.tool_sliders = true;
@@ -779,8 +830,12 @@ pub fn sliders_grouped(ui: &UiState) -> bool {
 }
 
 /// Per-frame upkeep before the dock is drawn: Tool Sliders closed from the Window menu (or its
-/// own panel menu) leaves the group it was in.
-pub fn sync(ui: &mut UiState) {
+/// own panel menu) leaves the group it was in, and a brush group shown with no place of its own
+/// (a saved layout with the brush window open, `ui.set {panels}`) gets a floating window.
+pub fn sync(ui: &mut UiState, pro: bool) {
+    if ui.panels.brush_settings {
+        ui.dock.float_unplaced(Group::Brush, pro);
+    }
     if !ui.panels.tool_sliders && sliders_grouped(ui) {
         for t in ui.dock.tabs.values_mut() {
             t.retain(|p| *p != PanelId::ToolSliders);

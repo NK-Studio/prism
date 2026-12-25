@@ -219,6 +219,8 @@ fn panel_tab(app: &PrismApp, id: &str) -> Option<(&'static str, usize)> {
         "window.panel.actions" => ("history", 1),
         "window.panel.layerComps" => ("history", 2),
         "window.panel.history" => ("history", 0),
+        "window.panel.brushSettings" => ("brush", 0),
+        "window.panel.brushes" => ("brush", 1),
         "window.panel.channels" => ("layers", 1),
         "window.panel.paths" => ("layers", 2),
         "window.panel.layers" => ("layers", 0),
@@ -301,6 +303,8 @@ pub fn handles(id: &str) -> bool {
             | "view.resetView"
             | "window.panel.layers"
             | "window.panel.history"
+            | "window.panel.brushSettings"
+            | "window.panel.brushes"
             | "window.panel.navigator"
             | "window.panel.properties"
             | "window.panel.color"
@@ -483,7 +487,21 @@ fn run(app: &mut PrismApp, ctx: &egui::Context, id: &str, p: &Value) -> Result<V
         // group is expanded instead, so the menu item always brings the panel back (#129); a
         // panel dragged into another group, column or floating window is found there.
         let pro = crate::prefs_ui::layout(app) == crate::theme::Layout::Compact;
-        let force = id.starts_with("type.panels.").then_some(true);
+        let mut force = p.get("show").and_then(Value::as_bool).or_else(|| id.starts_with("type.panels.").then_some(true));
+        // Full Screen Mode has no dock: the brush panels open in a window of their own there.
+        if panel == "brush"
+            && app.ui.view.hides_chrome()
+            && let Some(p) = panel_id(id)
+        {
+            let visible = force.unwrap_or(app.full_screen_brush != Some(p));
+            app.full_screen_brush = visible.then_some(p);
+            return Ok(json!({"panel": panel, "tab": tab, "visible": visible}));
+        }
+        // F5 shows the brush panel even while ⇧Tab hides the panels, bringing them back.
+        if panel == "brush" && !app.ui.panels.dock {
+            app.ui.panels.dock = true;
+            force = Some(true);
+        }
         let visible = panel_id(id).is_some_and(|p| {
             crate::dock_float::menu_panel(app, ctx, p, pro, force).unwrap_or_else(|| crate::dock_model::toggle_panel(&mut app.ui, p, pro, force))
         });

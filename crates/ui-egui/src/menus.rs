@@ -99,7 +99,8 @@ pub(crate) fn panel_alias(id: &str) -> Option<&'static str> {
         "navigator" | "info" | "histogram" => "window.toggle.navigator",
         "tools" => "window.toggle.toolbar",
         "options" => "window.toggle.options",
-        "brushSettings" | "brushes" => "window.toggle.brushSettings",
+        // Kept for Keyboard Shortcuts (#1272); `view_cmds` runs the menu item itself.
+        "brushSettings" => "window.toggle.brushSettings",
         _ => return None,
     })
 }
@@ -189,15 +190,6 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
     // Filter › Plug-ins (installed WebAssembly plug-ins, Install Plug-in…).
     if let Some(r) = crate::plugin_ui::menu(app, id, &params) {
         return r;
-    }
-    if id == "window.panel.brushes" {
-        // Window › Brushes opens the Brush Settings window on its presets tab.
-        app.ui.panels.brush_settings = true;
-        app.ui.brush_tab = 1;
-        return Ok(Value::Null);
-    }
-    if id == "window.panel.brushSettings" {
-        app.ui.brush_tab = 0;
     }
     // View/Window/Type shell items, and dialogs/pickers in front of File commands.
     // Edit › Preferences, Keyboard Shortcuts, Color Settings and other Edit dialogs.
@@ -484,6 +476,8 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
             }
             Ok(Value::Null)
         }
+        // The brush group is a dock group: F5 behaves like its Window menu item.
+        "window.toggle.brushSettings" => crate::view_cmds::invoke(app, ctx, "window.panel.brushSettings", &params).unwrap_or(Ok(Value::Null)),
         t if t.starts_with("window.toggle.") => {
             // A group in an icon list opens its flyout, as in Photoshop.
             if let Some(g) = crate::dock::Group::from_key(&t["window.toggle.".len()..]).filter(|g| crate::dock_float::in_iconic(app, *g)) {
@@ -508,7 +502,6 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
                 "navigator" => &mut p.navigator,
                 "toolbar" => &mut p.toolbar,
                 "options" => &mut p.options_bar,
-                "brushSettings" => &mut p.brush_settings,
                 "toolSliders" => &mut p.tool_sliders,
                 "dock" => &mut p.dock,
                 _ => return Err(format!("unknown panel in {t}")),
@@ -692,7 +685,7 @@ fn checked(app: &PrismApp, id: &str) -> Option<bool> {
         "window.toggle.dock" => p.dock,
         "window.togglePanels" => p.toolbar || p.options_bar || p.dock,
         "window.toggle.options" => p.options_bar,
-        "window.toggle.brushSettings" => p.brush_settings,
+        "window.toggle.brushSettings" => crate::dock_model::panel_checked(&app.ui, crate::dock_model::PanelId::BrushSettings, true),
         "window.toggle.toolSliders" => p.tool_sliders,
         _ => return None,
     })
@@ -1265,13 +1258,14 @@ pub fn apply_workspace(app: &mut PrismApp) {
     p.history = history;
     p.properties = props;
     p.character = false;
+    p.brush_settings = false;
     // Tool Sliders is a Clip Studio panel: the Clip Studio layout opens it, Photoshop's presets
     // (Essentials and the rest) leave it out. Window › Tool Sliders still toggles it in either.
     p.tool_sliders = style == WorkspaceStyle::ClipStudio;
     if style == WorkspaceStyle::ClipStudio {
         crate::csp_tools::apply_workspace_layout(app);
     } else {
-        // History and the type panels sit in an icon column, as in Photoshop.
+        // History, the brush and type panels sit in an icon column, as in Photoshop.
         crate::dock_model::add_icon_column(&mut app.ui);
     }
 }

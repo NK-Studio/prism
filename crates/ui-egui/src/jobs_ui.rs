@@ -180,8 +180,7 @@ fn on_event(app: &mut PrismApp, e: JobEvent) {
             app.ui.status_error = false;
             // Non-brush sub-tools belong to the Clip Studio workspace's Sub Tool panel.
             if brushes > 0 {
-                app.ui.panels.brush_settings = true;
-                app.ui.brush_tab = 1;
+                crate::brush_panel::reveal(app, crate::dock_model::PanelId::Brushes);
             }
             if e.command == "brush.presets.importSut" {
                 let warnings: Vec<String> = v.get("warnings").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();

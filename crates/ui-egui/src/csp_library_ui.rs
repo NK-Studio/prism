@@ -302,8 +302,7 @@ pub fn imported(app: &mut PrismApp, v: &Value) {
     };
     app.ui.status_error = false;
     if v["brushes"].as_u64().unwrap_or(0) > 0 {
-        app.ui.panels.brush_settings = true;
-        app.ui.brush_tab = 1;
+        crate::brush_panel::reveal(app, crate::dock_model::PanelId::Brushes);
     }
     let mut warnings: Vec<String> = v["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).collect();
     for f in v["failed"].as_array().into_iter().flatten() {

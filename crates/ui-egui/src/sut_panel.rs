@@ -918,7 +918,8 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
             brush_panel::run_or_status(app, "brush.sutDisplay.reset", json!({"name":name}));
         }
     }
-    let max_height = (ui.ctx().content_rect().height() - 260.0).clamp(100.0, 560.0);
+    // The panel it sits in decides the height.
+    let max_height = ui.available_height().clamp(100.0, 560.0);
     egui::ScrollArea::vertical().id_salt("sut-settings-scroll").max_height(max_height).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().slider_width = (width - 110.0).max(70.0);
         let mut category = "";

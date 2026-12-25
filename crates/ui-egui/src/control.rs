@@ -642,7 +642,7 @@ fn dispatch(app: &mut PrismApp, ctx: &egui::Context, req: &ControlRequest) -> Ou
                     app.ui.brush_section = (i as usize).min(crate::brush_panel::SECTIONS.len() - 1);
                 }
                 if let Some(i) = brush_tab {
-                    app.ui.brush_tab = (i as usize).min(1);
+                    crate::brush_panel::select_tab(app, i as usize);
                 }
                 if let Some(value) = sut_details {
                     app.ui.sut_panel.details = value;

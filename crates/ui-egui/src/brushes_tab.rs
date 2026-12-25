@@ -14,8 +14,9 @@ use prism_engine::paint::{BrushPreset, MAX_BRUSH_SIZE};
 use serde_json::json;
 
 use crate::brush_panel::{
-    BrushesPanelState, BrushesView, Renaming, UNGROUPED, WIDTH, commit_gesture, current_index, full_uv, grouped_presets, new_preset_name, run_or_status,
+    BrushesPanelState, BrushesView, Renaming, UNGROUPED, commit_gesture, current_index, full_uv, grouped_presets, new_preset_name, run_or_status,
 };
+use crate::brush_picker::named;
 use crate::brush_preview;
 use crate::theme::{self, Tokens};
 use crate::{PrismApp, icons, widgets};
@@ -65,7 +66,7 @@ pub struct ListLayout {
     pub indent: f32,
 }
 
-/// The Brushes tab's list.
+/// The Brushes panel's list (its height follows the panel).
 pub const PANEL_LIST: ListLayout = ListLayout { id: "brush-presets", max_height: 400.0, cell: 52.0, indent: 20.0 };
 
 /// The group key (`BrushPreset::group`) behind a panel label: ungrouped presets show as
@@ -422,16 +423,21 @@ pub fn preset_list(ui: &mut egui::Ui, presets: &[BrushPreset], current: Option<u
     view_actions(st, acts)
 }
 
-/// The Brushes tab.
+/// Height the Brushes panel keeps below its list for the count and buttons.
+const FOOTER_H: f32 = 40.0;
+
+/// The Brushes panel's body.
 pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
+    ui.spacing_mut().item_spacing.y = 4.0;
     // Size of the current brush (Photoshop's Brushes panel slider).
     let before = app.session.tools.brush.clone();
     let mut b = before.clone();
     ui.horizontal(|ui| {
         ui.label(RichText::new(tl!("Size")).color(t.text_dim));
         let mut lv = b.size.max(1.0).ln();
-        ui.add_sized(vec2(WIDTH - 140.0, 18.0), |ui: &mut egui::Ui| {
+        let slider = (ui.available_width() - 74.0 - ui.spacing().item_spacing.x).max(40.0);
+        ui.add_sized(vec2(slider, 18.0), |ui: &mut egui::Ui| {
             let r = widgets::slider(ui, &mut lv, 0.0..=MAX_BRUSH_SIZE.ln(), None);
             if r.changed() {
                 b.size = lv.exp().round().clamp(1.0, MAX_BRUSH_SIZE);
@@ -448,16 +454,15 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         icons::paint(ui, egui::Rect::from_min_size(ui.cursor().min + vec2(0.0, 3.0), vec2(16.0, 16.0)), "search", 14.0, t.text_faint);
         ui.add_space(20.0);
-        crate::widgets::text_field(
-            ui,
-            egui::TextEdit::singleline(&mut app.ui.brushes_panel.filter).hint_text(tl!("Search Brushes")).desired_width(WIDTH - 120.0),
-        );
+        // Room for the two view buttons on the right.
+        let field = (ui.available_width() - 64.0).max(40.0);
+        crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut app.ui.brushes_panel.filter).hint_text(tl!("Search Brushes")).desired_width(field));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let view = &mut app.ui.brushes_panel.view;
-            if icons::button(ui, "grid-2x2", 24.0, *view == BrushesView::Grid, "Grid view").clicked() {
+            if named(icons::button(ui, "grid-2x2", 24.0, *view == BrushesView::Grid, "Grid view"), "Grid view").clicked() {
                 *view = BrushesView::Grid;
             }
-            if icons::button(ui, "align-justify", 24.0, *view == BrushesView::List, "List view").clicked() {
+            if named(icons::button(ui, "align-justify", 24.0, *view == BrushesView::List, "List view"), "List view").clicked() {
                 *view = BrushesView::List;
             }
         });
@@ -465,7 +470,8 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let tools = &app.session.tools;
     let current = current_index(&tools.presets, tools.brush_preset.as_deref(), &tools.brush);
-    let acts = preset_list(ui, &app.session.tools.presets, current, &mut app.ui.brushes_panel, PANEL_LIST);
+    let layout = ListLayout { max_height: (ui.available_height() - FOOTER_H).max(120.0), ..PANEL_LIST };
+    let acts = preset_list(ui, &app.session.tools.presets, current, &mut app.ui.brushes_panel, layout);
     apply(app, acts);
     ui.add_space(4.0);
     widgets::hairline(ui);

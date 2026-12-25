@@ -85,11 +85,16 @@ Panels dock the way Photoshop's do. The model is `dock_model.rs` (pure data, in
 
 - **Panels are tabs, tabs live in groups.** Every panel (`PanelId`: Layers, Channels, Paths,
   Color, Swatches, Gradients, Patterns, Properties, Adjustments, Character, Paragraph,
-  Navigator, Histogram, Info, History, Actions, Layer Comps, Tool Sliders, Sub Tool, Tool
-  Property, and the Window › Extensions panels such as CLIP STUDIO Materials) is a tab of a panel
+  Navigator, Histogram, Info, History, Actions, Layer Comps, Brush Settings, Brushes, Tool
+  Sliders, Sub Tool, Tool Property, and the Window › Extensions panels such as CLIP STUDIO Materials) is a tab of a panel
   group. The six Essentials groups keep their names and `Panels` flags (so `window.toggle.*`,
   workspaces and old saved layouts keep working); groups made by tearing tabs off are
-  `Group::Custom(n)` (serialised `"g<n>"`).
+  `Group::Custom(n)` (serialised `"g<n>"`). Brush Settings and Brushes share a seventh group,
+  `brush`, which is opt-in (`Group::opt_in`): it is not added to the main column, so showing it
+  where no layout places it opens a floating window. `panels.brush_settings` is its flag.
+  F5 and the options-bar button are Window › Brush Settings.
+  Full Screen Mode draws no dock, so there they open a temporary window over the canvas
+  (`brush_panel::full_screen_window`) without touching the layout.
 - **Containers.** Groups stack top to bottom in the main dock column (right of the canvas;
   the Studio themes also keep their icon rail beside it), in extra columns (`Column`, `side` left/right/bottom; a bottom row
   lays its groups side by side) or in floating windows (`Float`). Stacked groups have a
@@ -112,7 +117,8 @@ Panels dock the way Photoshop's do. The model is `dock_model.rs` (pure data, in
   Auto-Collapse Icon Panels is on. Dragging an icon or grip keeps icons: released in the open it
   becomes a small icon window; on a group it joins (blue box) or stacks above or below it (blue
   line); beside an icon column it makes a new one. The Essentials-style workspaces add an icon
-  column (History | Actions | Layer Comps, Character | Paragraph) left of the panel column
+  column (History | Actions | Layer Comps, Brush Settings | Brushes, Character | Paragraph)
+  left of the panel column
   (`dock_model::add_icon_column`). Observations of Photoshop: `docs/dock-analysis.md`.
   Double-clicking a tab still collapses a group to its tab strip.
 - **Panel menu.** Collapse/Expand Panel Group, Move Group Up/Down (Left/Right in a bottom row),

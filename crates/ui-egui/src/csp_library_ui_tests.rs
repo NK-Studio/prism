@@ -315,7 +315,7 @@ fn import_results_report_failures_and_clear_the_selection() {
     imported(&mut app, &json!({"count":1,"brushes":1,"warnings":["x: thumbnail"],"failed":[{"uuid":"b","error":"not prepared"}]}));
     assert!(app.ui.csp_library.selected.is_empty());
     assert!(app.ui.status_error);
-    assert_eq!(app.ui.brush_tab, 1);
+    assert!(crate::dock_model::panel_showing(&app.ui, crate::dock_model::PanelId::Brushes, true));
 }
 
 #[test]

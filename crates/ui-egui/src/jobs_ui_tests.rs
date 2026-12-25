@@ -312,7 +312,7 @@ fn completed_sut_import_shows_brush_library_and_compatibility_notes() {
         },
     );
     assert!(app.ui.panels.brush_settings);
-    assert_eq!(app.ui.brush_tab, 1);
+    assert!(crate::dock_model::panel_showing(&app.ui, crate::dock_model::PanelId::Brushes, true));
     assert!(app.ui.status_error, "compatibility warnings use the existing import warning status");
     assert!(app.ui.status.contains("Imported"));
     assert!(!app.ui.notices.last().unwrap().error, "the import succeeded; its notice is informational");

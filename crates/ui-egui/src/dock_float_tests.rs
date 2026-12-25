@@ -348,7 +348,8 @@ fn the_icon_column_sits_left_of_the_panel_column() {
     assert!(history.width() <= crate::dock_float::ICONIC_W, "{history:?}");
     assert!(history.left() >= h.state().last_canvas_rect.right() - 1.0, "{history:?}");
     assert!(history.right() <= group_rect(&h, Group::Color).left(), "{history:?}");
-    assert_eq!(icon_panels(&h), [PanelId::History, PanelId::Actions, PanelId::LayerComps, PanelId::Character, PanelId::Paragraph]);
+    use PanelId as P;
+    assert_eq!(icon_panels(&h), [P::History, P::Actions, P::LayerComps, P::BrushSettings, P::Brushes, P::Character, P::Paragraph]);
 }
 
 #[test]
@@ -373,7 +374,7 @@ fn an_icon_dragged_out_floats_as_an_icon_and_drops_back_into_a_group() {
 fn an_emptied_icon_column_disappears_and_the_canvas_takes_its_place() {
     let mut h = icon_column_harness();
     let before = h.state().last_canvas_rect;
-    for panel in [PanelId::History, PanelId::Character] {
+    for panel in [PanelId::History, PanelId::BrushSettings, PanelId::Character] {
         // The group's grip is just above its first icon.
         let grip = icon(&h, panel).center_top() - egui::vec2(0.0, crate::dock_float::GRIP_ROW / 2.0);
         let canvas = h.state().last_canvas_rect;
@@ -381,7 +382,7 @@ fn an_emptied_icon_column_disappears_and_the_canvas_takes_its_place() {
     }
     let dock = &h.state().ui.dock;
     assert!(dock.columns.is_empty(), "{dock:?}");
-    assert_eq!(dock.floats.len(), 2, "{dock:?}");
+    assert_eq!(dock.floats.len(), 3, "{dock:?}");
     assert!(dock.floats.iter().all(|f| f.iconic), "{dock:?}");
     assert!(h.state().last_canvas_rect.right() > before.right() + 20.0, "{before:?}");
 }

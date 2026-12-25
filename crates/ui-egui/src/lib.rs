@@ -447,6 +447,10 @@ pub struct PrismApp {
     pub(crate) eyedropper_start: Option<canvas::EyedropperPress>,
     /// The first digit of a two-digit opacity typed on the number keys (`opacity_keys`, #352).
     pub(crate) opacity_keys: opacity_keys::Pending,
+    /// A panel whose icon column's flyout opens on the next frame (`brush_panel::reveal`).
+    pub(crate) reveal_flyout: Option<dock_model::PanelId>,
+    /// The brush panel open over the canvas in Full Screen Mode (`brush_panel::full_screen_window`).
+    pub(crate) full_screen_brush: Option<dock_model::PanelId>,
     /// `--screenshot <file.png>`: save the window after the first frames and quit.
     pub exit_screenshot: Option<exit_screenshot::ExitScreenshot>,
     control_rx: Option<Receiver<ControlRequest>>,
@@ -701,6 +705,8 @@ impl PrismApp {
             hover_doc: None,
             clone_preview: None,
             info_sample: None,
+            reveal_flyout: None,
+            full_screen_brush: None,
             os_clip_sig: None,
             clip_external: false,
             clip_read_for_paste: false,
@@ -1400,7 +1406,11 @@ impl eframe::App for PrismApp {
         }
         lap(&mut self.perf, "uiBars");
         // Panel groups: the main dock, extra dock columns, floating windows (`dock_*`).
-        dock_model::sync(&mut self.ui);
+        dock_model::sync(&mut self.ui, theme::Tokens::get(&ctx).pro);
+        if let Some(panel) = self.reveal_flyout.take() {
+            let pro = theme::Tokens::get(&ctx).pro;
+            dock_float::menu_panel(self, &ctx, panel, pro, Some(true));
+        }
         if workspace {
             dock_float::columns(self, ui, dock_model::Side::Left);
         }
@@ -1435,8 +1445,7 @@ impl eframe::App for PrismApp {
         if !home {
             panels::properties_window(self, &ctx);
             lap(&mut self.perf, "uiPropertiesWindow");
-            brush_panel::window(self, &ctx);
-            lap(&mut self.perf, "uiBrushWindow");
+            brush_panel::full_screen_window(self, &ctx);
         }
         if workspace {
             tool_sliders::window(self, &ctx);

@@ -134,7 +134,7 @@ fn tool_sliders_joins_groups_like_any_panel() {
     assert_eq!(ui.dock.floats.len(), 1);
     // Closing Tool Sliders from the Window menu takes it out of the dock.
     ui.panels.tool_sliders = false;
-    sync(&mut ui);
+    sync(&mut ui, true);
     assert!(!sliders_grouped(&ui) && ui.dock.floats.is_empty());
     // Window › Tool Sliders through the dock: a floating window of its own.
     assert!(toggle_panel(&mut ui, PanelId::ToolSliders, PRO, None));

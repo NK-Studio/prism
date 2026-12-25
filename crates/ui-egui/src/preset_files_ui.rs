@@ -65,9 +65,8 @@ pub fn open(app: &mut PrismApp, name: &str, bytes: &[u8]) -> Option<Result<(), S
             None => format!("Imported {n} {what} from {stem}"),
         };
         if what == "brushes" {
-            // Show them: Brush Settings › Brushes tab.
-            app.ui.panels.brush_settings = true;
-            app.ui.brush_tab = 1;
+            // Show them: the Brushes panel.
+            crate::brush_panel::reveal(app, crate::dock_model::PanelId::Brushes);
         }
         if what == "actions" {
             let pro = crate::prefs_ui::layout(app) == crate::theme::Layout::Compact;

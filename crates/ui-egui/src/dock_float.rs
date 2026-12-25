@@ -37,7 +37,8 @@ pub const CELL_H: f32 = 28.0;
 pub const GRIP_ROW: f32 = 10.0;
 /// Gap between the groups of an icon list.
 const GROUP_GAP: f32 = 3.0;
-/// A flyout's width, and the height it opens at until it is resized.
+/// A flyout's width, and the height it opens at until it is resized (unless one of its panels
+/// asks for more, see [`PanelId::flyout_size`]).
 const FLYOUT_W: f32 = 257.0;
 const FLYOUT_H: f32 = 390.0;
 
@@ -540,8 +541,10 @@ pub fn flyout(app: &mut PrismApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let screen = ctx.content_rect();
     let room = (screen.height() - 40.0).max(160.0);
-    let h = app.ui.dock.heights.get(&fl.group).copied().filter(|h| h.is_finite()).unwrap_or(FLYOUT_H).clamp(160.0, room);
-    let x = if fl.to_left { fl.anchor.left() - FLYOUT_W - 3.0 } else { fl.anchor.right() + 3.0 };
+    let [w, default_h] = app.ui.dock.tabs_of(fl.group, pro).into_iter().find_map(PanelId::flyout_size).unwrap_or([FLYOUT_W, FLYOUT_H]);
+    let w = w.min(screen.width() - 40.0).max(FLYOUT_W);
+    let h = app.ui.dock.heights.get(&fl.group).copied().filter(|h| h.is_finite()).unwrap_or(default_h).clamp(160.0, room);
+    let x = if fl.to_left { fl.anchor.left() - w - 3.0 } else { fl.anchor.right() + 3.0 };
     let y = (fl.anchor.top() - GRIP_ROW).min(screen.bottom() - h - GRIP_H - 8.0).max(screen.top());
     let pos = pos2(x, y);
     let frame = egui::Frame::NONE.fill(t.dock).stroke(Stroke::new(1.0, t.card_border)).inner_margin(egui::Margin::same(2)).shadow(egui::Shadow {
@@ -554,9 +557,9 @@ pub fn flyout(app: &mut PrismApp, ctx: &egui::Context) {
     let resp = egui::Area::new(flyout_id()).order(egui::Order::Foreground).fixed_pos(pos).constrain(true).show(ctx, |ui| {
         frame.show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            let (area, _) = ui.allocate_exact_size(vec2(FLYOUT_W - 4.0, h - 4.0), Sense::hover());
+            let (area, _) = ui.allocate_exact_size(vec2(w - 4.0, h - 4.0), Sense::hover());
             show_stack(app, ui, area, &[fl.group], StackOpts { flyout: true, ..Default::default() }, &mut body);
-            let (g, gresp) = ui.allocate_exact_size(vec2(FLYOUT_W - 4.0, GRIP_H), Sense::drag());
+            let (g, gresp) = ui.allocate_exact_size(vec2(w - 4.0, GRIP_H), Sense::drag());
             let gresp = gresp.on_hover_cursor(egui::CursorIcon::ResizeVertical);
             gresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, tl!("Resize")));
             for k in -3..=3 {

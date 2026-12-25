@@ -58,13 +58,16 @@ makes a new column; floating windows accept drops the way docked columns do.
 - The rail is gone in the Photoshop (Pro) layout. The Studio layout keeps it: that layout is
   Prism's own, and floats Properties.
 - The Essentials-style workspaces put an icon column left of the panel column: History |
-  Actions | Layer Comps, then Character | Paragraph. A layout saved before this keeps its own
-  arrangement until Window › Workspace › Reset Workspace.
+  Actions | Layer Comps, then Brush Settings | Brushes, then Character | Paragraph. A layout
+  saved before this keeps its own arrangement until Window › Workspace › Reset Workspace.
+- Brush Settings and Brushes are dock panels: they join tab groups, sit in an icon column, and
+  float. The Brush Settings flyout and floating window open wide enough for the section list
+  beside the controls; in a dock column the list is stacked above them. Both widths are Prism's
+  own numbers, not measured from Photoshop.
 - Icon columns are 36 pt with grips per group, resizable to show names, and scroll.
 - The flyout stays until its icon or `»` is clicked. Auto-Collapse Icon Panels is now a
   working preference: with it on, a click elsewhere or Esc closes the flyout too.
 - Drags from an icon column or icon window stay icons; groups can be joined or stacked with
   the blue box or line; an emptied column disappears.
 
-Still missing next to Photoshop: Brush Settings and Brushes are a floating window of their
-own rather than dock panels, and Prism has no Plug-ins or Comments panels.
+Still missing next to Photoshop: Prism has no Plug-ins or Comments panels.
