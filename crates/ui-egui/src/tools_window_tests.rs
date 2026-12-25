@@ -266,3 +266,64 @@ fn drops_at_the_panel_groups_edge_dock_beside_them() {
     let v = serde_json::to_value(ToolsLayout { dock: ToolsDock::Panels, pos: [0.0, 0.0] }).unwrap();
     assert_eq!(v["dock"], "panels");
 }
+
+/// Default Colours puts black over white again, from any colours.
+fn assert_default_button_resets(h: &mut Harness<'static, PrismApp>) {
+    h.state_mut().run("tools.setColors", json!({"foreground": "#ff0000", "background": "#0000ff"})).unwrap();
+    h.run_steps(3);
+    h.get_by_label("Default colours (D)").click();
+    h.run_steps(3);
+    let tools = &h.state().session.tools;
+    assert_eq!((tools.foreground, tools.background), ([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]));
+}
+
+/// Photoshop's two-column toolbar draws one colour field across both columns, with Swap at its
+/// top right and Default Colours at its bottom left, and Quick Mask beside Screen Mode.
+#[test]
+fn two_column_colour_field_spans_both_columns() {
+    let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+    app.ui.panels.toolbar_double = true;
+    let mut h = harness_with(app);
+    let rect = |h: &Harness<'static, PrismApp>, label: &str| h.get_by_label(label).rect();
+    let first_column = rect(&h, "Move Tool");
+    let boundary = first_column.right() + 1.0;
+
+    let (fg, bg) = (rect(&h, "Set foreground color"), rect(&h, "Set background color"));
+    let field = fg.union(bg);
+    assert!((field.center().x - boundary).abs() <= 3.0, "the field {field:?} is centred on the columns' boundary {boundary}");
+    assert!(fg.width() >= 24.0 && bg.size() == fg.size(), "Photoshop-sized chips: {fg:?} {bg:?}");
+
+    let swap = rect(&h, "Swap colours (X)");
+    assert!(swap.center().x > fg.right() && swap.center().y < bg.top(), "Swap at the top right: {swap:?}");
+    let default = rect(&h, "Default colours (D)");
+    assert!(default.center().x < bg.left() && default.center().y > fg.bottom(), "Default at the bottom left: {default:?}");
+
+    let (mask, screen) = (rect(&h, "Edit in Quick Mask Mode  (Q)"), rect(&h, "Change Screen Mode  (F)"));
+    assert_eq!(mask.center().y, screen.center().y, "Quick Mask and Screen Mode share a row");
+    assert!(screen.left() >= mask.right());
+
+    h.state_mut().run("tools.setColors", json!({"foreground": "#ff0000", "background": "#0000ff"})).unwrap();
+    let before = (h.state().session.tools.foreground, h.state().session.tools.background);
+    h.get_by_label("Swap colours (X)").click();
+    h.run_steps(3);
+    assert_eq!((h.state().session.tools.background, h.state().session.tools.foreground), before);
+    assert_default_button_resets(&mut h);
+}
+
+/// In one column Photoshop puts Default Colours and Swap above smaller overlapping chips.
+#[test]
+fn one_column_colour_field_has_its_glyphs_above() {
+    let app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+    let mut h = harness_sized(app, vec2(1200.0, 1100.0));
+    let rect = |label: &str| h.get_by_label(label).rect();
+    let tool = rect("Move Tool");
+    let (fg, bg) = (rect("Set foreground color"), rect("Set background color"));
+    assert_eq!(fg.size(), vec2(20.0, 20.0));
+    assert_eq!(bg.min - fg.min, vec2(10.0, 10.0));
+    assert!((fg.union(bg).center().x - tool.center().x).abs() <= 1.5, "centred in the column: {fg:?} {bg:?}");
+    let (default, swap) = (rect("Default colours (D)"), rect("Swap colours (X)"));
+    assert!(default.center().y < fg.top() && swap.center().y < fg.top(), "glyphs above the chips: {default:?} {swap:?}");
+    assert_eq!(default.center().y, swap.center().y);
+    assert!(default.center().x < swap.center().x, "Default left of Swap");
+    assert_default_button_resets(&mut h);
+}

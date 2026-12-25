@@ -362,39 +362,39 @@ pub(crate) fn toolbar_body(app: &mut PrismApp, ui: &mut egui::Ui, geo: &ToolbarG
             }
             let ctx = ui.ctx().clone();
             ui.add_space(if t.pro { 8.0 } else { 14.0 });
-            color_chips(app, ui);
+            color_chips(app, ui, double, bx);
             if t.pro {
                 ui.add_space(8.0);
-                let quick_mask = app.session.active().is_some_and(|s| s.doc.quick_mask.is_some());
-                if icons::button(
-                    ui,
-                    "square-dashed",
-                    bx,
-                    quick_mask,
-                    if quick_mask { tl!("Edit in Standard Mode  (Q)") } else { tl!("Edit in Quick Mask Mode  (Q)") },
-                )
-                .clicked()
-                {
-                    let _ = crate::menus::invoke(app, &ctx, "select.editInQuickMaskMode", json!({}));
-                }
-                let sm = icons::button(ui, "app-window", bx, false, tl!("Change Screen Mode  (F)"));
-                if sm.clicked() {
-                    let _ = crate::menus::invoke(app, &ctx, "view.screenMode.cycle", json!({}));
-                }
-                // Right-click (or long-press) lists the modes, like Photoshop's flyout.
-                egui::Popup::context_menu(&sm).show(|ui| {
-                    ui.set_min_width(220.0);
-                    for (id, label) in [
-                        ("view.screenMode.standard", tl!("Standard Screen Mode")),
-                        ("view.screenMode.fullScreenWithMenuBar", tl!("Full Screen Mode With Menu Bar")),
-                        ("view.screenMode.fullScreen", tl!("Full Screen Mode")),
-                    ] {
-                        let on = crate::view_cmds::checked(app, id).unwrap_or(false);
-                        if ui.add(egui::Button::selectable(on, label)).clicked() {
-                            let _ = crate::menus::invoke(app, &ctx, id, json!({}));
-                            ui.close();
-                        }
+                // Two columns put Quick Mask and Screen Mode side by side, as Photoshop does.
+                let layout = if double { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
+                ui.with_layout(layout, |ui| {
+                    let quick_mask = app.session.active().is_some_and(|s| s.doc.quick_mask.is_some());
+                    let tip = if quick_mask { tl!("Edit in Standard Mode  (Q)") } else { tl!("Edit in Quick Mask Mode  (Q)") };
+                    let qm = icons::button(ui, "square-dashed", bx, quick_mask, tip);
+                    qm.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, quick_mask, tip));
+                    if qm.clicked() {
+                        let _ = crate::menus::invoke(app, &ctx, "select.editInQuickMaskMode", json!({}));
                     }
+                    let sm = icons::button(ui, "app-window", bx, false, tl!("Change Screen Mode  (F)"));
+                    sm.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Change Screen Mode  (F)")));
+                    if sm.clicked() {
+                        let _ = crate::menus::invoke(app, &ctx, "view.screenMode.cycle", json!({}));
+                    }
+                    // Right-click (or long-press) lists the modes, like Photoshop's flyout.
+                    egui::Popup::context_menu(&sm).show(|ui| {
+                        ui.set_min_width(220.0);
+                        for (id, label) in [
+                            ("view.screenMode.standard", tl!("Standard Screen Mode")),
+                            ("view.screenMode.fullScreenWithMenuBar", tl!("Full Screen Mode With Menu Bar")),
+                            ("view.screenMode.fullScreen", tl!("Full Screen Mode")),
+                        ] {
+                            let on = crate::view_cmds::checked(app, id).unwrap_or(false);
+                            if ui.add(egui::Button::selectable(on, label)).clicked() {
+                                let _ = crate::menus::invoke(app, &ctx, id, json!({}));
+                                ui.close();
+                            }
+                        }
+                    });
                 });
             }
         }
@@ -406,11 +406,11 @@ pub(crate) fn toolbar_body(app: &mut PrismApp, ui: &mut egui::Ui, geo: &ToolbarG
 pub fn toolbar_needs_double(slots: usize, sections: usize, bx: f32, pro: bool, avail_h: f32) -> bool {
     let pitch = bx + 3.0;
     let needed = if pro {
-        // margins + header + slots ("…" included) + gap + chips (38 + swap row) + gap + 2 buttons
-        16.0 + 21.0 + slots as f32 * pitch + 8.0 + 59.0 + 8.0 + 2.0 * pitch
+        // margins + header + slots ("…" included) + gap + colour field + gap + 2 buttons
+        16.0 + 21.0 + slots as f32 * pitch + 8.0 + 46.0 + 8.0 + 2.0 * pitch
     } else {
         // margins + grip + slots + dividers + gap + chips
-        16.0 + 8.0 + slots as f32 * pitch + sections.saturating_sub(1) as f32 * 12.0 + 14.0 + 59.0
+        16.0 + 8.0 + slots as f32 * pitch + sections.saturating_sub(1) as f32 * 12.0 + 14.0 + 46.0
     };
     needed > avail_h
 }
@@ -419,34 +419,95 @@ fn c32(c: [f32; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, (c[3] * 255.0) as u8)
 }
 
-fn color_chips(app: &mut PrismApp, ui: &mut egui::Ui) {
+/// The toolbar's colour field, as Photoshop draws it: the foreground chip over the background
+/// one. In two columns it spans both, with Swap at the top right and Default Colours at the
+/// bottom left; in one column the chips are smaller and the two glyphs sit above them.
+fn color_chips(app: &mut PrismApp, ui: &mut egui::Ui, double: bool, bx: f32) {
     let t = Tokens::get(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(36.0, 38.0), Sense::hover());
-    let bg = Rect::from_min_size(rect.min + vec2(13.0, 13.0), vec2(21.0, 21.0));
-    let fg = Rect::from_min_size(rect.min + vec2(2.0, 2.0), vec2(21.0, 21.0));
-    let p = ui.painter();
-    p.rect_filled(bg, 5.0, c32(app.session.tools.background));
-    p.rect_stroke(bg, 5.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
-    p.rect_filled(fg, 5.0, c32(app.session.tools.foreground));
-    p.rect_stroke(fg, 5.0, Stroke::new(1.5, t.chrome), StrokeKind::Outside);
-    p.rect_stroke(fg, 5.0, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
+    let width = if double { bx * 2.0 + 2.0 } else { bx };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
+    // Chip size and step, then where the foreground chip and the two glyphs' targets start.
+    let (size, step, origin, fg_at, swap_at, default_at) = if double {
+        let origin = pos2(rect.left() + (width / 2.0 - 19.0).floor(), rect.top() + 1.0);
+        (26.0, vec2(15.0, 16.0), origin, vec2(0.0, 0.0), vec2(32.0, -1.0), vec2(-3.0, 31.0))
+    } else {
+        let origin = pos2(rect.left() + ((width - 30.0) / 2.0).floor(), rect.top());
+        (20.0, vec2(10.0, 10.0), origin, vec2(0.0, 16.0), vec2(17.0, -1.0), vec2(-2.0, -1.0))
+    };
+    let fg = Rect::from_min_size(origin + fg_at, vec2(size, size));
+    let bg = fg.translate(step);
+    color_chip(ui.painter(), &t, bg, c32(app.session.tools.background), false);
+    color_chip(ui.painter(), &t, fg, c32(app.session.tools.foreground), true);
     // Photoshop: clicking a chip opens the Color Picker for that colour.
     let bg_resp = ui.interact(bg, ui.id().with("bgchip"), Sense::click());
     let fg_resp = ui.interact(fg, ui.id().with("fgchip"), Sense::click());
+    fg_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Set foreground color")));
+    bg_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Set background color")));
     if fg_resp.on_hover_text(tl!("Set foreground color")).clicked() {
         crate::color_picker_ui::open(app, "foreground");
     } else if bg_resp.on_hover_text(tl!("Set background color")).clicked() {
         crate::color_picker_ui::open(app, "background");
     }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        if icons::button(ui, "arrow-left-right", 18.0, false, tl!("Swap colours (X)")).clicked() {
-            let _ = app.run("tools.swapColors", json!({}));
-        }
-        if icons::button(ui, "contrast", 18.0, false, tl!("Default colours (D)")).clicked() {
-            let _ = app.run("tools.defaultColors", json!({}));
-        }
-    });
+    let target = |at: egui::Vec2| Rect::from_min_size(origin + at, vec2(14.0, 14.0));
+    let (swap, tint) = chip_button(ui, target(swap_at), "swapchips", tl!("Swap colours (X)"), &t);
+    paint_swap_glyph(ui.painter(), Rect::from_center_size(target(swap_at).center(), vec2(12.0, 12.0)), tint);
+    if swap.clicked() {
+        let _ = app.run("tools.swapColors", json!({}));
+    }
+    let (default, _) = chip_button(ui, target(default_at), "defaultchips", tl!("Default colours (D)"), &t);
+    paint_default_glyph(ui.painter(), Rect::from_center_size(target(default_at).center(), vec2(12.0, 12.0)));
+    if default.clicked() {
+        let _ = app.run("tools.defaultColors", json!({}));
+    }
+}
+
+/// One colour chip. The Pro themes draw Photoshop's square chip (a dark edge around a white
+/// ring around the colour); the others keep rounded chips.
+fn color_chip(p: &egui::Painter, t: &Tokens, rect: Rect, color: Color32, front: bool) {
+    if t.pro {
+        p.rect_filled(rect, 0.0, t.separator);
+        p.rect_filled(rect.shrink(1.0), 0.0, Color32::WHITE);
+        p.rect_filled(rect.shrink(2.0), 0.0, color);
+        return;
+    }
+    p.rect_filled(rect, 5.0, color);
+    if front {
+        p.rect_stroke(rect, 5.0, Stroke::new(1.5, t.chrome), StrokeKind::Outside);
+        p.rect_stroke(rect, 5.0, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
+    } else {
+        p.rect_stroke(rect, 5.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
+    }
+}
+
+/// The click target of a colour-field glyph, and the tint to draw it with.
+fn chip_button(ui: &mut egui::Ui, rect: Rect, id: &str, tip: &str, t: &Tokens) -> (egui::Response, Color32) {
+    let resp = ui.interact(rect, ui.id().with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+    let tint = if resp.hovered() { t.text } else { t.icon };
+    (resp.on_hover_text(tip), tint)
+}
+
+/// Swap's glyph: a quarter-turn arrow with a head pointing left and one pointing down.
+fn paint_swap_glyph(p: &egui::Painter, r: Rect, tint: Color32) {
+    let at = |x: f32, y: f32| r.min + vec2(x, y) * (r.width() / 12.0);
+    let line = vec![at(3.0, 3.5), at(6.0, 3.5), at(7.4, 4.0), at(8.3, 4.9), at(8.8, 6.3), at(8.8, 9.0)];
+    p.add(egui::Shape::line(line, Stroke::new(2.0 * r.width() / 12.0, tint)));
+    for head in [[at(0.5, 3.5), at(3.8, 0.5), at(3.8, 6.5)], [at(8.8, 11.8), at(5.8, 8.5), at(11.8, 8.5)]] {
+        p.add(egui::Shape::convex_polygon(head.to_vec(), tint, Stroke::NONE));
+    }
+}
+
+/// Default Colours' glyph: a small black square over a small white one, each with a light edge.
+fn paint_default_glyph(p: &egui::Painter, r: Rect) {
+    let unit = r.width() / 12.0;
+    let edge = Color32::from_gray(191);
+    let back = Rect::from_min_size(r.min + vec2(3.0, 3.0) * unit, vec2(9.0, 9.0) * unit);
+    p.rect_filled(back, 0.0, edge);
+    p.rect_filled(back.shrink(unit), 0.0, Color32::BLACK);
+    p.rect_filled(back.shrink(2.0 * unit), 0.0, Color32::WHITE);
+    let front = Rect::from_min_size(r.min, vec2(9.0, 9.0) * unit);
+    p.rect_filled(front, 0.0, edge);
+    p.rect_filled(front.shrink(unit), 0.0, Color32::BLACK);
 }
 
 // ----------------------------------------------------------------------------- title bar
