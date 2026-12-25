@@ -4133,7 +4133,7 @@ pub fn extra_windows(app: &mut PrismApp, ctx: &egui::Context) {
             egui::Panel::bottom(egui::Id::new(("document-window-status", w.id))).exact_size(24.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let mut zoom = view.zoom * 100.0;
-                    if ui.add(egui::DragValue::new(&mut zoom).range(1.0..=6400.0).suffix("%")).changed() {
+                    if crate::widgets::framed(ui, egui::DragValue::new(&mut zoom).range(1.0..=6400.0).suffix("%")).changed() {
                         view.zoom = zoom / 100.0;
                         view.fit_pending = false;
                         view.fill_pending = false;

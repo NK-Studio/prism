@@ -210,7 +210,7 @@ pub fn show(app: &mut PrismApp, ui: &mut egui::Ui) {
                 }
                 if let Some(mut text) = ctx.data(|d| d.get_temp::<String>(rename_id)) {
                     let edit_rect = Rect::from_min_max(pos2(text_pos.x - 3.0, rect.center().y - 11.0), pos2(rect.right() - 36.0, rect.center().y + 11.0));
-                    let te = ui.put(edit_rect, egui::TextEdit::singleline(&mut text).font(egui::FontId::proportional(12.5)));
+                    let te = crate::widgets::text_field_at(ui, edit_rect, egui::TextEdit::singleline(&mut text).font(egui::FontId::proportional(12.5)));
                     if !te.has_focus() && !te.lost_focus() {
                         te.request_focus();
                     }

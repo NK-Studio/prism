@@ -176,9 +176,10 @@ pub(crate) fn ok_button(ui: &mut egui::Ui) -> bool {
         } else {
             t.primary_bg
         };
-        ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
+        let radius = crate::theme::Tokens::get(ui.ctx()).radius_sm;
+        ui.painter().rect_filled(rect, radius, fill);
         if response.has_focus() {
-            ui.painter().rect_stroke(rect.expand(3.0), rect.height() / 2.0 + 3.0, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Outside);
+            ui.painter().rect_stroke(rect.expand(3.0), radius + 3.0, egui::Stroke::new(2.0, t.accent), egui::StrokeKind::Outside);
         }
         // Centre the actual glyph meshes, independently of the parent's top-aligned layout
         // and the face's ascender/descender whitespace. The position never changes on hover.

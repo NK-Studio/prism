@@ -97,7 +97,7 @@ pub struct Tokens {
     pub radius_lg: f32,
     /// Classic theme draws 3D bevels instead of flat fills.
     pub bevel: bool,
-    /// Pro (Photoshop-grammar) layout: tab strips, flat panels, checkboxes, pill buttons.
+    /// Pro (Photoshop-grammar) layout: tab strips, flat panels, checkboxes, squared buttons.
     pub pro: bool,
     /// Panel tab-strip background (Pro).
     pub tab_strip: Color32,
@@ -598,8 +598,11 @@ pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
     v.menu_corner_radius = CornerRadius::same(t.radius as u8);
     v.window_shadow = egui::Shadow { offset: [0, 10], blur: 32, spread: 0, color: t.shadow };
     v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 20, spread: 0, color: t.shadow };
-    v.selection.bg_fill = if t.bevel || t.pro { t.accent } else { t.accent_soft };
-    v.selection.stroke = Stroke::new(1.0, t.accent_text);
+    // On the solid accent, selected text is white: the Studio themes' `accent_text` is a tint of
+    // the accent, unreadable on it.
+    let (fill, ink) = if t.bevel || t.pro { (t.accent, Color32::WHITE) } else { (t.accent_soft, t.accent_text) };
+    v.selection.bg_fill = fill;
+    v.selection.stroke = Stroke::new(1.0, ink);
     v.slider_trailing_fill = true;
     v.handle_shape = egui::style::HandleShape::Circle;
     v.striped = false;

@@ -325,7 +325,7 @@ pub fn rename_field(ui: &mut egui::Ui, layer: u64, rect: Rect) -> Option<(String
     let ctx = ui.ctx().clone();
     let mut r = rename(&ctx).filter(|r| r.layer == layer)?;
     let id = egui::Id::new(("layer-rename-field", layer));
-    let te = ui.put(rect, egui::TextEdit::singleline(&mut r.text).id(id).font(FontId::proportional(12.5)));
+    let te = crate::widgets::text_field_at(ui, rect, egui::TextEdit::singleline(&mut r.text).id(id).font(FontId::proportional(12.5)));
     r.pass = ctx.cumulative_pass_nr();
     if !r.focused {
         te.request_focus();

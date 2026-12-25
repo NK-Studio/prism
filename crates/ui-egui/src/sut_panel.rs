@@ -751,7 +751,7 @@ fn in_out_targets(ui: &mut egui::Ui, label: &str, b: &mut BrushSettings) {
             }
             if let Some(t) = io.targets.iter_mut().find(|t| t.param == param) {
                 let mut percent = if t.minimum.is_finite() { (t.minimum * 100.0).clamp(0.0, 100.0) } else { 0.0 };
-                let r = ui.add(egui::DragValue::new(&mut percent).range(0.0..=100.0).suffix(" %")).on_hover_text(tl!("Minimum"));
+                let r = crate::widgets::framed(ui, egui::DragValue::new(&mut percent).range(0.0..=100.0).suffix(" %")).on_hover_text(tl!("Minimum"));
                 if r.changed() {
                     t.minimum = (percent / 100.0).clamp(0.0, 1.0);
                 }

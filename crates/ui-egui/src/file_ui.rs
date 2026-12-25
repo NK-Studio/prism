@@ -454,7 +454,7 @@ fn web_body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(tl!("Matte")).color(t.text_dim));
                     let mut m = s(f, "matte", "#ffffff");
-                    if ui.add(egui::TextEdit::singleline(&mut m).desired_width(80.0)).changed() {
+                    if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut m).desired_width(80.0)).changed() {
                         f.insert("matte".into(), json!(m));
                     }
                 });
@@ -633,7 +633,7 @@ fn print_body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>)
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tl!("Printer")).color(t.text_dim));
                 let mut pr = s(f, "printer", "");
-                if ui.add(egui::TextEdit::singleline(&mut pr).hint_text(tl!("Default printer")).desired_width(180.0)).changed() {
+                if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut pr).hint_text(tl!("Default printer")).desired_width(180.0)).changed() {
                     f.insert("printer".into(), json!(pr));
                 }
             });
@@ -712,7 +712,7 @@ fn print_body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>)
             });
             head(ui, tl!("Save as PDF"));
             let mut out = s(f, "output", "");
-            if ui.add(egui::TextEdit::singleline(&mut out).hint_text(tl!("(print to the printer)")).desired_width(300.0)).changed() {
+            if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut out).hint_text(tl!("(print to the printer)")).desired_width(300.0)).changed() {
                 f.insert("output".into(), json!(out));
             }
         });

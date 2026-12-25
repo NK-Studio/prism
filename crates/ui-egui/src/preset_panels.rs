@@ -259,7 +259,7 @@ pub(crate) fn browser(
             ui.label(egui::RichText::new(tl!("Name:")).color(t.text_dim).size(11.5));
             // One field per item renamed: renaming another (a new preset or group made meanwhile)
             // must not read as this one losing focus, which cancels it.
-            let r = ui.add(egui::TextEdit::singleline(&mut text).id(ui.id().with(("rename", &key))).desired_width(ui.available_width() - 4.0));
+            let r = crate::widgets::framed(ui, egui::TextEdit::singleline(&mut text).id(ui.id().with(("rename", &key))).desired_width(ui.available_width() - 4.0));
             if !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
             }
@@ -881,7 +881,7 @@ pub fn tool_presets_panel(app: &mut PrismApp, ui: &mut egui::Ui) {
     if let Some((_, key, mut text)) = app.ui.presets_ui.renaming.clone().filter(|r| r.0 == "toolPresets") {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(tl!("Name:")).color(t.text_dim).size(11.5));
-            let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(ui.available_width() - 4.0));
+            let r = crate::widgets::framed(ui, egui::TextEdit::singleline(&mut text).desired_width(ui.available_width() - 4.0));
             if !r.has_focus() && !r.lost_focus() {
                 r.request_focus();
             }

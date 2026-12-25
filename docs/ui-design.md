@@ -4,7 +4,7 @@
 
 | Theme | Intent |
 |---|---|
-| Pro (Dark) | Photoshop-style Spectrum dark: flat charcoal panels (#323232), dark tab strips, Spectrum blue accent (#378ef0), pill buttons, checkboxes, compact 12 px type |
+| Pro (Dark) | Photoshop-style Spectrum dark: flat charcoal panels (#323232), dark tab strips, Spectrum blue accent (#378ef0), squared buttons and fields, checkboxes, compact 12 px type |
 | **Pro Medium** (default) | Photoshop’s second brightness level: medium-gray chrome and dark canvas |
 | Studio | Dark studio style: near-black, rounded cards, pill tabs, violet accent, toggles |
 | Studio Light | Studio on light surfaces |
@@ -16,9 +16,11 @@ Switch themes with the sun icon, Window → Theme, or `ui.set {"theme":"studioLi
 ## Rules
 
 - **Colours and radii come from tokens.** Read them with `Tokens::get(ctx)`; never hard-code a colour in a widget.
-- **Shared widgets live in `widgets.rs`:** `card` (panel group; Pro renders a Photoshop tab strip), `value_field`, `slider`/`slider_row`, `toggle`/`checkbox`, `primary_button`/`secondary_button`, `dropdown` (with a chevron icon), `hairline`/`vline`.
+- **Shared widgets live in `widgets.rs`:** `card` (panel group; Pro renders a Photoshop tab strip), `value_field`, `slider`/`slider_row`, `toggle`/`checkbox`, `primary_button`/`secondary_button`, `text_field`, `dropdown` (with a chevron icon), `hairline`/`vline`.
 - **Icons:** Lucide SVGs in `assets/icons` (ISC licence), embedded via `icon_data.rs`. Regenerate that file when you add icons.
 - **Fonts:** Inter (UI) and JetBrains Mono (numbers), both OFL. Named families `medium` and `semibold` are available via `theme::medium()` and `theme::semibold()`.
+- **Buttons** (measured on Photoshop's options bar): a rectangle with `radius_sm` (3 pt) corners, 25 pt tall in the compact layout (30 pt in the roomy one), 12 pt medium label with 10 pt either side. The secondary button is filled like a field (`field`) with a 1 pt `field_border` edge, lightening to `hover` and `pressed`; the default button is filled `primary_bg` with no edge. No pill shapes and no bright outlines. Draw them with `primary_button` / `secondary_button` / `dialog_buttons`; a button that needs its own size or font paints with `widgets::button_face`, so there is one look.
+- **Input fields:** `field` fill, 1 pt `field_border` edge, `radius_sm` corners, 24 pt tall, and an `accent` edge while focused. Numbers use `value_field`; text uses `text_field` (single line), `text_field_at` (an inline rename in a given rect) or `framed` (keeps the widget's own size: multi-line text, a bare `DragValue`). Don't add an `egui::TextEdit` with `ui.add`: its focus edge is white.
 - **Photoshop layout grammar (Pro):**
   - Essentials dock order: Color | Swatches, then Properties | Adjustments, then Layers | Channels | Paths (Layers fills the remaining height).
   - Options-bar labels end with a colon ("Size:").

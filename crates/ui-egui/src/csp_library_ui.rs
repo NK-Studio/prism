@@ -820,7 +820,7 @@ fn header(app: &mut PrismApp, ui: &mut egui::Ui, t: &Tokens, action: &mut Action
     ui.horizontal(|ui| {
         // Search, then refresh, data folder and the one- or two-column view on the right.
         let search_w = (ui.available_width() - 4.0 * 30.0).max(80.0);
-        ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(tl!("Search materials")).desired_width(search_w));
+        crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut state.search).hint_text(tl!("Search materials")).desired_width(search_w));
         if icons::button(ui, "rotate-cw", 24.0, false, tl!("Refresh")).clicked() {
             *action = Action::Refresh;
         }
@@ -886,7 +886,7 @@ fn header(app: &mut PrismApp, ui: &mut egui::Ui, t: &Tokens, action: &mut Action
     widgets::hairline(ui);
 }
 
-/// A rounded tag chip; `count` follows the name, a chosen chip ends in a remove mark.
+/// A tag chip; `count` follows the name, a chosen chip ends in a remove mark.
 fn tag_chip(ui: &mut egui::Ui, tag: &str, count: Option<usize>, on: bool, t: &Tokens) -> egui::Response {
     let font = egui::FontId::proportional(11.5);
     let name = ui.painter().layout_no_wrap(tag.to_string(), font.clone(), if on { t.text } else { t.text_dim });
@@ -901,8 +901,8 @@ fn tag_chip(ui: &mut egui::Ui, tag: &str, count: Option<usize>, on: bool, t: &To
         (false, true) => (t.hover, t.field_border),
         (false, false) => (t.field, t.field_border),
     };
-    p.rect_filled(rect, 10.0, fill);
-    p.rect_stroke(rect, 10.0, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    p.rect_filled(rect, t.radius_sm, fill);
+    p.rect_stroke(rect, t.radius_sm, Stroke::new(1.0, stroke), StrokeKind::Inside);
     let clip = p.with_clip_rect(rect.shrink2(vec2(6.0, 0.0)));
     let name_w = name.size().x;
     clip.galley(egui::pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0), name, t.text);
@@ -1207,9 +1207,9 @@ fn paint_badge(p: &egui::Painter, right: f32, y: f32, fill: Option<Color32>, t: 
     let galley = p.layout_no_wrap(tl!("In library").to_string(), egui::FontId::proportional(10.5), t.text_dim);
     let badge = Rect::from_min_size(egui::pos2(right - galley.size().x - 10.0, y - 9.0), vec2(galley.size().x + 10.0, 18.0));
     if let Some(fill) = fill {
-        p.rect_filled(badge, 9.0, fill);
+        p.rect_filled(badge, t.radius_sm, fill);
     }
-    p.rect_stroke(badge, 9.0, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
+    p.rect_stroke(badge, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
     p.galley(badge.center() - galley.size() / 2.0, galley, t.text_dim);
     badge
 }

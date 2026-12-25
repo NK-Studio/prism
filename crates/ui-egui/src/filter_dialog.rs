@@ -372,7 +372,7 @@ pub fn body(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
                 let mut v = f.get(&p.key).and_then(Value::as_str).unwrap_or_default().to_string();
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(label(&p.key)).color(t.text_dim));
-                    ui.add(egui::TextEdit::singleline(&mut v).desired_width(200.0));
+                    crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut v).desired_width(200.0));
                 });
                 if v.is_empty() {
                     f.remove(&p.key);

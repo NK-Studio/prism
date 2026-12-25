@@ -107,7 +107,7 @@ pub fn color_lookup_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId, a
     let path_key = egui::Id::new(("clrl-path", id.0));
     let mut path: String = ui.data(|d| d.get_temp(path_key)).unwrap_or_default();
     ui.horizontal(|ui| {
-        let r = ui.add(egui::TextEdit::singleline(&mut path).hint_text(".cube / .3dl / .look path").desired_width(170.0));
+        let r = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut path).hint_text(".cube / .3dl / .look path").desired_width(170.0));
         if r.changed() {
             ui.data_mut(|d| d.insert_temp(path_key, path.clone()));
         }

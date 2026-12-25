@@ -908,7 +908,7 @@ fn font_picker_catalog(
         let opened = last_pass.is_none_or(|p| p.saturating_add(1) < pass);
         let mut focus = opened || ui.data(|d| d.get_temp(focus_id)).unwrap_or(false);
         let mut q: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
-        let r = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tl!("Search fonts")).desired_width(200.0));
+        let r = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut q).hint_text(tl!("Search fonts")).desired_width(200.0));
         if r.has_focus() {
             focus = false;
         } else if focus {
@@ -1244,7 +1244,7 @@ fn kerning_field(ui: &mut egui::Ui, shown: &str, width: f32) -> Option<serde_jso
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let resp = ui.add(egui::TextEdit::singleline(&mut buf).desired_width((width - 40.0).max(24.0)).id(id.with("edit")));
+        let resp = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut buf).desired_width((width - 40.0).max(24.0)).id(id.with("edit")));
         if resp.has_focus() {
             ui.data_mut(|d| d.insert_temp(id, buf.clone()));
         } else {

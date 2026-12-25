@@ -166,7 +166,7 @@ fn form(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
         label(ui, tl!("Name"), LABEL_W);
         let mut name = f.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let id = ui.id().with("new-layer-name");
-        let r = ui.add(egui::TextEdit::singleline(&mut name).id(id).desired_width(NAME_W).char_limit(255));
+        let r = crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut name).id(id).desired_width(NAME_W).char_limit(255));
         if r.changed() {
             f.insert("name".into(), json!(name));
         }

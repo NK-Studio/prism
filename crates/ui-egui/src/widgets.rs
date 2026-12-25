@@ -245,7 +245,7 @@ fn value_field_in(
     };
     ui.data_mut(|d| d.insert_temp(slot.id, resp.id));
     if resp.has_focus() {
-        ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        focus_edge(ui, rect);
     }
     if !suffix.is_empty() {
         // The unit follows the number as Photoshop writes it ("95%", "13 px"), not the box's edge.
@@ -742,15 +742,13 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     resp
 }
 
-/// Big white primary button.
+/// The default answer's button: filled with the theme's primary colour.
 pub fn primary_button(ui: &mut Ui, label: &str, min_width: f32) -> Response {
-    let t = Tokens::get(ui.ctx());
-    button_impl(ui, label, min_width, t.primary_bg, t.primary_text, true)
+    button_impl(ui, label, min_width, true)
 }
 
 pub fn secondary_button(ui: &mut Ui, label: &str, min_width: f32) -> Response {
-    let t = Tokens::get(ui.ctx());
-    button_impl(ui, label, min_width, t.field, t.text, false)
+    button_impl(ui, label, min_width, false)
 }
 
 /// What a dialog button does, which decides where the platform's button order puts it.
@@ -882,61 +880,92 @@ fn button_size(ui: &Ui, label: &str, min_width: f32) -> Vec2 {
     button_layout(ui, label, min_width, Tokens::get(ui.ctx()).text).1
 }
 
+/// A button's height: Photoshop's options-bar buttons in the compact layout (measured 25 pt).
+pub(crate) fn button_height(t: &Tokens) -> f32 {
+    if t.pro { 25.0 } else { 30.0 }
+}
+
 fn button_layout(ui: &Ui, label: &str, min_width: f32, fg: Color32) -> (std::sync::Arc<egui::Galley>, Vec2) {
-    let galley = ui.painter().layout_no_wrap(tl!(label).to_owned(), theme::medium(13.0), fg);
-    let h = if Tokens::get(ui.ctx()).pro { 28.0 } else { 30.0 };
-    let size = vec2((galley.size().x + 28.0).max(min_width), h);
+    let t = Tokens::get(ui.ctx());
+    let (font, pad) = if t.pro { (theme::medium(12.0), 20.0) } else { (theme::medium(13.0), 28.0) };
+    let galley = ui.painter().layout_no_wrap(tl!(label).to_owned(), font, fg);
+    let size = vec2((galley.size().x + pad).max(min_width), button_height(&t));
     (galley, size)
 }
 
-fn button_impl(ui: &mut Ui, label: &str, min_width: f32, bg: Color32, fg: Color32, primary: bool) -> Response {
+/// Paint a button's box in `rect`, for its state: Photoshop's squared button, filled like a field
+/// with a thin edge, or filled with the primary colour for the default answer. Widgets that lay
+/// out their own buttons draw them with this, so every button looks the same.
+pub(crate) fn button_face(ui: &Ui, rect: Rect, resp: &Response, primary: bool) {
     let t = Tokens::get(ui.ctx());
+    let down = resp.is_pointer_button_down_on();
+    let fill = match (primary, down, resp.hovered()) {
+        (true, true, _) => t.primary_bg.gamma_multiply(0.8),
+        (true, false, true) => t.primary_bg.gamma_multiply(0.9),
+        (true, false, false) => t.primary_bg,
+        (false, true, _) => t.pressed,
+        (false, false, true) => t.hover,
+        (false, false, false) => t.field,
+    };
+    surface(ui, rect, fill, !down);
+    if !primary && !t.bevel {
+        ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
+    }
+    if resp.has_focus() {
+        // Keyboard focus (Tab); clicks don't focus egui buttons.
+        ui.painter().rect_stroke(rect.expand(2.0), t.radius_sm + 2.0, Stroke::new(2.0, t.accent), StrokeKind::Outside);
+    }
+}
+
+fn button_impl(ui: &mut Ui, label: &str, min_width: f32, primary: bool) -> Response {
+    let t = Tokens::get(ui.ctx());
+    let fg = if primary { t.primary_text } else { t.text };
     let (galley, size) = button_layout(ui, label, min_width, fg);
-    let h = size.y;
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     // Painted text: name the button for accessibility (and so tests and agents can find it).
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label));
-    if resp.has_focus() {
-        // Keyboard focus (Tab); clicks don't focus egui buttons.
-        let r = if t.pro { h / 2.0 } else { t.radius_sm } + 2.0;
-        ui.painter().rect_stroke(rect.expand(2.0), r, Stroke::new(2.0, t.accent), StrokeKind::Outside);
-    }
-    if t.pro {
-        // Spectrum buttons: fully rounded; primary = filled accent, secondary = outline.
-        let down = resp.is_pointer_button_down_on();
-        let r = h / 2.0;
-        if primary {
-            let fill = if down {
-                bg.gamma_multiply(0.8)
-            } else if resp.hovered() {
-                bg.gamma_multiply(0.9)
-            } else {
-                bg
-            };
-            ui.painter().rect_filled(rect, r, fill);
-        } else {
-            if resp.hovered() || down {
-                ui.painter().rect_filled(rect, r, t.hover);
-            }
-            ui.painter().rect_stroke(rect, r, Stroke::new(1.5, if resp.hovered() { t.text } else { t.text_dim }), StrokeKind::Inside);
-        }
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
-        return resp;
-    }
-    let fill = if resp.is_pointer_button_down_on() {
-        bg.gamma_multiply(0.85)
-    } else if resp.hovered() {
-        if primary { bg.gamma_multiply(0.93) } else { t.hover }
-    } else {
-        bg
-    };
-    surface(ui, rect, fill, !resp.is_pointer_button_down_on());
-    if !t.bevel && !primary {
-        ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
-    }
+    button_face(ui, rect, &resp, primary);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
     resp
+}
+
+/// Height of a single-line text field: as tall as a [`value_field`], as in Photoshop.
+pub const FIELD_H: f32 = 24.0;
+
+/// A widget that takes typed input (a text edit, a bare `DragValue`), with Photoshop's accent edge
+/// while it has the focus instead of egui's text-coloured one.
+pub fn framed(ui: &mut Ui, widget: impl egui::Widget) -> Response {
+    edged(ui, |ui| ui.add(widget))
+}
+
+/// A single-line text field: [`FIELD_H`] tall, its text centred, edged like [`framed`].
+pub fn text_field(ui: &mut Ui, edit: egui::TextEdit<'_>) -> Response {
+    framed(ui, edit.min_size(vec2(0.0, FIELD_H)).vertical_align(egui::Align::Center))
+}
+
+/// [`framed`] in a given `rect` (an inline rename).
+pub fn text_field_at(ui: &mut Ui, rect: Rect, widget: impl egui::Widget) -> Response {
+    edged(ui, |ui| ui.put(rect, widget))
+}
+
+fn edged(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> Response) -> Response {
+    // egui edges a focused text edit with `selection.stroke`, whose colour is also the selected
+    // text's: take only its width away, and draw the accent edge instead.
+    let width = ui.visuals().selection.stroke.width;
+    ui.visuals_mut().selection.stroke.width = 0.0;
+    let resp = add(ui);
+    ui.visuals_mut().selection.stroke.width = width;
+    if resp.has_focus() {
+        focus_edge(ui, resp.rect);
+    }
+    resp
+}
+
+/// The accent edge of the field that has the focus.
+pub(crate) fn focus_edge(ui: &Ui, rect: Rect) {
+    let t = Tokens::get(ui.ctx());
+    ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.accent), StrokeKind::Inside);
 }
 
 /// Cached RGB data; drawing work is bounded by the 256 display bins, never the image size.

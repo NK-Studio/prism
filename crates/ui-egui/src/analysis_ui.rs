@@ -500,7 +500,7 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui, tool: Tool) -> bool {
         Tool::Note => {
             let t = Tokens::get(ui.ctx());
             ui.label(RichText::new(tl!("Author:")).color(t.text_dim).size(11.0));
-            ui.add(egui::TextEdit::singleline(&mut app.ui.analysis.note_author).desired_width(120.0));
+            crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut app.ui.analysis.note_author).desired_width(120.0));
             ui.label(RichText::new(tl!("Color:")).color(t.text_dim).size(11.0));
             crate::widgets::color_edit_button_rgb(ui, &mut app.ui.analysis.note_color);
             if ui.add_enabled_ui(!doc.notes.is_empty(), |ui| crate::widgets::secondary_button(ui, tl!("Clear All"), 0.0)).inner.clicked() {
@@ -675,7 +675,7 @@ fn notes_panel(app: &mut PrismApp, ctx: &egui::Context) {
                 let note = &notes[i];
                 ui.label(RichText::new(if note.author.is_empty() { tl!("No author").to_string() } else { note.author.clone() }).color(t.text_dim).size(11.0));
                 let mut text = note.text.clone();
-                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(6).desired_width(f32::INFINITY)).changed() {
+                if crate::widgets::framed(ui, egui::TextEdit::multiline(&mut text).desired_rows(6).desired_width(f32::INFINITY)).changed() {
                     edit = Some(json!({"index": i, "text": text, "coalesce": format!("note-{i}")}));
                 }
             }
@@ -785,7 +785,7 @@ fn dialog(app: &mut PrismApp, ctx: &egui::Context) {
                         ui.horizontal(|ui| {
                             ui.add_sized(vec2(110.0, 18.0), egui::Label::new(RichText::new(tl!("Logical Units:")).color(t.text_dim).size(11.0)));
                             let mut u = f.get("units").and_then(Value::as_str).unwrap_or("pixels").to_string();
-                            if ui.add(egui::TextEdit::singleline(&mut u).desired_width(80.0)).changed() {
+                            if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut u).desired_width(80.0)).changed() {
                                 f.insert("units".into(), json!(u));
                             }
                         });

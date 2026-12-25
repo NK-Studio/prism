@@ -358,7 +358,8 @@ fn field(app: &mut PrismApp, ui: &mut egui::Ui, item: &Item, fl: &Field, label: 
             ui.horizontal(|ui| {
                 let caption = text.map(|t| ui.add_enabled(enabled, egui::Label::new(t)).id);
                 let mut r = ui
-                    .add_enabled(enabled, egui::DragValue::new(&mut n).range(0..=max))
+                    .add_enabled_ui(enabled, |ui| crate::widgets::framed(ui, egui::DragValue::new(&mut n).range(0..=max)))
+                    .inner
                     .on_hover_text(tl!("CLIP STUDIO's codes for this setting are not traced; it shows the stored number"));
                 if let Some(id) = caption {
                     r = r.labelled_by(id);
@@ -456,7 +457,7 @@ fn gradient_field(app: &mut PrismApp, ui: &mut egui::Ui, enabled: bool, e: &mut 
                             crate::widgets::color_edit_button_rgb(ui, c).on_hover_text(tl!("Stop color"));
                         }
                         let mut pct = next.opacity * 100.0;
-                        if ui.add(egui::DragValue::new(&mut pct).range(0.0..=100.0).suffix(" %").max_decimals(0)).on_hover_text(tl!("Stop opacity")).changed() {
+                        if crate::widgets::framed(ui, egui::DragValue::new(&mut pct).range(0.0..=100.0).suffix(" %").max_decimals(0)).on_hover_text(tl!("Stop opacity")).changed() {
                             next.opacity = (pct / 100.0).clamp(0.0, 1.0);
                         }
                         if next != *stop {

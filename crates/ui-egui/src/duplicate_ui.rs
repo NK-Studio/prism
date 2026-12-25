@@ -21,7 +21,7 @@ pub fn body(ui: &mut egui::Ui, f: &mut serde_json::Map<String, Value>) {
     ui.horizontal(|ui| {
         ui.label(tl!("As:"));
         let mut name = f.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-        ui.add(egui::TextEdit::singleline(&mut name).desired_width((ui.available_width() - 20.0).max(100.0)).char_limit(255));
+        crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut name).desired_width((ui.available_width() - 20.0).max(100.0)).char_limit(255));
         f.insert("name".into(), json!(name));
     });
     ui.add_space(12.0);

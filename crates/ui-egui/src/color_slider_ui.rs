@@ -180,7 +180,7 @@ fn chips(app: &mut PrismApp, ui: &mut egui::Ui) {
     let background = app.ui.color_panel.background;
     for (rect, is_bg, label) in [(fg, false, "Foreground Color"), (bg, true, "Background Color")] {
         let [r, g, b, _] = if is_bg { app.session.tools.background } else { app.session.tools.foreground };
-        let radius = rect.height() / 2.0;
+        let radius = t.radius_sm;
         ui.painter().rect_filled(rect, radius, swatch([r, g, b]));
         ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
         if is_bg == background {

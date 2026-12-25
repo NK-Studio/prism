@@ -986,33 +986,22 @@ fn check_box_sized(ui: &mut egui::Ui, d: Dims, on: &mut bool, label: &str, size:
     resp
 }
 
-/// A [`pill_button`]'s text.
-fn pill_text(ui: &egui::Ui, label: &str) -> std::sync::Arc<egui::Galley> {
-    ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), Tokens::get(ui.ctx()).text)
+/// A [`style_button`]'s text.
+fn button_text(ui: &egui::Ui, label: &str, color: Color32) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), color)
 }
 
-/// Photoshop's dialog button: a pill `width` wide with a thin edge, brighter on the default
-/// button (OK).
-fn pill_button(ui: &mut egui::Ui, d: Dims, label: &str, width: f32, default: bool) -> egui::Response {
+/// The dialog's button, `width` wide at the dialog's own scale; filled on the default one (OK).
+fn style_button(ui: &mut egui::Ui, d: Dims, label: &str, width: f32, default: bool) -> egui::Response {
     let t = Tokens::get(ui.ctx());
-    let galley = pill_text(ui, label);
+    let color = if default { t.primary_text } else { t.text };
+    let galley = button_text(ui, label, color);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, d.px(BUTTON_H)), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     // Painted text: name the button for accessibility (and so tests and agents can find it).
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label));
-    let r = rect.height() / 2.0;
-    let p = ui.painter();
-    if resp.is_pointer_button_down_on() {
-        p.rect_filled(rect, r, t.pressed);
-    } else if resp.hovered() {
-        p.rect_filled(rect, r, t.hover);
-    }
-    let edge = if default { t.text } else { t.card.lerp_to_gamma(t.text, 0.3) };
-    p.rect_stroke(rect, r, Stroke::new(1.0, edge), StrokeKind::Inside);
-    if resp.has_focus() {
-        p.rect_stroke(rect.expand(2.0), r + 2.0, Stroke::new(2.0, t.accent), StrokeKind::Outside);
-    }
-    p.galley(rect.center() - galley.size() / 2.0, galley, t.text);
+    widgets::button_face(ui, rect, &resp, default);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
     resp
 }
 
@@ -1553,7 +1542,8 @@ fn name_row(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
         ui.add_space(d.px(5.0));
         if let Some(mut name) = name {
             let edit = egui::TextEdit::singleline(&mut name).font(label_font()).margin(vec2(4.0, 1.0)).vertical_align(egui::Align::Center);
-            if ui.add_sized(vec2(d.px(LIST_W), d.px(NAME_H)), edit).changed() {
+            let size = vec2(d.px(LIST_W), d.px(NAME_H));
+            if widgets::framed(ui, move |ui: &mut egui::Ui| ui.add_sized(size, edit)).changed() {
                 f.insert("name".into(), json!(name));
             }
         }
@@ -1564,15 +1554,15 @@ fn name_row(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
 fn side_column(app: &PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, outcome: &mut Option<bool>, new_style: &mut bool) {
     let d = Dims::get(ui.ctx());
     let w = d.px(SIDE_W);
-    if pill_button(ui, d, tl!("OK"), w, true).clicked() {
+    if style_button(ui, d, tl!("OK"), w, true).clicked() {
         *outcome = Some(true);
     }
     ui.add_space(d.px(10.0));
-    if pill_button(ui, d, tl!("Cancel"), w, false).clicked() {
+    if style_button(ui, d, tl!("Cancel"), w, false).clicked() {
         *outcome = Some(false);
     }
     ui.add_space(d.px(10.0));
-    if pill_button(ui, d, tl!("New Style…"), w, false).clicked() {
+    if style_button(ui, d, tl!("New Style…"), w, false).clicked() {
         *new_style = true;
     }
     ui.add_space(d.px(11.0));
@@ -1704,7 +1694,7 @@ fn page(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, selec
         let d = Dims::get(ui.ctx());
         let (make, reset, gap) = (tl!("Make Default"), tl!("Reset to Default"), d.px(10.0));
         // As wide as Photoshop's, or as their text needs; never past the page's frame.
-        let wide = |ui: &egui::Ui, label: &str, least: f32| d.px(least).max(pill_text(ui, label).size().x + d.px(28.0));
+        let wide = |ui: &egui::Ui, label: &str, least: f32| d.px(least).max(button_text(ui, label, Tokens::get(ui.ctx()).text).size().x + d.px(28.0));
         let (make_w, reset_w) = (wide(ui, make, 112.0), wide(ui, reset, 132.0));
         let spare = ui.available_width() - make_w - reset_w - gap;
         let cut = (-spare / 2.0).max(0.0);
@@ -1712,11 +1702,11 @@ fn page(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>, selec
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
         ui.spacing_mut().item_spacing.x = gap;
         ui.add_space((spare / 2.0).max(0.0));
-        if pill_button(&mut ui, d, make, make_w - cut, false).clicked() {
+        if style_button(&mut ui, d, make, make_w - cut, false).clicked() {
             let disp = page_values(f, selected, &sel_kind);
             let _ = app.run("layer.layerStyle.makeDefault", json!({"kind": sel_kind, "params": disp}));
         }
-        if pill_button(&mut ui, d, reset, reset_w - cut, false).clicked()
+        if style_button(&mut ui, d, reset, reset_w - cut, false).clicked()
             && let Ok(v) = app.run("layer.layerStyle.defaultFor", json!({"kind": sel_kind}))
             && let Some(e) = entry_mut(f, selected)
         {

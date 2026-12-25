@@ -380,7 +380,7 @@ fn dialog(app: &mut PrismApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tl!(&label)).color(t.text_dim).size(11.0));
                     let mut v = f.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-                    if ui.add(egui::TextEdit::singleline(&mut v).desired_width(180.0)).changed() {
+                    if crate::widgets::text_field(ui, egui::TextEdit::singleline(&mut v).desired_width(180.0)).changed() {
                         f.insert(key.into(), json!(v));
                     }
                 });
