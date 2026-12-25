@@ -18,6 +18,15 @@ fn desktop_ci_tests_macos_and_windows() {
     assert!(!ci.contains("ubuntu-") && !ci.contains("runner.os == 'Linux'"));
 }
 
+/// AppKit draws Liquid Glass only for apps linked with the macOS 26 SDK or later.
+#[test]
+fn macos_packages_are_built_with_the_macos_26_sdk() {
+    for workflow in [include_str!("../../../.github/workflows/release.yml"), include_str!("../../../.github/workflows/build.yml")] {
+        assert!(workflow.contains("runs-on: macos-26") && !workflow.contains("runs-on: macos-15"));
+    }
+    assert!(include_str!("../../../packaging/macos/package.sh").contains("MIN_SDK=26\n"));
+}
+
 #[test]
 fn freebsd_metadata_remains_available_without_linux_packaging() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

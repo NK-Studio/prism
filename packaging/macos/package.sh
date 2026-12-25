@@ -76,6 +76,23 @@ for bin in prism prism-cli; do
   lipo -info "$WORK/bin/$bin"
 done
 
+# AppKit draws the current system look (Liquid Glass alerts) only for apps linked with the macOS 26
+# SDK or later, whatever macOS runs them. An older Xcode would silently ship the old look.
+MIN_SDK=26
+sdks="$(vtool -show-build "$WORK/bin/prism" | awk '$1 == "sdk" { print $2 }')"
+echo "==> linked with macOS SDK: ${sdks//$'\n'/, }"
+for sdk in ${sdks:-0}; do
+  if [ "${sdk%%.*}" -lt "$MIN_SDK" ]; then
+    msg="prism is linked with macOS SDK $sdk; $MIN_SDK or later (Xcode $MIN_SDK) is needed for Liquid Glass"
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+      echo "error: $msg" >&2
+      exit 1
+    fi
+    warn "$msg"
+    break
+  fi
+done
+
 # ---- signing helpers ---------------------------------------------------------------------------
 sign() {
   # Hardened runtime + secure timestamp for a real identity; ad-hoc can't be timestamped.

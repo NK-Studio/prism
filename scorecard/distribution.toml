@@ -8,7 +8,7 @@ order = 8
 id = "DIST-1"
 target = "macOS universal build (aarch64 + x86_64), signed and notarized"
 status = "done"
-note = "release.yml:66,75,93 (macos-15); 0.2.0 shipped notarized"
+note = "release.yml:66,75,93 (macos-26); 0.2.0 shipped notarized"
 
 [[item]]
 id = "DIST-2"

@@ -67,7 +67,9 @@ jobs:
   macos:
     name: macOS universal
     needs: version
-    runs-on: macos-15  # standard Apple Silicon runner (free for public repos)
+    # Standard Apple Silicon runner (free for public repos). Its default Xcode is 26 or later: AppKit
+    # draws Liquid Glass only for apps linked with the macOS 26 SDK (checked by package.sh).
+    runs-on: macos-26
     # Apple signing secrets only; also open to build.yml on main. See docs/releasing.md › Secrets.
     environment: macos-signing
     env:
@@ -86,7 +88,7 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-macos-universal
+          key: release-macos-universal-macos26
       - name: Apply version override
         if: inputs.version != ''
         run: cargo xtask version set "$PRISM_VERSION"

@@ -59,7 +59,7 @@ fmv-macos-events = "=0.1.0"
 # Cargo.lock (winit, prism-tablet); pinned exactly to the same versions.
 objc2 = "=0.6.4"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSGeometry", "NSProcessInfo", "NSString", "NSURL"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSApplicationScripting", "NSCursor", "NSEvent", "NSImage", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSAlert", "NSApplication", "NSApplicationScripting", "NSButton", "NSControl", "NSCursor", "NSEvent", "NSImage", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSView", "NSWindow"] }
 # The Save window's Other Location… panel (location_panel.rs) takes a completion block. Already in
 # Cargo.lock (objc2-app-kit); pinned exactly to the same version.
 block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
@@ -87,6 +87,10 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std
 
 [[test]]
 name = "mac_menu_appkit"
+harness = false
+
+[[test]]
+name = "mac_alert_appkit"
 harness = false
 
 [build-dependencies]
