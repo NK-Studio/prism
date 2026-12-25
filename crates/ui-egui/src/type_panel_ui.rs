@@ -310,6 +310,31 @@ fn button_row(app: &mut PrismApp, ui: &mut egui::Ui, buttons: &[Toggle]) {
     });
 }
 
+/// The alignments in Photoshop's order.
+const ALIGNS: [TextAlign; 7] =
+    [TextAlign::Left, TextAlign::Center, TextAlign::Right, TextAlign::JustifyLeft, TextAlign::JustifyCenter, TextAlign::JustifyRight, TextAlign::JustifyAll];
+
+/// An alignment's `type.edit` value, icon and tooltip. In vertical type the lines are columns,
+/// so left is the top.
+pub(crate) fn align_look(align: TextAlign, vertical: bool) -> (&'static str, &'static str, &'static str) {
+    match (align, vertical) {
+        (TextAlign::Left, false) => ("left", "opt-type-align-left", "Left align text"),
+        (TextAlign::Center, false) => ("center", "opt-type-align-center", "Center text"),
+        (TextAlign::Right, false) => ("right", "opt-type-align-right", "Right align text"),
+        (TextAlign::JustifyLeft, false) => ("justifyLeft", "opt-type-align-justify-left", "Justify last left"),
+        (TextAlign::JustifyCenter, false) => ("justifyCenter", "opt-type-align-justify-center", "Justify last centered"),
+        (TextAlign::JustifyRight, false) => ("justifyRight", "opt-type-align-justify-right", "Justify last right"),
+        (TextAlign::JustifyAll, false) => ("justifyAll", "opt-type-align-justify-all", "Justify all"),
+        (TextAlign::Left, true) => ("left", "opt-type-valign-left", "Top align text"),
+        (TextAlign::Center, true) => ("center", "opt-type-valign-center", "Center text"),
+        (TextAlign::Right, true) => ("right", "opt-type-valign-right", "Bottom align text"),
+        (TextAlign::JustifyLeft, true) => ("justifyLeft", "opt-type-valign-justify-left", "Justify last top"),
+        (TextAlign::JustifyCenter, true) => ("justifyCenter", "opt-type-valign-justify-center", "Justify last centered"),
+        (TextAlign::JustifyRight, true) => ("justifyRight", "opt-type-valign-justify-right", "Justify last bottom"),
+        (TextAlign::JustifyAll, true) => ("justifyAll", "opt-type-valign-justify-all", "Justify all"),
+    }
+}
+
 /// The Paragraph panel.
 pub fn paragraph(app: &mut PrismApp, ui: &mut egui::Ui) {
     let (_, p) = type_tool::shown_styles(app);
@@ -317,6 +342,7 @@ pub fn paragraph(app: &mut PrismApp, ui: &mut egui::Ui) {
     let scale = type_tool::shown_scale(app);
     // Point text has no box to justify against.
     let point = type_tool::target_text(app).is_some_and(|x| x.shape == TextShape::Point);
+    let vertical = type_tool::shows_vertical(app);
     ui.add_space(6.0);
     ui.spacing_mut().item_spacing.y = ROW_GAP;
     let full = ui.available_width();
@@ -325,18 +351,8 @@ pub fn paragraph(app: &mut PrismApp, ui: &mut egui::Ui) {
         let size = ((full - 24.0) / 7.0).floor().clamp(16.0, 26.0);
         let gap = ((full - 7.0 * size) / 2.0).clamp(4.0, 14.0);
         ui.add_space(((full - 7.0 * size - 2.0 * gap) / 2.0).max(0.0));
-        for (i, (key, icon, tip, align)) in [
-            ("left", "opt-type-align-left", "Left align text", TextAlign::Left),
-            ("center", "opt-type-align-center", "Center text", TextAlign::Center),
-            ("right", "opt-type-align-right", "Right align text", TextAlign::Right),
-            ("justifyLeft", "opt-type-align-justify-left", "Justify last left", TextAlign::JustifyLeft),
-            ("justifyCenter", "opt-type-align-justify-center", "Justify last centered", TextAlign::JustifyCenter),
-            ("justifyRight", "opt-type-align-justify-right", "Justify last right", TextAlign::JustifyRight),
-            ("justifyAll", "opt-type-align-justify-all", "Justify all", TextAlign::JustifyAll),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, align) in ALIGNS.into_iter().enumerate() {
+            let (key, icon, tip) = align_look(align, vertical);
             if i == 3 || i == 6 {
                 ui.add_space(gap);
             }

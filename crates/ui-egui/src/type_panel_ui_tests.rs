@@ -231,3 +231,29 @@ fn panels_tear_off_whole_and_dock_again() {
         assert_eq!(app.ui.dock.find_panel(panel, true), Some(crate::dock::Group::Layers));
     }
 }
+
+/// In vertical type the alignments are Top, Center and Bottom with upright icons, and give the
+/// same values; without a type layer the tool decides.
+#[test]
+fn vertical_type_shows_vertical_alignments() {
+    let mut app = new_app();
+    app.ui.tool = crate::state::Tool::Type;
+    assert!(!type_tool::shows_vertical(&app));
+    app.ui.tool = crate::state::Tool::VerticalType;
+    assert!(type_tool::shows_vertical(&app));
+    app.ui.tool = crate::state::Tool::Type;
+    let id = app.run("type.create", json!({"text": "ABC", "orientation": "vertical"})).unwrap()["layer"].as_u64().unwrap();
+    let mut h = bar_harness(app);
+    assert!(h.query_by_label("Left align text").is_none());
+    click(&mut h, "Bottom align text");
+    assert_eq!(para(&text(h.state(), id)).align, TextAlign::Right);
+    click(&mut h, "Top align text");
+    assert_eq!(para(&text(h.state(), id)).align, TextAlign::Left);
+    for align in ALIGNS {
+        let (level, upright) = (align_look(align, false), align_look(align, true));
+        assert_eq!(level.0, upright.0);
+        for icon in [level.1, upright.1] {
+            assert!(crate::icon_data::ICONS.iter().any(|(name, _)| *name == icon), "{icon}");
+        }
+    }
+}

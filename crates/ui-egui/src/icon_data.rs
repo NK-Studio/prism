@@ -191,6 +191,13 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("opt-type-tracking", include_bytes!("../../../assets/icons/options/type-tracking.svg")),
     ("opt-type-tsume", include_bytes!("../../../assets/icons/options/type-tsume.svg")),
     ("opt-type-underline", include_bytes!("../../../assets/icons/options/type-underline.svg")),
+    ("opt-type-valign-center", include_bytes!("../../../assets/icons/options/type-valign-center.svg")),
+    ("opt-type-valign-justify-all", include_bytes!("../../../assets/icons/options/type-valign-justify-all.svg")),
+    ("opt-type-valign-justify-center", include_bytes!("../../../assets/icons/options/type-valign-justify-center.svg")),
+    ("opt-type-valign-justify-left", include_bytes!("../../../assets/icons/options/type-valign-justify-left.svg")),
+    ("opt-type-valign-justify-right", include_bytes!("../../../assets/icons/options/type-valign-justify-right.svg")),
+    ("opt-type-valign-left", include_bytes!("../../../assets/icons/options/type-valign-left.svg")),
+    ("opt-type-valign-right", include_bytes!("../../../assets/icons/options/type-valign-right.svg")),
     ("opt-type-vertical-scale", include_bytes!("../../../assets/icons/options/type-vertical-scale.svg")),
     ("opt-type-warp", include_bytes!("../../../assets/icons/options/type-warp.svg")),
     // Layers panel footer glyphs: original artwork, see assets/icons/layers/LICENSE.txt.

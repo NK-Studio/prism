@@ -508,6 +508,11 @@ fn is_vertical(app: &PrismApp, id: LayerId) -> bool {
     app.session.active().and_then(|s| text_layer(&s.doc, id)).is_some_and(|t| t.orientation == prism_doc::text::Orientation::Vertical)
 }
 
+/// Whether the bar and the panels are about vertical type: the text they edit, else the tool's.
+pub(crate) fn shows_vertical(app: &PrismApp) -> bool {
+    target_text(app).map_or(app.ui.tool == crate::state::Tool::VerticalType, |t| t.orientation == prism_doc::text::Orientation::Vertical)
+}
+
 /// Arrow keys follow the text flow: in vertical type ↑/↓ move along the column (previous/next
 /// character) and ←/→ move to the next/previous column (columns advance right to left). Returns
 /// the horizontal-type key with the same meaning.
@@ -1325,13 +1330,11 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.x = 2.0;
     {
         use prism_doc::text::TextAlign as A;
-        for (align, icon, on, tip) in [
-            ("left", "opt-type-align-left", para.align == A::Left, "Left align text"),
-            ("center", "opt-type-align-center", para.align == A::Center, "Center text"),
-            ("right", "opt-type-align-right", para.align == A::Right, "Right align text"),
-        ] {
-            if toggle(ui, icon, 26.0, on, true, tip) {
-                apply(app, ui.ctx(), json!({"align": align}));
+        let vertical = shows_vertical(app);
+        for align in [A::Left, A::Center, A::Right] {
+            let (key, icon, tip) = crate::type_panel_ui::align_look(align, vertical);
+            if toggle(ui, icon, 26.0, para.align == align, true, tip) {
+                apply(app, ui.ctx(), json!({"align": key}));
             }
         }
     }

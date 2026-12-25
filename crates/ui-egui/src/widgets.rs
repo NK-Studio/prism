@@ -432,8 +432,14 @@ pub(crate) fn preset_menu(ui: &Ui, rect: Rect, id: egui::Id, name: &str, items: 
     ui.painter().line_segment([pos2(x, rect.top() + 1.0), pos2(x, rect.bottom() - 1.0)], Stroke::new(1.0, t.field_border));
     chevron_icon(ui, arrow, ui.style().interact(&resp), open);
     popup.show(|ui| {
-        ui.set_min_width(rect.width() - 12.0);
-        egui::ScrollArea::vertical().max_height(420.0).show(ui, items);
+        // A popup offers 400 pt, just short of Photoshop's longest list; only a small window scrolls.
+        let height = (ui.ctx().content_rect().height() - 24.0).clamp(60.0, 480.0);
+        ui.set_max_height(height);
+        egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+            // As wide as the field, so a scroll bar sits at the list's edge.
+            ui.set_min_width(rect.width() - 12.0);
+            items(ui);
+        });
     });
 }
 

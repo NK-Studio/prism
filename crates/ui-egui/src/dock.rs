@@ -83,7 +83,7 @@ impl Group {
         match self {
             Group::Color => 190.0,
             Group::Properties => 250.0,
-            Group::Character => 322.0,
+            Group::Character => 332.0,
             Group::Navigator => 210.0,
             Group::History => 200.0,
             Group::Layers => 320.0,

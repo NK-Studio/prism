@@ -780,6 +780,7 @@
 	Both	둘 다
 	Both Axes	양쪽 축
 	Bottom	아래쪽
+	Bottom align text	텍스트 아래쪽 정렬
 	Brightness	밝기
 	Brightness Jitter	명도 지터
 	Brightness/Contrast	밝기/대비
@@ -1074,9 +1075,11 @@
 	Invert has no settings.	반전에는 설정이 없습니다.
 	Italic	기울임꼴
 	Justify all	모든 줄 양쪽 정렬
+	Justify last bottom	마지막 줄 아래쪽 정렬
 	Justify last centered	마지막 줄 가운데 정렬
 	Justify last left	마지막 줄 왼쪽 정렬
 	Justify last right	마지막 줄 오른쪽 정렬
+	Justify last top	마지막 줄 위쪽 정렬
 	Kerning	커닝
 	Keyboard Shortcuts	키보드 단축키
 	Keyboard Shortcuts and Menus	키보드 단축키 및 메뉴
@@ -1654,6 +1657,7 @@
 	Tabloid	타블로이드
 	Text Replacement	텍스트 대체
 	Thin	매우 가늘게
+	Top align text	텍스트 위쪽 정렬
 	Traditional (72.27 points/inch)	전통 방식(72.27포인트/인치)
 	Transfer	전달
 	Triangle Tool	삼각형 도구
