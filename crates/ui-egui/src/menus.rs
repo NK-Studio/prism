@@ -445,6 +445,13 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
         }
         "image.duplicate" if params.as_object().is_none_or(|o| o.is_empty()) => Ok(json!({"dialog":crate::duplicate_ui::open(app)?})),
         prism_engine::neural_cmds::COMMAND if params.as_object().is_none_or(|o| o.is_empty()) => Ok(json!({"dialog":crate::neural_ui::open(app)?})),
+        // 32 bits to fewer asks about the layers, then how to tone them.
+        depth
+            if params.as_object().is_none_or(|o| o.is_empty())
+                && let Some(id) = crate::depth_ui::open(app, depth) =>
+        {
+            Ok(json!({"dialog": id}))
+        }
         sz if crate::sizing::is_sizing(sz) && params.as_object().is_none_or(|o| o.is_empty()) => {
             Ok(json!({"dialog": crate::sizing::open(app, sz).ok_or("no document")?}))
         }

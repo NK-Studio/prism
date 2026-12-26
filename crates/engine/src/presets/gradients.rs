@@ -121,6 +121,18 @@ impl GradientPreset {
         (cs, os)
     }
 
+    /// The preset's own colours (screen colours) as a linear 32-bit document stores them. Live
+    /// foreground / background stops are decoded with the tool colours.
+    pub(crate) fn linear(mut self) -> Self {
+        for (_, c) in &mut self.stops {
+            if let StopColor::Rgb(v) = c {
+                let [r, g, b, _] = crate::depth_cmds::decode([v[0], v[1], v[2], 1.0]);
+                *v = [r, g, b];
+            }
+        }
+        self
+    }
+
     /// Stops for a Gradient Fill layer / overlay (live colours resolved now, like Photoshop).
     pub fn doc_stops(&self, fg: [f32; 4], bg: [f32; 4]) -> Vec<(f32, Color)> {
         self.resolve(fg, bg).into_iter().map(|(t, c)| (t, Color::rgba(c[0], c[1], c[2], c[3]))).collect()
@@ -146,11 +158,22 @@ impl GradientPreset {
         let mut stops = Vec::new();
         for (i, s) in arr.iter().enumerate() {
             let (t, c) = match s {
-                Value::Array(a) if a.len() == 2 => (a[0].as_f64().map(|v| v as f32), a[1].as_str()),
-                Value::String(c) => (Some(if arr.len() > 1 { i as f32 / (arr.len() - 1) as f32 } else { 0.0 }), Some(c.as_str())),
+                Value::Array(a) if a.len() == 2 => (a[0].as_f64().map(|v| v as f32), a.get(1)),
+                Value::String(_) => (Some(if arr.len() > 1 { i as f32 / (arr.len() - 1) as f32 } else { 0.0 }), Some(s)),
                 _ => (None, None),
             };
-            let (Some(t), Some(c)) = (t, c) else { return Err(bad(cmd, "stops are [location, \"#rrggbb\"|\"foreground\"|\"background\"]")) };
+            // `[r, g, b]` is what a linear (32-bit) document's decoded colours look like.
+            let rgb = c.and_then(Value::as_array).filter(|a| (3..=4).contains(&a.len())).and_then(|a| {
+                let v = |i: usize| a.get(i).and_then(Value::as_f64).map(|v| v as f32).filter(|v| v.is_finite());
+                Some([v(0)?, v(1)?, v(2)?])
+            });
+            if let (Some(t), Some(rgb)) = (t, rgb) {
+                stops.push((t.clamp(0.0, 1.0), StopColor::Rgb(rgb)));
+                continue;
+            }
+            let (Some(t), Some(c)) = (t, c.and_then(Value::as_str)) else {
+                return Err(bad(cmd, "stops are [location, \"#rrggbb\"|\"foreground\"|\"background\"]"));
+            };
             let c = match c {
                 "foreground" => StopColor::Foreground,
                 "background" => StopColor::Background,
@@ -370,13 +393,16 @@ pub fn tool_stops(s: &Session, p: &Value) -> Result<Option<Stops>> {
     if p.get("colors").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
         return Ok(None);
     }
+    // Library colours need decoding when the dispatch decoded the rest (a linear document, not a
+    // mask or channel); `stops` given here are decoded already.
+    let mine = |g: GradientPreset| if s.inked { g.linear() } else { g };
     let g = if let Some(name) = str_param(p, "gradient") {
         let (gi, ii) = find(&s.presets.gradients, name, None).ok_or_else(|| bad(CMD, format!("no gradient preset \"{name}\"")))?;
-        s.presets.gradients[gi].items[ii].clone().with_transparency(p, CMD)?
+        mine(s.presets.gradients[gi].items[ii].clone()).with_transparency(p, CMD)?
     } else if p.get("stops").is_some() {
         GradientPreset::from_params("Custom", p, CMD)?
     } else {
-        s.presets.gradient.clone().with_transparency(p, CMD)?
+        mine(s.presets.gradient.clone()).with_transparency(p, CMD)?
     };
     Ok(Some(g.resolve(s.tools.foreground, s.tools.background)))
 }
@@ -392,6 +418,18 @@ fn preset_param(s: &Session, p: &Value, cmd: &str) -> Result<GradientPreset> {
         return GradientPreset::from_params(str_param(p, "name").unwrap_or("Custom"), p, cmd);
     }
     Ok(s.presets.gradient.clone())
+}
+
+/// Stops resolved from screen colours, as a linear active document stores them (for commands
+/// whose colours the dispatch doesn't decode).
+fn decode_stops(s: &Session, stops: &mut [(f32, Color)]) {
+    if s.active_linear() {
+        for (_, c) in stops {
+            let rgb = c.to_rgb();
+            let [r, g, b, _] = crate::depth_cmds::decode([rgb[0], rgb[1], rgb[2], 1.0]);
+            *c = Color::rgba(r, g, b, c.alpha);
+        }
+    }
 }
 
 fn list(s: &mut Session, _: &Value) -> Result<Value> {
@@ -415,7 +453,8 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
     if p.get("applyToLayer").and_then(Value::as_bool).unwrap_or(true)
         && let Some(id) = active_gradient_fill(s)
     {
-        let (stops_new, opacity_new) = g.fill_stops(s.tools.foreground, s.tools.background);
+        let (mut stops_new, opacity_new) = g.fill_stops(s.tools.foreground, s.tools.background);
+        decode_stops(s, &mut stops_new);
         s.edit("Change Gradient Fill", |doc, _| {
             if let Some(l) = doc.layer_mut(id)
                 && let LayerContent::Fill(Fill::Gradient { stops, opacity_stops, midpoints, .. }) = &mut l.content
@@ -434,7 +473,8 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
 fn apply(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "gradient.presets.apply";
     let g = preset_param(s, p, CMD)?;
-    let stops = g.doc_stops(s.tools.foreground, s.tools.background);
+    let mut stops = g.doc_stops(s.tools.foreground, s.tools.background);
+    decode_stops(s, &mut stops);
     let angle = p.get("angle").and_then(Value::as_f64).unwrap_or(90.0) as f32;
     let scale = (p.get("scale").and_then(Value::as_f64).unwrap_or(100.0) as f32 / 100.0).clamp(0.1, 1.5);
     let style = crate::layer_style::gradient_style(p.get("style").and_then(Value::as_str).unwrap_or("linear"));

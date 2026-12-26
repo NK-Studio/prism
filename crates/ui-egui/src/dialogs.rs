@@ -66,6 +66,7 @@ pub fn free_press(ctx: &egui::Context, canvas: egui::Rect) -> Option<egui::Pos2>
 pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
     crate::color_picker_ui::serve_swatches(app, ctx);
     crate::native_dialogs::show(app, ctx);
+    forward_keys(app, ctx);
     let dialogs = app.ui.dialogs.clone();
     let mut shown = Vec::new();
     for d in dialogs {
@@ -90,14 +91,22 @@ pub fn show(app: &mut PrismApp, ctx: &egui::Context) {
 /// title bars.
 pub fn floats(d: &Dialog) -> bool {
     d.presentation == crate::state::DialogPresentation::Embedded
-        && (d.window.is_some() || system_window(d.kind) || crate::color_picker_ui::floats(&d.fields) || crate::update_ui::owns(&d.fields))
+        && (d.window.is_some() || system_window(d) || crate::color_picker_ui::floats(&d.fields) || crate::update_ui::owns(&d.fields))
 }
+
+/// A test for one kind of dialog in [`IN_WINDOW`].
+type IsDialog = fn(&Dialog) -> bool;
+
+/// The dialogs still drawn inside the main window, from before the rule that every dialog is a
+/// window of its own (`doc/Spec.1.7.0.md` WN-01). All of them have moved: it stays empty.
+pub(crate) const IN_WINDOW: &[(&str, IsDialog)] = &[];
 
 /// Dialogs that are one of the system's own windows, as in Photoshop: the system's window buttons
 /// on macOS ([`crate::floating_window::show_titled`], Layer Style with its title centred:
-/// [`crate::floating_window::show_with_buttons`]), app-modal ([`blocks_host`]).
-fn system_window(kind: DialogKind) -> bool {
-    matches!(kind, DialogKind::NewDocument | DialogKind::LayerStyle)
+/// [`crate::floating_window::show_with_buttons`]), app-modal ([`blocks_host`]). That is every
+/// dialog not in [`IN_WINDOW`] (Software Update is a window too, but not app-modal).
+fn system_window(d: &Dialog) -> bool {
+    !crate::update_ui::owns(&d.fields) && !IN_WINDOW.iter().any(|(_, is)| is(d))
 }
 
 /// [`floats`]: the dialog in its own borderless window, dragged by the title row (File › New and
@@ -105,25 +114,109 @@ fn system_window(kind: DialogKind) -> bool {
 fn floating(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog) {
     let key = egui::Id::new(("floating-dialog", d.id));
     let viewport = crate::native_dialogs::viewport(d.id);
-    let add = |app: &mut PrismApp, child: &egui::Context| show_one(app, child, d, !child.embed_viewports());
+    // A dialog under a newer one (a swatch's Color Picker over Fill) takes no input until that
+    // one closes.
+    let modal = !crate::update_ui::owns(&d.fields);
+    let above = top_window(app).filter(|top| modal && *top != d.id);
+    // Ask before writing: the context can't be read while its memory is locked.
+    let host = ctx.content_rect().size();
+    ctx.data_mut(|m| m.insert_temp(host_size_id(viewport), host));
+    let add = |app: &mut PrismApp, child: &egui::Context| {
+        let own_window = !child.embed_viewports();
+        if own_window && modal {
+            route_input(child, d.id, above);
+        }
+        let area = show_one(app, child, d, own_window);
+        if own_window && above.is_some() {
+            crate::floating_window::block(child, false);
+        }
+        area
+    };
     if d.kind == DialogKind::LayerStyle || crate::update_ui::owns(&d.fields) {
         // Software Update too: a small window of its own that can sit anywhere on screen while the
         // work goes on behind it (it is not app-modal: see `blocks_host`). Its title is drawn by
         // the contents, so it is centred on macOS whatever the system does with window titles
         // (recent versions put them beside the buttons).
         crate::floating_window::show_with_buttons(app, ctx, key, viewport, display_title(d), add);
-    } else if system_window(d.kind) {
+    } else if system_window(d) {
         crate::floating_window::show_titled(app, ctx, key, viewport, display_title(d), add);
     } else {
         crate::floating_window::show(app, ctx, key, viewport, display_title(d), add);
     }
 }
 
-/// File › New and Layer Style are app-modal, as in Photoshop: while one floats in a window of its
-/// own, the window it came from takes no input. (Drawn inside that window, egui's modal layer
-/// blocks it instead.)
+/// The newest app-modal dialog, when it has a window of its own: the one that takes input.
+/// (Software Update is not app-modal.)
+fn top_window(app: &PrismApp) -> Option<u64> {
+    app.ui.dialogs.iter().rev().find(|d| !crate::update_ui::owns(&d.fields)).filter(|d| floats(d)).map(|d| d.id)
+}
+
+fn window_key(id: u64) -> egui::Id {
+    egui::Id::new(("floating-dialog-key", id))
+}
+
+fn host_size_id(viewport: egui::ViewportId) -> egui::Id {
+    egui::Id::new(("dialog-host-size", viewport))
+}
+
+/// The room a dialog's contents adapt to: the window the dialog came from, also when the dialog
+/// has a window of its own (which is only as large as its contents).
+pub(crate) fn room(ctx: &egui::Context) -> egui::Vec2 {
+    let id = host_size_id(ctx.viewport_id());
+    ctx.data(|m| m.get_temp(id)).unwrap_or_else(|| ctx.content_rect().size())
+}
+
+/// Enter and Escape pressed in the window a dialog came from (after clicking the image to pan it
+/// or to sample a colour, that window has the keyboard) still answer the dialog, as in Photoshop.
+fn forward_keys(app: &PrismApp, ctx: &egui::Context) {
+    if ctx.embed_viewports() || app.discard.is_some() || egui::Popup::is_any_open(ctx) {
+        return;
+    }
+    let Some(d) = top_window(app).and_then(|id| app.ui.dialogs.iter().find(|d| d.id == id)) else { return };
+    // Not before its window is up: the Enter that opened the dialog must not also confirm it.
+    if crate::doc_windows::viewport(d.window) != ctx.viewport_id() || !crate::floating_window::measured(ctx, egui::Id::new(("floating-dialog", d.id))) {
+        return;
+    }
+    for key in [egui::Key::Enter, egui::Key::Escape] {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
+            ctx.data_mut(|m| m.insert_temp(window_key(d.id), key));
+        }
+    }
+}
+
+/// Input of dialog `id`'s own window, before its contents are drawn: the keys [`forward_keys`]
+/// passed on; or, with a newer dialog `above` it, no keys, no close button and no focus.
+fn route_input(child: &egui::Context, id: u64, above: Option<u64>) {
+    let forwarded = child.data_mut(|m| {
+        let key = m.get_temp::<egui::Key>(window_key(id));
+        m.remove::<egui::Key>(window_key(id));
+        key
+    });
+    child.input_mut(|i| {
+        if above.is_some() {
+            i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)));
+        } else if let Some(key) = forwarded {
+            i.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+        }
+    });
+    let close = egui::Id::new(("dialog-close-enabled", id));
+    let enabled = above.is_none();
+    if child.data(|m| m.get_temp::<bool>(close)).unwrap_or(true) != enabled {
+        child.data_mut(|m| m.insert_temp(close, enabled));
+        child.send_viewport_cmd(egui::ViewportCommand::EnableButtons { close: enabled, minimized: false, maximize: false });
+    }
+    if let Some(top) = above
+        && child.input(|i| i.viewport().focused == Some(true))
+    {
+        child.send_viewport_cmd_to(crate::native_dialogs::viewport(top), egui::ViewportCommand::Focus);
+    }
+}
+
+/// Dialogs are app-modal, as in Photoshop: while one floats in a window of its own, the window it
+/// came from takes no input, though the image still pans, zooms and serves as an eyedropper
+/// ([`free_pointer_over`]). (Drawn inside that window, egui's modal layer blocks it instead.)
 pub fn blocks_host(app: &PrismApp, ctx: &egui::Context) -> bool {
-    !ctx.embed_viewports() && app.ui.dialogs.iter().any(|d| system_window(d.kind) && floats(d) && crate::doc_windows::viewport(d.window) == ctx.viewport_id())
+    !ctx.embed_viewports() && app.ui.dialogs.iter().any(|d| system_window(d) && floats(d) && crate::doc_windows::viewport(d.window) == ctx.viewport_id())
 }
 
 /// Draws one dialog in `ctx`'s window. `own_window`: `ctx` is the dialog's own viewport
@@ -151,11 +244,17 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
         let mut drag = egui::Vec2::ZERO;
         let mut drag_started = false;
         let mut sizing = false;
-        let area = match pinned {
+        let mut area = match pinned {
             _ if own_window => crate::floating_window::area(id),
             Some(offset) => egui::Modal::default_area(id).anchor(egui::Align2::LEFT_TOP, offset),
             None => egui::Modal::default_area(id),
         };
+        if own_window && system_window(d) && !matches!(d.kind, DialogKind::NewDocument | DialogKind::LayerStyle) {
+            // The window takes its size from the contents, so they are laid out against the screen:
+            // bound by the window's starting size, scrolling lists would stay small.
+            let screen = ctx.input(|i| i.viewport().monitor_size).filter(|s| s.is_finite() && s.x > 200.0 && s.y > 200.0).unwrap_or(egui::vec2(1920.0, 1080.0));
+            area = area.constrain_to(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)).default_width(screen.x - 32.0).default_height(screen.y - 80.0);
+        }
         let color_picker = crate::color_picker_ui::owns(&fields);
         let about_card = d.kind == DialogKind::About && fields.get("systemInfo").and_then(Value::as_bool) != Some(true);
         let mut modal = egui::Modal::new(id).area(area).backdrop_color(egui::Color32::TRANSPARENT);
@@ -172,6 +271,13 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
         if padded {
             let frame = if own_window { crate::floating_window::frame(ctx) } else { egui::Frame::popup(&ctx.global_style()) };
             modal = modal.frame(frame.inner_margin(egui::Margin { left: 22, right: 22, top: 16, bottom: 18 }));
+        }
+        // A dialog window gets Photoshop's margin round its contents (File › New and Layer Style
+        // lay out their own).
+        let dialog_window = system_window(d) && !padded && !matches!(d.kind, DialogKind::NewDocument | DialogKind::LayerStyle);
+        if dialog_window {
+            let frame = if own_window { crate::floating_window::frame(ctx) } else { egui::Frame::popup(&ctx.global_style()) };
+            modal = modal.frame(frame.inner_margin(16));
         }
         // Software Update: the app icon and a headline instead of a title row.
         let update_card = crate::update_ui::owns(&fields);
@@ -194,14 +300,17 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
         }
         if about_card {
             let t = crate::about_ui::palette();
-            modal = modal.frame(
-                egui::Frame::popup(&ctx.global_style())
-                    .fill(t.card)
-                    .stroke(egui::Stroke::NONE)
-                    .corner_radius((t.radius_lg * 2.0).round() as u8)
-                    .inner_margin(crate::about_ui::margins(ctx)),
-            );
+            let mut card = egui::Frame::popup(&ctx.global_style())
+                .fill(t.card)
+                .stroke(egui::Stroke::NONE)
+                .corner_radius((t.radius_lg * 2.0).round() as u8)
+                .inner_margin(crate::about_ui::margins(ctx));
+            if own_window {
+                card = card.shadow(egui::Shadow::NONE).corner_radius(0);
+            }
+            modal = modal.frame(card);
         }
+        let file_panel_was_open = app.file_dialog_open();
         // Photoshop doesn't dim the window behind dialogs: previews must be judged at true contrast.
         let modal = modal.show(ctx, |ui| {
             sizing = ui.is_sizing_pass();
@@ -233,7 +342,13 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.style_mut().visuals.override_text_color = Some(crate::about_ui::palette().text);
             }
-            ui.set_max_width(wide.unwrap_or(if d.kind == DialogKind::NewDocument {
+            if crate::depth_ui::owns(&d.fields) {
+                ui.set_min_width(crate::depth_ui::width(&d.fields));
+                ui.set_max_width(crate::depth_ui::width(&d.fields));
+            }
+            ui.set_max_width(wide.unwrap_or(if crate::depth_ui::owns(&d.fields) {
+                crate::depth_ui::width(&d.fields)
+            } else if d.kind == DialogKind::NewDocument {
                 crate::new_doc_ui::WIDTH
             } else if about_overview {
                 crate::about_ui::width(ctx)
@@ -309,6 +424,16 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 if close {
                     outcome = Some(false);
                 }
+            } else if system_window(d) {
+                // A window of its own: macOS draws its title bar; elsewhere (and headless) Prism does.
+                if !crate::floating_window::system_title_bar(own_window) {
+                    let (r, close) = crate::floating_window::title_row(ui, &title, id);
+                    drag = r.drag_delta();
+                    drag_started |= r.drag_started_by(egui::PointerButton::Primary);
+                    if close {
+                        outcome = Some(false);
+                    }
+                }
             } else if classic_filter || classic_adjust || warp_text {
                 // Photoshop centres a filter (or classic adjustment) dialog's title over a hairline.
                 let label = egui::Label::new(egui::RichText::new(&title).font(crate::theme::semibold(13.0))).selectable(false);
@@ -368,6 +493,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 DialogKind::Command if crate::prefs_ui::owns(&fields) => crate::prefs_ui::body(app, ui, &mut fields),
                 DialogKind::Command if fields.contains_key("__export") => crate::export_dialog::body(app, ui, &mut fields),
                 DialogKind::Command if fields.contains_key("__sizing") => crate::sizing::body(app, ui, &mut fields),
+                DialogKind::Command if crate::depth_ui::owns(&fields) => outcome = crate::depth_ui::body(app, ui, &mut fields),
                 // Photoshop's classic adjustment panel (Brightness/Contrast): its own button column.
                 DialogKind::Command if crate::adjust_ps_ui::owns(&fields) => outcome = crate::adjust_ps_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::adjust_dialog::owns(&fields) => crate::adjust_dialog::body(app, ui, &mut fields),
@@ -396,6 +522,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 || crate::new_layer_ui::owns(&fields)
                 || crate::filter_ps_ui::owns(&fields)
                 || crate::adjust_ps_ui::owns(&fields)
+                || crate::depth_ui::owns(&fields)
                 || warp_text
             {
                 if outcome.is_none() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -509,9 +636,16 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
             // The frame around the content (Frame::popup's margin and stroke).
             ui.min_rect().expand(ui.spacing().menu_margin.sum().max_elem() + 2.0)
         });
+        // A file panel asked for from a dialog's own window is that window's sheet.
+        if own_window && !file_panel_was_open && app.file_dialog_open() {
+            app.file_dialog_on(ctx.viewport_id());
+        }
         // The picker has a larger frame margin; include that whole frame in the canvas hit guard.
-        let covered =
-            if color_picker || about_card || own_window || padded || update_card || new_doc || layer_style { modal.response.rect } else { modal.inner };
+        let covered = if color_picker || about_card || own_window || padded || update_card || new_doc || layer_style || dialog_window {
+            modal.response.rect
+        } else {
+            modal.inner
+        };
         // The system's close button of the dialog's own window (File › New, Layer Style on macOS)
         // cancels it.
         if outcome.is_none() && own_window && ctx.input(|i| i.viewport().close_requested()) {
@@ -544,6 +678,10 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
             outcome = Some(false);
         }
         if let Some(dm) = app.ui.dialog_mut(d.id) {
+            // The preview is drawn by the window behind this one, which must draw again.
+            if own_window && dm.fields != fields {
+                ctx.request_repaint_of(crate::doc_windows::viewport(d.window));
+            }
             dm.fields = fields;
         }
         if apply_requested && outcome.is_none() {
@@ -677,6 +815,7 @@ fn confirm_inner(app: &mut PrismApp, id: u64) -> Result<Value, String> {
         DialogKind::Command if crate::update_ui::owns(&d.fields) => crate::update_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::color_picker_ui::owns(&d.fields) => crate::color_picker_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::color_range_ui::owns(&d.fields) => crate::color_range_ui::confirm(app, &d.fields),
+        DialogKind::Command if crate::depth_ui::owns(&d.fields) => crate::depth_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::prefs_ui::owns(&d.fields) => crate::prefs_ui::confirm(app, &d.fields),
         DialogKind::Command if d.fields.contains_key("__export") => crate::export_dialog::confirm(app, &d.fields),
         DialogKind::Command => {
@@ -715,6 +854,9 @@ pub fn open_command_dialog(app: &mut PrismApp, command: &str, label: &str) -> u6
     }
     if command == crate::color_range_ui::COMMAND {
         return crate::color_range_ui::open(app);
+    }
+    if let Some(id) = crate::depth_ui::open(app, command) {
+        return id;
     }
     if let Some(id) = crate::adjust_dialog::open(app, command) {
         return id;
@@ -766,6 +908,62 @@ mod tests {
             cmds.extend(frame(&mut app, vec![egui::Event::PointerMoved(start + egui::vec2(30.0, 9.0))]));
             assert_eq!(cmds.iter().filter(|c| matches!(c, egui::ViewportCommand::StartDrag)).count(), 1, "from {start:?}: {cmds:?}");
         }
+    }
+
+    /// A dialog under a newer one gets no keys; the newest gets the Enter and Escape pressed in
+    /// the window it came from.
+    #[test]
+    fn keys_reach_only_the_newest_dialog_window() {
+        let pressed = |above: Option<u64>, forwarded: Option<egui::Key>| {
+            let ctx = egui::Context::default();
+            if let Some(key) = forwarded {
+                ctx.data_mut(|m| m.insert_temp(window_key(1), key));
+            }
+            let typed = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+            let mut seen = (false, false);
+            let mut out = ctx.run_ui(egui::RawInput { events: vec![typed], ..Default::default() }, |ui| {
+                route_input(ui.ctx(), 1, above);
+                seen = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+            });
+            out.textures_delta.clear();
+            seen
+        };
+        assert_eq!(pressed(None, None), (false, true));
+        assert_eq!(pressed(None, Some(egui::Key::Enter)), (true, true));
+        assert_eq!(pressed(Some(2), Some(egui::Key::Enter)), (false, false));
+    }
+
+    /// The path a dialog takes into a window of its own (not taken headless with embedded
+    /// viewports) runs to the end: asking the context for something while holding its lock
+    /// deadlocked it.
+    #[test]
+    fn a_dialog_window_is_drawn_without_locking_up() {
+        let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+        let ctx = egui::Context::default();
+        PrismApp::setup_context(&ctx, crate::theme::ThemeKind::ALL[0]);
+        ctx.set_embed_viewports(false);
+        app.ui.open_dialog(DialogKind::NewDocument, serde_json::Map::new());
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                show(&mut app, ui.ctx());
+                room(ui.ctx());
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(app.ui.dialogs.len(), 1);
+    }
+
+    /// A swatch's Color Picker over Layer Style is the one that answers Enter and Escape, not the
+    /// dialog under it.
+    #[test]
+    fn a_floating_color_picker_is_above_the_dialog_that_opened_it() {
+        let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+        app.ui.open_dialog(DialogKind::LayerStyle, serde_json::Map::new());
+        let mut fields = serde_json::Map::new();
+        fields.insert("__colorPicker".into(), serde_json::json!("swatch"));
+        fields.insert("__floats".into(), serde_json::json!(true));
+        let picker = app.ui.open_dialog(DialogKind::Command, fields);
+        assert_eq!(top_window(&app), Some(picker));
     }
 
     #[test]
@@ -826,10 +1024,11 @@ mod tests {
         let d = app.ui.dialogs.iter().find(|d| d.id == id).cloned().expect("the dialog");
         assert!(d.window.is_none(), "opened from the main window");
         assert!(floats(&d) && crate::native_dialogs::own_window(&d));
-        assert!(system_window(d.kind));
+        assert!(system_window(&d));
         assert!(!blocks_host(&app, &egui::Context::default()));
-        // The others stay in their window.
-        assert!(!system_window(DialogKind::About));
+        // So are the ones from before the rule.
+        app.ui.open_dialog(DialogKind::About, serde_json::Map::new());
+        assert!(system_window(app.ui.dialogs.last().expect("about")));
     }
 
     /// Photoshop's Layer Style dialog keeps one size whichever page is shown: picking another

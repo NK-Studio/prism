@@ -450,7 +450,7 @@ mod tests {
             ("black", [0.0, 0.0, 0.0, 1.0]),
             ("transparent", [0.0; 4]),
             ("#ff0000", [1.0, 0.0, 0.0, 1.0]),
-            ("backgroundColor", [0.125, 0.375, 0.625, 1.0]),
+            ("backgroundColor", [0.125_f32, 0.375, 0.625, 1.0]),
         ] {
             let mut s = Session::new();
             s.tools.background = [0.125, 0.375, 0.625, 1.0];
@@ -462,8 +462,9 @@ mod tests {
             s.execute("file.new", p["params"].clone()).unwrap();
             let pixel = s.execute("document.pixel", json!({"x":0,"y":0})).unwrap();
             let rgba = pixel.as_array().unwrap();
-            for (actual, expected) in rgba.iter().zip(expected) {
-                assert!((actual.as_f64().unwrap() - expected).abs() < 0.001, "{background}: {pixel}");
+            // A 32-bit document stores linear light.
+            for (actual, expected) in rgba.iter().zip(crate::depth_cmds::decode(expected)) {
+                assert!((actual.as_f64().unwrap() as f32 - expected).abs() < 0.001, "{background}: {pixel}");
             }
         }
     }

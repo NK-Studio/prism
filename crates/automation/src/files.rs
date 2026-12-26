@@ -38,7 +38,7 @@ pub fn open(path: &Path) -> Result<Opened, AutomationError> {
 
 /// Previews for a `.prism` bundle.
 pub fn previews(doc: &Document) -> SaveOptions {
-    SaveOptions { thumbnail: Some(prism_compose::thumbnail(doc, 256)), composite: Some(prism_compose::thumbnail(doc, 1024)) }
+    prism_io::previews(doc)
 }
 
 /// Save or export `doc` to `path`, choosing the format from the extension
@@ -84,7 +84,7 @@ pub fn save_bytes(doc: &Document, name: &str, format_override: Option<&str>, opt
 /// Flattened document as PNG, scaled to fit `max_side` (0 = full size).
 pub fn render_png(doc: &Document, max_side: u32) -> Result<Vec<u8>, AutomationError> {
     let side = if max_side == 0 { doc.size.width.max(doc.size.height) } else { max_side };
-    let img = prism_compose::thumbnail(doc, side.max(1));
+    let img = prism_engine::depth_cmds::display_thumbnail(doc, side.max(1));
     let image = prism_codecs::Image::from_u8(img.width, img.height, prism_codecs::ChannelLayout::Rgba, img.pixels)
         .map_err(|e| AutomationError::Other(e.to_string()))?;
     prism_codecs::encode(&image, prism_codecs::Format::Png, &Default::default()).map_err(|e| AutomationError::Other(e.to_string()))

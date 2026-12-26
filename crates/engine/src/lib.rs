@@ -34,6 +34,7 @@ pub mod csp_gradient_cmds;
 pub mod csp_library_cmds;
 pub mod csp_material_cmds;
 pub mod cutout_cmds;
+pub mod depth_cmds;
 pub mod display_color;
 pub mod distort_cmds;
 pub mod document_preset_cmds;
@@ -312,6 +313,8 @@ pub struct Session {
     pub journal: Vec<(String, Value)>,
     /// Coalescing key of the command being executed.
     coalesce_request: Option<String>,
+    /// The tool colours are already decoded for a linear document (see `depth_cmds`).
+    inked: bool,
     /// Pixels copied with Edit › Copy / Cut (shared by all documents, like Photoshop).
     pub clipboard: Option<edit_cmds::Clip>,
     /// Layer › Layer Style › Copy Layer Style: effects, blend mode, fill opacity and the Advanced

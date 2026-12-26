@@ -273,6 +273,9 @@ pub struct HdrToning {
     /// -100..=100.
     pub vibrance: f32,
     pub saturation: f32,
+    /// Smooth Edges: split base and detail with an edge-preserving filter, so strong edges get
+    /// no halo.
+    pub smooth_edges: bool,
     /// Toning curve on luminance, (input, output) in 0..=1; empty = identity.
     pub curve: Vec<(f32, f32)>,
 }
@@ -289,6 +292,7 @@ impl Default for HdrToning {
             highlight: 0.0,
             vibrance: 0.0,
             saturation: 20.0,
+            smooth_edges: false,
             curve: Vec::new(),
         }
     }
@@ -324,7 +328,12 @@ pub fn hdr_toning(px: &mut [[f32; 4]], w: usize, h: usize, p: &HdrToning) {
         (luma([q[0], q[1], q[2]]).max(0.0) + EPS).ln()
     });
     let mut base = logl.clone();
-    gauss_blur_n(&mut base, w, h, 1, p.radius.max(1.0) / 2.0);
+    if p.smooth_edges {
+        // Guided by itself the log luminance keeps its strong edges, so they get no halo.
+        base = crate::matting::guided_filter_gray(&logl, &logl, w, h, p.radius.max(1.0) as usize, 0.1);
+    } else {
+        gauss_blur_n(&mut base, w, h, 1, p.radius.max(1.0) / 2.0);
+    }
     let n = px.iter().filter(|q| q[3] > 0.0).count().max(1) as f32;
     let mean = base.iter().zip(px.iter()).filter(|(_, q)| q[3] > 0.0).map(|(b, _)| *b).sum::<f32>() / n;
     let compress = 1.0 / (1.0 + p.strength.max(0.0));

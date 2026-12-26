@@ -441,24 +441,6 @@ fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value> {
 }
 
 /// Image → Mode → 8/16/32 Bits/Channel.
-fn convert_depth(s: &mut Session, depth: SampleType) -> Result<Value> {
-    let current = s.active().ok_or(EngineError::NoDocument)?.doc.depth;
-    if current == depth {
-        // History::record clears redo even when an edit closure leaves the document unchanged.
-        return Ok(Value::Null);
-    }
-    s.edit("Bit Depth", |doc, _| {
-        convert_layers_depth(&mut doc.layers, depth);
-        for ch in doc.channels.iter_mut().chain(doc.quick_mask.as_mut()) {
-            let f = ch.surface.format().with_sample(depth);
-            ch.surface = ch.surface.convert(f);
-        }
-        doc.depth = depth;
-        Ok(())
-    })?;
-    Ok(Value::Null)
-}
-
 /// Image → Duplicate.
 fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
@@ -587,9 +569,6 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             |s, p| convert_mode(s, ColorMode::Lab, p)
         ),
-        spec!("image.mode.bits8", "8 Bits/Channel", ["Image", "Mode"], "{}", has_doc, |s, _| convert_depth(s, SampleType::U8)),
-        spec!("image.mode.bits16", "16 Bits/Channel", ["Image", "Mode"], "{}", has_doc, |s, _| convert_depth(s, SampleType::U16)),
-        spec!("image.mode.bits32", "32 Bits/Channel", ["Image", "Mode"], "{}", has_doc, |s, _| convert_depth(s, SampleType::F32)),
         spec!("image.duplicate", "Duplicate…", ["Image"], r##"{"name":str,"mergedOnly":bool=false}"##, has_doc, duplicate),
     ]
 }

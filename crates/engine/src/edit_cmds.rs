@@ -1031,10 +1031,12 @@ mod tests {
             assert!(surf.format().alpha, "@{depth}");
             let full = surf.read_region(Rect::new(6, 6, 7, 7));
             let half = surf.read_region(Rect::new(16, 6, 17, 7));
-            for (got, want) in full.iter().zip([0.2, 0.4, 0.6, 1.0]) {
+            // A 32-bit document stores linear light.
+            let want = |c: [f32; 4]| if depth == 32 { crate::depth_cmds::decode(c) } else { c };
+            for (got, want) in full.iter().zip(want([0.2, 0.4, 0.6, 1.0])) {
                 assert!((got - want).abs() < 0.01, "@{depth}: {full:?}");
             }
-            assert!((half[3] - 0.5).abs() < 0.01 && (half[0] - 0.2).abs() < 0.01, "@{depth}: {half:?}");
+            assert!((half[3] - 0.5).abs() < 0.01 && (half[0] - want([0.2; 4])[0]).abs() < 0.01, "@{depth}: {half:?}");
             assert_eq!(surf.content_bounds(), Rect::new(5, 5, 20, 15), "@{depth}");
         }
     }

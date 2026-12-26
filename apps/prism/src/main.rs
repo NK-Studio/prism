@@ -42,6 +42,8 @@ mod mac_alert;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(target_os = "macos")]
+mod mac_popup;
+#[cfg(target_os = "macos")]
 mod mac_window;
 mod monitor_profile;
 mod screen_color;
@@ -441,9 +443,11 @@ fn main() -> eframe::Result {
                 app.services.application_active = Some(Box::new(mac_window::application_active));
                 app.services.window_opacity = Some(mac_window::opacity_service());
                 app.services.alert = Some(Box::new(mac_alert::show));
-                // The macOS menu bar, installed now so winit's default menu doesn't stay up.
+                // The macOS menu bar, installed now so winit's default menu doesn't stay up. A
+                // dialog's dropdowns are native menus too, so its window needn't hold their lists.
                 if !in_window_menus {
                     app.services.native_menu = mac_menu::install(&cc.egui_ctx, &app);
+                    app.services.popup_list = Some(mac_popup::service());
                 }
             }
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -465,6 +469,7 @@ fn main() -> eframe::Result {
                 // The menu bar's menus open as native popups, above the floating document windows.
                 if !in_window_menus {
                     app.services.popup_menu = Some(win_menu::service());
+                    app.services.popup_list = Some(win_menu::list_service());
                 }
                 tablet::connect_windows(&cc.egui_ctx, pen_queue.clone());
             }

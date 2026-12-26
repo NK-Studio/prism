@@ -323,7 +323,11 @@ fn non_srgb_rgb_is_converted_to_srgb_for_formats_without_a_profile() {
             assert_eq!(back.icc_profile, None, "{what}");
             assert_colors(&column_pixels(&back, cols.len()), &want, 1.5 / 255.0, &what);
         }
-        // Formats that embed the profile keep it and the values.
+        // Formats that embed the profile keep it and the values, except that 32-bit linear data
+        // is always written sRGB-encoded (see `linear_32_bit_is_written_srgb_encoded`).
+        if depth == SampleType::F32 {
+            continue;
+        }
         let r = export(&d, "a.png", &ExportOptions::default()).unwrap();
         let back = import("a.png", &r.bytes).unwrap().document;
         assert_eq!(back.icc_profile, d.icc_profile, "{profile:?} {depth:?}");
@@ -371,4 +375,41 @@ fn animation_imports_the_first_frame_with_a_warning() {
     let three = import("a.gif", &gif_frames(3)).unwrap();
     assert_eq!(three.warnings, ["only the first of 3 frames was imported"]);
     pixels_eq(&one.document, &three.document, 0.0);
+}
+
+/// PNG and JPEG readers (and most engines) take the numbers as screen colours, so a linear
+/// 32-bit document is written sRGB-encoded rather than as linear values under a linear profile.
+#[test]
+fn linear_32_bit_is_written_srgb_encoded() {
+    use prism_cms::{Builtin, Curve};
+    let mut gray = Builtin::GrayGamma22.profile().clone();
+    gray.gray_trc = Some(Curve::Gamma(1.0));
+    let linear = [(ColorMode::Rgb, Builtin::LinearSrgb.profile().to_bytes()), (ColorMode::Grayscale, gray.with_encoded_bytes().to_bytes())];
+    for (mode, icc) in linear {
+        let mut d = single(mode, SampleType::F32, false);
+        d.icc_profile = Some(icc);
+        let src = d.layers[0].surface().unwrap().pixel(2, 3);
+        for ext in ["png", "jpg", "tga", "bmp"] {
+            let r = export(&d, ext, &ExportOptions::default()).expect("export");
+            let back = import(&format!("x.{ext}"), &r.bytes).expect("import").document;
+            let px = back.layers[0].surface().unwrap().pixel(2, 3);
+            let tol = if ext == "jpg" { 0.05 } else { 1.0 / 255.0 };
+            let want = prism_color::convert::linear_to_srgb(src[0]);
+            assert!((px[0] - want).abs() <= tol, "{mode:?} {ext}: {} -> {} (want {want})", src[0], px[0]);
+        }
+    }
+}
+
+/// The previews inside a `.prism` bundle are screen pixels, also for a linear 32-bit document.
+#[test]
+fn prism_previews_of_a_linear_document_are_srgb_encoded() {
+    let mut d = single(ColorMode::Rgb, SampleType::F32, false);
+    d.icc_profile = Some(prism_cms::Builtin::LinearSrgb.profile().to_bytes());
+    let src = d.layers[0].surface().unwrap().pixel(2, 3);
+    let previews = prism_io::previews(&d);
+    for img in [previews.thumbnail.unwrap(), previews.composite.unwrap()] {
+        let at = (3 * img.width as usize + 2) * 4;
+        let want = (prism_color::convert::linear_to_srgb(src[0]) * 255.0).round();
+        assert!((f32::from(img.pixels[at]) - want).abs() <= 1.0, "{} -> {} (want {want})", src[0], img.pixels[at]);
+    }
 }

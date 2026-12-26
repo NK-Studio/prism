@@ -1137,6 +1137,13 @@ pub(crate) fn apply(app: &mut PrismApp, ctx: &egui::Context, props: serde_json::
     }
 }
 
+/// A colour of the active document's text as a screen colour.
+pub(crate) fn screen_rgb(app: &PrismApp, rgb: [f32; 3]) -> [f32; 3] {
+    let Some(st) = app.session.active() else { return rgb };
+    let [r, g, b, _] = prism_engine::depth_cmds::screen(&st.doc, [rgb[0], rgb[1], rgb[2], 1.0]);
+    [r, g, b]
+}
+
 /// Open the shared Color Picker with a snapshot of the text target. Sampling or cancelling
 /// the dialog never changes the text selection, tool colours, or document history.
 pub fn open_color_picker(app: &mut PrismApp, rgb: [f32; 3]) -> u64 {
@@ -1148,6 +1155,8 @@ pub fn open_color_picker(app: &mut PrismApp, rgb: [f32; 3]) -> u64 {
         if let Some(ed) = &app.ui.text_edit {
             params["coalesce"] = json!(ed.session);
         }
+        // `rgb` is the text's own colour; the picker takes screen colours.
+        let rgb = screen_rgb(app, rgb);
         crate::color_picker_ui::open_for_command(app, "Color Picker (Text Color)", rgb, "type.setStyle", params)
     } else {
         crate::color_picker_ui::open(app, "foreground")
@@ -1246,9 +1255,10 @@ pub(crate) fn font_fields(app: &mut PrismApp, ui: &mut egui::Ui, id: &str, c: &p
 pub(crate) fn color_swatch(app: &mut PrismApp, ui: &mut egui::Ui, c: &prism_doc::text::CharStyle, size: egui::Vec2) {
     let t = crate::theme::Tokens::get(ui.ctx());
     let rgb = c.color.to_rgb();
+    let shown = screen_rgb(app, rgb);
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    ui.painter().rect_filled(rect, t.radius_sm, Color32::from_rgb(q(rgb[0]), q(rgb[1]), q(rgb[2])));
+    ui.painter().rect_filled(rect, t.radius_sm, Color32::from_rgb(q(shown[0]), q(shown[1]), q(shown[2])));
     ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tl!("Set the text color"));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Set the text color")));
@@ -1704,10 +1714,11 @@ fn type_sections(app: &mut PrismApp, ui: &mut egui::Ui, character: bool, paragra
                 let (lr, _) = ui.allocate_exact_size(egui::vec2(lw, 22.0), egui::Sense::hover());
                 ui.painter().galley(egui::pos2(lr.left(), lr.center().y - g.size().y / 2.0), g, t.text_dim);
                 let rgb = c.color.to_rgb();
+                let shown = screen_rgb(app, rgb);
                 let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
                 let sw = (LABEL_W + LABEL_GAP + w - lw - LABEL_GAP).max(24.0);
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(sw, 22.0), egui::Sense::click());
-                ui.painter().rect_filled(rect, t.radius_sm, Color32::from_rgb(q(rgb[0]), q(rgb[1]), q(rgb[2])));
+                ui.painter().rect_filled(rect, t.radius_sm, Color32::from_rgb(q(shown[0]), q(shown[1]), q(shown[2])));
                 ui.painter().rect_stroke(rect, t.radius_sm, Stroke::new(1.0, t.field_border), egui::StrokeKind::Inside);
                 let resp = resp.on_hover_text(tl!("Text color"));
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tl!("Text color")));

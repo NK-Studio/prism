@@ -582,7 +582,7 @@ impl Session {
             return Ok(Started::Done(v));
         }
         // Pixel commands follow the Channels panel target unless the caller names one.
-        let run_params = crate::channel_cmds::inject_target(self, id, crate::commands::inject_kind(id, params.clone()));
+        let mut run_params = crate::channel_cmds::inject_target(self, id, crate::commands::inject_kind(id, params.clone()));
         // A layer that can't take the edit (hidden, locked, a group, type…) is refused with
         // Photoshop's reason, ahead of the plain "not available" answer (#571).
         if let Some(why) = crate::refusal::refusal(self, id, &params) {
@@ -597,11 +597,14 @@ impl Session {
         self.coalesce_request = params.get("coalesce").and_then(Value::as_str).map(str::to_string);
         self.color_restrict = crate::channel_cmds::color_restriction(self, id, &run_params);
         self.jobs.spawn = background;
+        // A linear (32-bit) document takes colours as linear light; the journal keeps `params`.
+        let ink = crate::depth_cmds::begin_ink(self, id, &mut run_params);
         // Last-resort guard (AGENTS.md, Never crash): a command that panics anyway fails with an
         // error instead of taking the app down. `edit` only commits a document after its closure
         // returns, so the documents are unchanged.
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (spec.run)(self, &run_params)))
             .unwrap_or_else(|_| Err(EngineError::Other(format!("`{id}` failed with an internal error (logged); the document is unchanged"))));
+        crate::depth_cmds::end_ink(self, ink);
         self.jobs.spawn = false;
         self.coalesce_request = None;
         self.color_restrict = None;

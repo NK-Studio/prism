@@ -286,6 +286,7 @@ fn spec_dialog(app: &mut PrismApp, command: &str, label: &str, spec: &str, mut f
     fields.insert("__command".into(), json!(command));
     fields.insert("__label".into(), json!(label));
     fields.insert("__filter".into(), json!(true));
+    fields.insert(crate::filter_dialog::PARAMETERS.into(), json!(true));
     fields.insert("__spec".into(), json!(spec));
     app.ui.open_dialog(crate::state::DialogKind::Command, fields);
 }

@@ -1313,12 +1313,19 @@ fn corner_grid(ui: &mut egui::Ui, key: &str, radii: [f64; 4], style: prism_doc::
 
 /// Properties panel for a shape layer: Appearance (fill, stroke) and live shape geometry.
 pub fn shape_properties(app: &mut PrismApp, ui: &mut egui::Ui, id: prism_doc::LayerId) {
-    let Some(sh) = app.session.active().and_then(|s| s.doc.layer(id)).and_then(|l| match &l.content {
+    let Some(mut sh) = app.session.active().and_then(|s| s.doc.layer(id)).and_then(|l| match &l.content {
         LayerContent::Shape(sh) => Some(sh.clone()),
         _ => None,
     }) else {
         return;
     };
+    // The panel shows (and sends back) screen colours.
+    if let Some(st) = app.session.active() {
+        sh.fill = sh.fill.map(|f| prism_engine::depth_cmds::screen_fill(&st.doc, &f));
+        if let Some(stroke) = &mut sh.stroke {
+            stroke.paint = prism_engine::depth_cmds::screen_fill(&st.doc, &stroke.paint);
+        }
+    }
     if matches!(sh.live, Some(prism_doc::LiveShape::Arrow { .. })) {
         arrow_properties(app, ui, id, &sh);
         return;

@@ -1077,6 +1077,16 @@ pub fn dropdown<T: PartialEq + Clone>(ui: &mut Ui, id: &str, current: &mut T, op
 pub fn dropdown_hovered<T: PartialEq + Clone>(ui: &mut Ui, id: &str, current: &mut T, options: &[(T, &str)], width: f32) -> (bool, Option<T>) {
     let label = options.iter().find(|(v, _)| v == current).map(|(_, l)| tl!(l)).unwrap_or("—");
     let (mut changed, mut hovered) = (false, None);
+    if crate::native_list::available(ui.ctx()) {
+        let selected = options.iter().position(|(v, _)| v == current);
+        let items = || options.iter().map(|(_, l)| tl!(l).to_string()).collect();
+        let (_, picked) = crate::native_list::dropdown(ui, id, label, width, selected, items);
+        if let Some((v, _)) = picked.and_then(|i| options.get(i)) {
+            *current = v.clone();
+            changed = true;
+        }
+        return (changed, hovered);
+    }
     let response = egui::ComboBox::from_id_salt(id).selected_text(label).width(width).height(420.0).icon(chevron_icon).show_ui(ui, |ui| {
         for (v, l) in options {
             let item = ui.selectable_label(v == current, tl!(l));
@@ -1174,6 +1184,19 @@ pub fn swatch_popup(swatch: &Response) -> egui::Popup<'static> {
 pub fn dropdown_with_tooltips<T: PartialEq + Clone>(ui: &mut Ui, id: &str, current: &mut T, options: &[(T, &str, &str)], width: f32) -> bool {
     let label = options.iter().find(|(v, _, _)| v == current).map(|(_, l, _)| tl!(l)).unwrap_or("—");
     let mut changed = false;
+    if crate::native_list::available(ui.ctx()) {
+        let selected = options.iter().position(|(v, _, _)| v == current);
+        let items = || options.iter().map(|(_, l, _)| tl!(l).to_string()).collect();
+        let (response, picked) = crate::native_list::dropdown(ui, id, label, width, selected, items);
+        if let Some((v, _, _)) = picked.and_then(|i| options.get(i)) {
+            *current = v.clone();
+            changed = true;
+        }
+        if let Some((_, _, tip)) = options.iter().find(|(v, _, _)| v == current) {
+            let _ = response.on_hover_text(tl!(tip));
+        }
+        return changed;
+    }
     let response = egui::ComboBox::from_id_salt(id).selected_text(label).width(width).height(420.0).icon(chevron_icon).show_ui(ui, |ui| {
         for (v, l, tip) in options {
             if ui.selectable_label(v == current, tl!(l)).on_hover_text(tl!(tip)).clicked() {

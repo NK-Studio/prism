@@ -167,8 +167,315 @@ pub fn open(app: &mut PrismApp, target: &str) -> u64 {
     let c = if target == "background" { app.session.tools.background } else { app.session.tools.foreground };
     let label = if target == "background" { "Color Picker (Background Color)" } else { "Color Picker (Foreground Color)" };
     let target = if target == "background" { "background" } else { "foreground" };
+    if app.session.active().is_some_and(|d| prism_engine::depth_cmds::is_linear(&d.doc)) {
+        return open_hdr(app, target, [c[0], c[1], c[2]]);
+    }
     let f = fields_for(app, target, label, [c[0], c[1], c[2]]);
     app.ui.open_dialog(DialogKind::Command, f)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The 32-bit picker: Photoshop's picker for a 32-bit document. The colour is linear light,
+// "32-bit values" = base colour × 2^intensity; the colour field, HSB and RGB edit the base (0..1)
+// and the swatches show neighbouring stops. The dialog's truth is `linear` (the 32-bit values) and
+// `intensity` (stops); a `color` set from outside (automation) replaces them.
+
+const HDR: &str = "__hdr";
+const SYNCED: &str = "__synced";
+/// The intensity field's limit in stops (2^16 is the half-float ceiling).
+const MAX_STOPS: f32 = 16.0;
+const MAX_VALUE: f32 = 65_504.0;
+
+fn is_hdr(f: &Map<String, Value>) -> bool {
+    f.get(HDR).and_then(Value::as_bool) == Some(true)
+}
+
+fn open_hdr(app: &mut PrismApp, target: &str, screen: [f32; 3]) -> u64 {
+    let label = if target == "background" { "Color Picker (Background Color, 32-bit)" } else { "Color Picker (Foreground Color, 32-bit)" };
+    let linear = screen.map(prism_color::convert::srgb_to_linear);
+    let mode = app.ui.color_picker_mode.clone().filter(|m| MODES.iter().any(|(k, _)| k == m)).unwrap_or_else(|| "h".into());
+    let view = app.session.active().and_then(|d| app.session.color.hdr_preview(&d.doc)).map_or([0.0, 1.0], |h| [h.exposure, h.gamma]);
+    let mut f = Map::new();
+    f.insert("__colorPicker".into(), json!(target));
+    f.insert("__label".into(), json!(label));
+    f.insert(HDR.into(), json!(true));
+    f.insert("__mode".into(), json!(mode));
+    f.insert("__view".into(), json!(view));
+    f.insert("__relative".into(), json!(false));
+    f.insert("__stopSize".into(), json!(1.0));
+    set_linear(&mut f, linear, 0.0);
+    f.insert("__orig".into(), json!(linear_of(&f)));
+    app.ui.open_dialog(DialogKind::Command, f)
+}
+
+/// A `color` typed or set from outside that no longer matches what the dialog last wrote.
+fn outside_color(f: &Map<String, Value>) -> Option<[f32; 3]> {
+    let c = f.get("color").and_then(Value::as_str)?;
+    if f.get(SYNCED).and_then(Value::as_str) == Some(c) {
+        return None;
+    }
+    parse_hex(c)
+}
+
+/// The 32-bit values.
+fn linear_of(f: &Map<String, Value>) -> [f32; 3] {
+    if let Some(rgb) = outside_color(f) {
+        return rgb.map(prism_color::convert::srgb_to_linear);
+    }
+    let v: [f32; 3] = f.get("linear").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    v.map(|x| if x.is_finite() { x.clamp(0.0, MAX_VALUE) } else { 0.0 })
+}
+
+/// Stops between the base colour and the 32-bit values: what was chosen, or more when a value
+/// needs it to leave the base within 0..1.
+fn intensity_of(f: &Map<String, Value>) -> f32 {
+    let chosen = if outside_color(f).is_some() { 0.0 } else { f.get("intensity").and_then(Value::as_f64).unwrap_or(0.0) as f32 };
+    let chosen = if chosen.is_finite() { chosen.clamp(-MAX_STOPS, MAX_STOPS) } else { 0.0 };
+    let l = linear_of(f);
+    let max = l[0].max(l[1]).max(l[2]);
+    if max > chosen.exp2() * 1.000_01 { max.log2().min(MAX_STOPS) } else { chosen }
+}
+
+fn set_linear(f: &mut Map<String, Value>, linear: [f32; 3], stops: f32) {
+    let linear = linear.map(|x| if x.is_finite() { x.clamp(0.0, MAX_VALUE) } else { 0.0 });
+    // The screen colour, for Add to Swatches and to notice a `color` set from outside.
+    let screen = hex(linear.map(prism_color::convert::linear_to_srgb));
+    f.insert("linear".into(), json!(linear));
+    f.insert("intensity".into(), json!(stops));
+    f.insert("color".into(), json!(screen));
+    f.insert(SYNCED.into(), json!(screen));
+}
+
+/// The base colour (32-bit values without the intensity) in every model, keeping the stored hue.
+fn base_components(f: &Map<String, Value>) -> Components {
+    let k = (-intensity_of(f)).exp2();
+    let rgb = linear_of(f).map(|v| (v * k).clamp(0.0, 1.0));
+    Components {
+        rgb,
+        hsv: kept(f, "__hsv", rgb, |h| hsv_to_rgb(h[0], h[1], h[2])).unwrap_or_else(|| rgb_to_hsv(rgb)),
+        lab: prism_color::convert::srgb_to_lab(rgb),
+        cmyk: prism_color::convert::rgb_to_cmyk(rgb),
+    }
+}
+
+/// Picks a base colour; the intensity stays.
+fn set_base(f: &mut Map<String, Value>, base: [f32; 3], hsv: Option<[f32; 3]>) {
+    let stops = intensity_of(f);
+    set_linear(f, base.map(|v| v.clamp(0.0, 1.0) * stops.exp2()), stops);
+    match hsv {
+        Some(h) => f.insert("__hsv".into(), json!(h)),
+        None => f.remove("__hsv"),
+    };
+}
+
+/// Changes the intensity; the base colour stays.
+fn set_intensity(f: &mut Map<String, Value>, stops: f32) {
+    if !stops.is_finite() {
+        return;
+    }
+    let stops = stops.clamp(-MAX_STOPS, MAX_STOPS);
+    let base = base_components(f);
+    set_linear(f, base.rgb.map(|v| v * stops.exp2()), stops);
+    f.insert("__hsv".into(), json!(base.hsv));
+}
+
+/// A linear value as the swatches show it: through View › 32-bit Preview Options when the dialog
+/// is Relative to Document.
+fn swatch_color(f: &Map<String, Value>, linear: [f32; 3]) -> [f32; 3] {
+    let view: [f32; 2] = f.get("__view").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or([0.0, 1.0]);
+    let relative = f.get("__relative").and_then(Value::as_bool) == Some(true);
+    let (exposure, gamma) = if relative { (view[0], view[1].max(0.01)) } else { (0.0, 1.0) };
+    linear.map(|v| prism_color::convert::linear_to_srgb((v * exposure.exp2()).max(0.0).powf(1.0 / gamma).min(1.0)))
+}
+
+/// The 32-bit picker's left and right columns.
+const HDR_LEFT: f32 = 440.0;
+const HDR_RIGHT: f32 = CONTENT_WIDTH - HDR_LEFT - 16.0;
+const HDR_FIELD: f32 = 208.0;
+/// One preview-stop swatch.
+const STOP: egui::Vec2 = vec2(52.0, 40.0);
+
+fn hdr_body(ui: &mut egui::Ui, f: &mut Map<String, Value>) -> Option<bool> {
+    ui.set_width(CONTENT_WIDTH);
+    let (linear, stops) = (linear_of(f), intensity_of(f));
+    set_linear(f, linear, stops);
+    let mut outcome = None;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.vertical(|ui| {
+            ui.set_width(HDR_LEFT);
+            preview_stops(ui, f);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(tl!("Preview Stop Size:"));
+                let mut size = f.get("__stopSize").and_then(Value::as_f64).unwrap_or(1.0);
+                if widgets::dropdown(ui, "cp-stop-size", &mut size, &[(0.5, "0.5"), (1.0, "1"), (2.0, "2"), (3.0, "3")], 56.0) {
+                    f.insert("__stopSize".into(), json!(size));
+                }
+                let mut relative = f.get("__relative").and_then(Value::as_bool) == Some(true);
+                if widgets::checkbox(ui, &mut relative, tl!("Relative to Document")).changed() {
+                    f.insert("__relative".into(), json!(relative));
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(tl!("Intensity:"));
+                let before = intensity_of(f);
+                let mut slider = before;
+                ui.allocate_ui(vec2(220.0, 22.0), |ui| {
+                    ui.set_width(220.0);
+                    widgets::slider(ui, &mut slider, -10.0..=10.0, None);
+                });
+                let mut typed = slider;
+                widgets::value_field(ui, &mut typed, -MAX_STOPS..=MAX_STOPS, "", 64.0);
+                ui.label(crate::i18n::tr_ctx(crate::i18n::current(), "colorPicker", "stops"));
+                // The slider's own clamp must not pull a larger typed value back.
+                if typed != before && (slider != before.clamp(-10.0, 10.0) || typed != slider) {
+                    set_intensity(f, (typed * 100.0).round() / 100.0);
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                hdr_field(ui, f);
+                hdr_numbers(ui, f);
+            });
+        });
+        ui.vertical(|ui| {
+            ui.set_width(HDR_RIGHT);
+            if widgets::primary_button(ui, tl!("OK"), HDR_RIGHT).clicked() {
+                outcome = Some(true);
+            }
+            ui.add_space(6.0);
+            if widgets::secondary_button(ui, tl!("Cancel"), HDR_RIGHT).clicked() {
+                outcome = Some(false);
+            }
+            ui.add_space(6.0);
+            if widgets::secondary_button(ui, tl!("Add to Swatches"), HDR_RIGHT).clicked() {
+                f.insert("__addSwatch".into(), json!(true));
+            }
+            ui.add_space(16.0);
+            values_32(ui, f);
+        });
+    });
+    outcome
+}
+
+/// Seven swatches from -3 to +3 preview stops around the new colour; the middle one shows the new
+/// colour over the current one (click it to restore).
+fn preview_stops(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
+    let t = Tokens::get(ui.ctx());
+    let size = f.get("__stopSize").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(1.0) as f32;
+    let linear = linear_of(f);
+    let orig: [f32; 3] = f.get("__orig").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(linear);
+    let (strip, _) = ui.allocate_exact_size(vec2(STOP.x * 7.0, STOP.y + 16.0), Sense::hover());
+    for k in -3i32..=3 {
+        let x = strip.left() + (k + 3) as f32 * STOP.x;
+        let cell = Rect::from_min_size(pos2(x, strip.top() + 16.0), STOP);
+        let colour = c32(swatch_color(f, linear.map(|v| v * (k as f32 * size).exp2())));
+        let name = if k == 0 { crate::i18n::tr_ctx(crate::i18n::current(), "colorPicker", "new").to_string() } else { format!("{:+}", k as f32 * size) };
+        ui.painter().text(pos2(cell.center().x, strip.top() + 8.0), egui::Align2::CENTER_CENTER, name, crate::theme::mono(11.0), t.text_dim);
+        ui.painter().rect_filled(cell, 0.0, colour);
+        if k == 0 {
+            let current = Rect::from_min_max(pos2(cell.left(), cell.center().y), cell.max);
+            ui.painter().rect_filled(current, 0.0, c32(swatch_color(f, orig)));
+            ui.painter().rect_stroke(cell, 0.0, Stroke::new(1.0, t.text), StrokeKind::Outside);
+            let click = ui.interact(current, ui.id().with("cp32-current"), Sense::click());
+            if click.on_hover_text(tl!("Click to restore the current colour")).clicked() {
+                set_linear(f, orig, 0.0);
+                f.remove("__hsv");
+            }
+        }
+    }
+}
+
+/// The base colour's field and slider, shown as the screen shows the linear values.
+fn hdr_field(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
+    let t = Tokens::get(ui.ctx());
+    let mode = f.get("__mode").and_then(Value::as_str).unwrap_or("h").to_string();
+    let now = base_components(f);
+    let (fx, fy, fz) = locate(&mode, &now);
+    let shown = |c: [f32; 3]| c.map(|v| prism_color::convert::linear_to_srgb(v.clamp(0.0, 1.0)));
+    let (field, resp) = ui.allocate_exact_size(vec2(HDR_FIELD, HDR_FIELD), Sense::click_and_drag());
+    ui.painter().add(grid_mesh(field, 32, |x, y| shown(field_color(&mode, fz, x, y))));
+    ui.painter().rect_stroke(field, 0.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
+    let marker = pos2(field.left() + fx * field.width(), field.top() + fy * field.height());
+    let ring = if prism_color::convert::srgb_to_lab(shown(now.rgb))[0] > 60.0 { Color32::BLACK } else { Color32::WHITE };
+    ui.painter().with_clip_rect(field.expand(6.0)).circle_stroke(marker, 5.5, Stroke::new(1.2, ring));
+    if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+        let (x, y) = (((p.x - field.left()) / field.width()).clamp(0.0, 1.0), ((p.y - field.top()) / field.height()).clamp(0.0, 1.0));
+        let hsv = match mode.as_str() {
+            "h" => Some([fz * 360.0, x, 1.0 - y]),
+            "s" => Some([x * 360.0, fz, 1.0 - y]),
+            "v" => Some([x * 360.0, 1.0 - y, fz]),
+            _ => None,
+        };
+        set_base(f, field_color(&mode, fz, x, y), hsv);
+    }
+    let (strip, sresp) = ui.allocate_exact_size(vec2(18.0, HDR_FIELD), Sense::click_and_drag());
+    ui.painter().add(grid_mesh(strip, 32, |_, y| shown(slider_color(&mode, 1.0 - y, &now))));
+    ui.painter().rect_stroke(strip, 0.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
+    slider_arrows(ui, strip, strip.top() + (1.0 - fz) * strip.height());
+    if let Some(p) = sresp.interact_pointer_pos().filter(|_| sresp.dragged() || sresp.clicked()) {
+        let z = 1.0 - ((p.y - strip.top()) / strip.height()).clamp(0.0, 1.0);
+        let hsv = match mode.as_str() {
+            "h" => Some([z * 360.0, now.hsv[1], now.hsv[2]]),
+            "s" => Some([now.hsv[0], z, now.hsv[2]]),
+            "v" => Some([now.hsv[0], now.hsv[1], z]),
+            _ => None,
+        };
+        set_base(f, hsv.map_or_else(|| slider_color(&mode, z, &now), |h| hsv_to_rgb(h[0], h[1], h[2])), hsv);
+    }
+}
+
+/// The component radios with the base colour's HSB and RGB.
+fn hdr_numbers(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
+    let mode = f.get("__mode").and_then(Value::as_str).unwrap_or("h").to_string();
+    let now = base_components(f);
+    let mut edit = None;
+    let mut new_mode = None;
+    component_grid(ui, "cp32-hsb-rgb", &mode, &now, &mut new_mode, &mut edit);
+    if let Some(m) = new_mode {
+        f.insert("__mode".into(), json!(m));
+    }
+    if let Some((c, keep)) = edit {
+        set_base(
+            f,
+            c,
+            match keep {
+                Keep::Hsv(h) => Some(h),
+                _ => None,
+            },
+        );
+    }
+}
+
+/// "32-bit Values": the linear values, editable past 1.
+fn values_32(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
+    let t = Tokens::get(ui.ctx());
+    ui.label(tl!("32-bit Values"));
+    ui.add_space(4.0);
+    let linear = linear_of(f);
+    let look = widgets::FieldLook { format: Some(|v| format!("{v:.4}")), ..widgets::FieldLook::compact() };
+    for (i, label) in ["R:", "G:", "B:"].into_iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(label).color(t.text_dim));
+            let was = linear.get(i).copied().unwrap_or(0.0);
+            let mut v = was;
+            let top = if was <= 10.0 { 10.0 } else { MAX_VALUE };
+            widgets::value_field_look(ui, &mut v, 0.0..=top, "", 84.0, &look);
+            if v != was {
+                let mut next = linear;
+                if let Some(slot) = next.get_mut(i) {
+                    *slot = v;
+                }
+                set_linear(f, next, intensity_of(f));
+                f.remove("__hsv");
+            }
+        });
+    }
 }
 
 /// Open the picker on `rgb` for something other than the tool colours: OK runs `command` with
@@ -290,9 +597,18 @@ pub fn top(app: &PrismApp) -> Option<u64> {
 /// point (x, y). Off the image or over transparency nothing changes.
 pub fn sample_at(app: &mut PrismApp, x: f64, y: f64) {
     let Some(id) = top(app) else { return };
-    let Some(rgb) = crate::canvas::composite_color(app, x, y) else { return };
+    let hdr = app.ui.dialogs.last().is_some_and(|d| is_hdr(&d.fields));
+    // The 32-bit picker takes a linear document's values as they are, above white included.
+    let linear = hdr && app.session.active().is_some_and(|d| prism_engine::depth_cmds::is_linear(&d.doc));
+    let sample = if linear { crate::canvas::composite_color(app, x, y) } else { crate::canvas::screen_color(app, x, y) };
+    let Some(rgb) = sample else { return };
     if let Some(d) = app.ui.dialog_mut(id) {
-        set_rgb(&mut d.fields, rgb, Keep::Nothing);
+        if hdr {
+            set_linear(&mut d.fields, if linear { rgb } else { rgb.map(prism_color::convert::srgb_to_linear) }, 0.0);
+            d.fields.remove("__hsv");
+        } else {
+            set_rgb(&mut d.fields, rgb, Keep::Nothing);
+        }
     }
 }
 
@@ -379,6 +695,9 @@ pub(crate) const CONTENT_WIDTH: f32 = 624.0;
 
 /// Draw the picker and its top-right actions. `Some(true)` confirms, `Some(false)` cancels.
 pub fn body(ui: &mut egui::Ui, f: &mut Map<String, Value>) -> Option<bool> {
+    if is_hdr(f) {
+        return hdr_body(ui, f);
+    }
     ui.set_width(CONTENT_WIDTH);
     let mut outcome = None;
     ui.horizontal_top(|ui| {
@@ -457,12 +776,7 @@ fn color_field(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
     let (strip, sresp) = ui.allocate_exact_size(vec2(20.0, FIELD), Sense::click_and_drag());
     ui.painter().add(grid_mesh(strip, 32, |_, y| slider_color(&mode, 1.0 - y, &now)));
     ui.painter().rect_stroke(strip, 0.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
-    let sy = strip.top() + (1.0 - fz) * strip.height();
-    // Photoshop's slider: two white arrowheads with a dark rim pointing in at the value.
-    for (x, dir) in [(strip.left() - 1.0, 1.0f32), (strip.right() + 1.0, -1.0)] {
-        let tri = vec![pos2(x, sy), pos2(x - 7.0 * dir, sy - 5.0), pos2(x - 7.0 * dir, sy + 5.0)];
-        ui.painter().add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(160))));
-    }
+    slider_arrows(ui, strip, strip.top() + (1.0 - fz) * strip.height());
     if let Some(p) = sresp.interact_pointer_pos().filter(|_| sresp.dragged() || sresp.clicked()) {
         let z = 1.0 - ((p.y - strip.top()) / strip.height()).clamp(0.0, 1.0);
         let h = match mode.as_str() {
@@ -482,6 +796,14 @@ fn color_field(ui: &mut egui::Ui, f: &mut Map<String, Value>) {
             (_, Some(l)) => set_rgb(f, lab_rgb(l), Keep::Lab(l)),
             _ => set_rgb(f, slider_color(&mode, z, &now), Keep::Nothing),
         }
+    }
+}
+
+/// Photoshop's slider: two white arrowheads with a dark rim pointing in at the value (`y`).
+fn slider_arrows(ui: &egui::Ui, strip: Rect, y: f32) {
+    for (x, dir) in [(strip.left() - 1.0, 1.0f32), (strip.right() + 1.0, -1.0)] {
+        let tri = vec![pos2(x, y), pos2(x - 7.0 * dir, y - 5.0), pos2(x - 7.0 * dir, y + 5.0)];
+        ui.painter().add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(160))));
     }
 }
 
@@ -573,45 +895,53 @@ fn radio(ui: &mut egui::Ui, on: bool, label: &str) -> bool {
     resp.clicked()
 }
 
+/// The H, S, B, R, G, B radios and fields: the picked radio goes to `new_mode`, a typed value to
+/// `edit`.
+fn component_grid(ui: &mut egui::Ui, id: &str, mode: &str, now: &Components, new_mode: &mut Option<&str>, edit: &mut Option<([f32; 3], Keep)>) {
+    let t = Tokens::get(ui.ctx());
+    let &Components { rgb, hsv, .. } = now;
+    egui::Grid::new(id).min_row_height(0.0).num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
+        let vals = [hsv[0], hsv[1] * 100.0, hsv[2] * 100.0, rgb[0] * 255.0, rgb[1] * 255.0, rgb[2] * 255.0];
+        let units = ["°", "%", "%", "", "", ""];
+        let ranges = [0.0..=360.0, 0.0..=100.0, 0.0..=100.0, 0.0..=255.0, 0.0..=255.0, 0.0..=255.0];
+        for i in 0..6 {
+            let (key, label) = MODES[i];
+            if radio(ui, mode == key, label) {
+                *new_mode = Some(key);
+            }
+            ui.label(egui::RichText::new(tl!(&label)).color(t.text_dim));
+            let mut v = vals[i].round();
+            if widgets::value_field(ui, &mut v, ranges[i].clone(), "", 54.0).changed() {
+                let (mut h, mut c) = (hsv, rgb);
+                if i < 3 {
+                    h[i] = if i == 0 { v } else { v / 100.0 };
+                    c = hsv_to_rgb(h[0], h[1], h[2]);
+                    *edit = Some((c, Keep::Hsv(h)));
+                } else {
+                    c[i - 3] = v / 255.0;
+                    *edit = Some((c, Keep::Nothing));
+                }
+            }
+            ui.label(egui::RichText::new(units[i]).color(t.text_faint));
+            ui.end_row();
+            if i == 2 {
+                ui.allocate_exact_size(vec2(0.0, 6.0), Sense::hover());
+                ui.end_row();
+            }
+        }
+    });
+}
+
 /// Component radios and numeric fields: HSB, RGB, Lab, CMYK and hex.
 fn fields(ui: &mut egui::Ui, f: &mut Map<String, Value>, mode: &str, now: &Components) {
     let t = Tokens::get(ui.ctx());
-    let &Components { rgb, hsv, lab, cmyk } = now;
+    let &Components { rgb, lab, cmyk, .. } = now;
     let mut edit: Option<([f32; 3], Keep)> = None;
-    let mut new_mode: Option<&str> = None;
+    let mut new_mode: Option<&'static str> = None;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 22.0;
         ui.vertical(|ui| {
-            egui::Grid::new("cp-hsb-rgb").min_row_height(0.0).num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
-                let vals = [hsv[0], hsv[1] * 100.0, hsv[2] * 100.0, rgb[0] * 255.0, rgb[1] * 255.0, rgb[2] * 255.0];
-                let units = ["°", "%", "%", "", "", ""];
-                let ranges = [0.0..=360.0, 0.0..=100.0, 0.0..=100.0, 0.0..=255.0, 0.0..=255.0, 0.0..=255.0];
-                for i in 0..6 {
-                    let (key, label) = MODES[i];
-                    if radio(ui, mode == key, label) {
-                        new_mode = Some(key);
-                    }
-                    ui.label(egui::RichText::new(tl!(&label)).color(t.text_dim));
-                    let mut v = vals[i].round();
-                    if widgets::value_field(ui, &mut v, ranges[i].clone(), "", 54.0).changed() {
-                        let (mut h, mut c) = (hsv, rgb);
-                        if i < 3 {
-                            h[i] = if i == 0 { v } else { v / 100.0 };
-                            c = hsv_to_rgb(h[0], h[1], h[2]);
-                            edit = Some((c, Keep::Hsv(h)));
-                        } else {
-                            c[i - 3] = v / 255.0;
-                            edit = Some((c, Keep::Nothing));
-                        }
-                    }
-                    ui.label(egui::RichText::new(units[i]).color(t.text_faint));
-                    ui.end_row();
-                    if i == 2 {
-                        ui.allocate_exact_size(vec2(0.0, 6.0), Sense::hover());
-                        ui.end_row();
-                    }
-                }
-            });
+            component_grid(ui, "cp-hsb-rgb", mode, now, &mut new_mode, &mut edit);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -694,6 +1024,15 @@ pub fn confirm(app: &mut PrismApp, f: &Map<String, Value>) -> Result<Value, Stri
         return crate::shape_color_ui::confirm(app, f);
     }
     let target = f.get("__colorPicker").and_then(Value::as_str).unwrap_or("foreground");
+    if is_hdr(f) {
+        // Tool colours are screen colours, above 1 for more than white.
+        let [r, g, b] = linear_of(f).map(prism_color::convert::linear_to_srgb);
+        let done = app.run("tools.setColors", json!({ target: [r, g, b, 1.0] }))?;
+        if target == "foreground" {
+            crate::type_tool::foreground_changed(app);
+        }
+        return Ok(done);
+    }
     let color = f.get("color").and_then(Value::as_str).unwrap_or("#000000");
     if target == "swatch" {
         // The swatch takes it on the next frame ([`serve_swatches`]).
@@ -959,6 +1298,121 @@ mod tests {
         app.ui.close_dialog(about);
         sample_at(&mut app, 25.0, 5.0);
         assert_eq!(dialog_color(&app, id), "#00ff00");
+    }
+}
+
+#[cfg(test)]
+mod hdr_tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use prism_color::convert::{linear_to_srgb, srgb_to_linear};
+
+    use super::*;
+
+    fn linear_app() -> PrismApp {
+        let mut s = prism_engine::Session::new();
+        s.execute("file.new", json!({"width": 40, "height": 20, "depth": 32, "background": "#808080"})).unwrap();
+        PrismApp::new(s, Default::default())
+    }
+
+    fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tol)
+    }
+
+    fn fields(app: &PrismApp) -> Map<String, Value> {
+        app.ui.dialogs.last().unwrap().fields.clone()
+    }
+
+    fn foreground(app: &PrismApp) -> [f32; 3] {
+        let c = app.session.tools.foreground;
+        [c[0], c[1], c[2]]
+    }
+
+    fn set_foreground(app: &mut PrismApp, c: [f32; 3]) {
+        app.run("tools.setColors", json!({"foreground": c})).unwrap();
+    }
+
+    #[test]
+    fn a_32_bit_document_opens_the_picker_with_linear_32_bit_values() {
+        let mut app = linear_app();
+        let values = [0.9451, 0.902, 0.8431];
+        set_foreground(&mut app, values.map(linear_to_srgb));
+        open(&mut app, "foreground");
+        let f = fields(&app);
+        assert!(is_hdr(&f));
+        assert!(close(linear_of(&f), values, 1e-3), "{f:?}");
+        assert_eq!(intensity_of(&f), 0.0);
+        // HSB and RGB show the linear numbers, as Photoshop's 32-bit picker: R 241 G 230 B 215.
+        let base = base_components(&f);
+        assert_eq!(base.rgb.map(|v| (v * 255.0).round()), [241.0, 230.0, 215.0]);
+        assert_eq!((base.hsv[0].round(), (base.hsv[1] * 100.0).round(), (base.hsv[2] * 100.0).round()), (35.0, 11.0, 95.0));
+    }
+
+    #[test]
+    fn a_colour_above_white_opens_as_base_times_intensity() {
+        let mut app = linear_app();
+        set_foreground(&mut app, [linear_to_srgb(4.0), linear_to_srgb(2.0), linear_to_srgb(1.0)]);
+        open(&mut app, "foreground");
+        let f = fields(&app);
+        assert!((intensity_of(&f) - 2.0).abs() < 1e-3, "{f:?}");
+        assert!(close(base_components(&f).rgb, [1.0, 0.5, 0.25], 1.0 / 255.0));
+    }
+
+    #[test]
+    fn intensity_multiplies_linear_light_and_ok_keeps_it() {
+        let mut app = linear_app();
+        set_foreground(&mut app, [linear_to_srgb(0.5); 3]);
+        let id = open(&mut app, "foreground");
+        set_intensity(&mut app.ui.dialog_mut(id).unwrap().fields, 2.0);
+        assert!(close(linear_of(&fields(&app)), [2.0; 3], 1e-3));
+        crate::dialogs::confirm(&mut app, id).unwrap();
+        assert!(close(foreground(&app).map(srgb_to_linear), [2.0; 3], 1e-2), "{:?}", foreground(&app));
+    }
+
+    #[test]
+    fn automation_can_still_set_the_colour_as_hex() {
+        let mut app = linear_app();
+        let id = open(&mut app, "background");
+        app.ui.dialog_mut(id).unwrap().fields.insert("color".into(), json!("#336699"));
+        crate::dialogs::confirm(&mut app, id).unwrap();
+        let c = app.session.tools.background;
+        assert_eq!(hex([c[0], c[1], c[2]]), "#336699");
+    }
+
+    #[test]
+    fn eyedroppers_in_a_32_bit_document_pick_the_screen_colour() {
+        let mut app = linear_app();
+        let grey = [128.0 / 255.0; 3];
+        app.ui.tool = crate::state::Tool::Eyedropper;
+        let ctx = egui::Context::default();
+        let events = json!([{"kind": "down", "x": 5, "y": 5}, {"kind": "up", "x": 5, "y": 5}]);
+        let (req, _rx) = crate::control::ControlRequest::new("ui.pointer", json!({"events": events}));
+        let _ = crate::control::handle(&mut app, &ctx, &req);
+        assert!(close(foreground(&app), grey, 2e-3), "{:?}", foreground(&app));
+        // The open picker samples the same colour, as linear 32-bit values.
+        set_foreground(&mut app, [0.0; 3]);
+        open(&mut app, "foreground");
+        sample_at(&mut app, 5.0, 5.0);
+        assert!(close(linear_of(&fields(&app)), grey.map(srgb_to_linear), 2e-3), "{:?}", fields(&app));
+    }
+
+    #[test]
+    fn the_32_bit_picker_fits_the_minimum_window() {
+        let app = linear_app();
+        let mut h = Harness::builder().with_size(vec2(760.0, 480.0)).build_ui_state(|ui, app| crate::dialogs::show(app, ui.ctx()), app);
+        PrismApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
+        open(h.state_mut(), "foreground");
+        h.run_steps(4);
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(760.0, 480.0));
+        for label in ["OK", "Cancel", "Add to Swatches", "Intensity:", "32-bit Values"] {
+            assert!(screen.contains_rect(h.get_by_label(label).rect()), "{label} fits: {:?}", h.get_by_label(label).rect());
+        }
+        for node in h.query_all_by_role(egui::accesskit::Role::SpinButton) {
+            assert!(screen.contains_rect(node.rect()), "{:?}", node.rect());
+        }
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        assert!(h.state().ui.dialogs.is_empty());
     }
 }
 

@@ -18,6 +18,7 @@ use std::sync::Arc;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use prism_compose::gradient_fill as gf;
 use prism_doc::{Document, Fill, GradientStyle, Layer, LayerContent, LayerId};
+use prism_engine::depth_cmds;
 use prism_engine::gradient_fill_cmds as cmds;
 use serde_json::{Value, json};
 
@@ -110,7 +111,13 @@ fn fill_of(l: &Layer) -> Option<&Fill> {
 /// The fill an in-progress edit shows (`None` when it can't apply, e.g. a stale index).
 fn edited_fill(app: &PrismApp, layer: &Layer, canvas: Rect32, cmd: &str, p: &Value) -> Option<Fill> {
     let f = fill_of(layer)?;
-    let (fg, bg) = (app.session.tools.foreground, app.session.tools.background);
+    // The preview writes the layer directly: give it colours as a linear document stores them.
+    let doc = &app.session.active()?.doc;
+    let (mut fg, mut bg) = (app.session.tools.foreground, app.session.tools.background);
+    if depth_cmds::is_linear(doc) {
+        (fg, bg) = (depth_cmds::decode(fg), depth_cmds::decode(bg));
+    }
+    let p = &depth_cmds::doc_params(doc, p);
     match cmd {
         cmds::SET => cmds::apply_set(layer, f, canvas, p, fg, bg).ok(),
         cmds::STOP => cmds::apply_stop(f, p, fg, bg).ok(),
@@ -401,7 +408,7 @@ pub fn edit_stop_color(app: &mut PrismApp, layer: LayerId, i: usize) {
     crate::color_picker_ui::open_for_command(
         app,
         "Color Picker (Stop Color)",
-        c.to_rgb(),
+        depth_cmds::screen_color(&st.doc, *c).to_rgb(),
         cmds::STOP,
         json!({"layer": layer.0, "action": "color", "index": i}),
     );
@@ -509,7 +516,8 @@ pub fn draw_overlay(app: &PrismApp, painter: &egui::Painter, xf: &ViewXform) {
         return;
     }
     let Some((fill, frame, grabbed)) = shown_fill(app) else { return };
-    let Some(w) = Widget::new(&fill, frame) else { return };
+    let Some(st) = app.session.active() else { return };
+    let Some(w) = Widget::new(&depth_cmds::screen_fill(&st.doc, &fill), frame) else { return };
     // What a drag holds, else the control last clicked.
     let grabbed = match &app.gradient.drag {
         None => selected(app),
@@ -852,8 +860,9 @@ fn stops_editor(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
     // The ramp being shown (with a pending drag's edit applied).
     let pending = app.gradient.panel.clone().filter(|(l, ..)| *l == id);
     let shown = pending.as_ref().and_then(|(_, cmd, p)| edited_fill(app, layer, Rect32::new(0, 0, 1, 1), cmd, p)).unwrap_or_else(|| f.clone());
+    let Some(doc) = app.session.active().map(|s| s.doc.clone()) else { return };
     if let Some(ramp) = gf::Ramp::new(&shown) {
-        paint_ramp(ui.painter(), bar, |u| ramp.sample(u));
+        paint_ramp(ui.painter(), bar, |u| depth_cmds::screen(&doc, ramp.sample(u)));
     }
     ui.painter().rect_stroke(bar, 0.0, Stroke::new(1.0, t.field_border), StrokeKind::Outside);
     let (ss, os, mids) = match &shown {
@@ -881,7 +890,7 @@ fn stops_editor(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             body,
             1.0,
             c32({
-                let r = c.to_rgb();
+                let r = depth_cmds::screen_color(&doc, *c).to_rgb();
                 [r[0], r[1], r[2], 1.0]
             }),
         );

@@ -84,7 +84,7 @@ pub(crate) fn open(app: &mut PrismApp) -> Result<u64, String> {
         Some(Fill::Solid(c)) => c,
         _ => Color::rgba(fg[0], fg[1], fg[2], fg[3]),
     };
-    let rgb = color.to_rgb();
+    let rgb = prism_engine::depth_cmds::screen_color(&st.doc, color).to_rgb();
     if !rgb.iter().chain([color.alpha].iter()).all(|v| v.is_finite()) || !(0.0..=1.0).contains(&color.alpha) {
         return Err("the shape has an invalid fill colour".into());
     }
@@ -159,7 +159,11 @@ pub(crate) fn display_doc(app: &mut PrismApp, index: usize) -> Option<(Arc<Docum
     }
     let mut shown = (*edit.document).clone();
     let LayerContent::Shape(mut shape) = shown.layer(edit.layer)?.content.clone() else { return None };
-    shape.fill = Some(Fill::Solid(Color::rgba(rgb[0], rgb[1], rgb[2], edit.alpha)));
+    let mut fill = [rgb[0], rgb[1], rgb[2], edit.alpha];
+    if prism_engine::depth_cmds::is_linear(&edit.document) {
+        fill = prism_engine::depth_cmds::decode(fill);
+    }
+    shape.fill = Some(Fill::Solid(Color::rgba(fill[0], fill[1], fill[2], fill[3])));
     prism_engine::vector_cmds::refresh_shape(&shown, &mut shape);
     shown.layer_mut(edit.layer)?.content = LayerContent::Shape(shape);
     let before = prism_compose::change_bounds(edit.document.layer(edit.layer)?, shown.bounds()).unwrap_or(shown.bounds());

@@ -209,12 +209,16 @@ pub fn has_dialog(command: &str) -> bool {
         && prism_engine::commands::find(command).is_some_and(|c| !parse_spec(c.params).is_empty())
 }
 
+/// Marks a form made from a command's parameter spec.
+pub(crate) const PARAMETERS: &str = "__parameters";
+
 pub fn open(app: &mut PrismApp, command: &str) -> Option<u64> {
     let spec = prism_engine::commands::find(command)?;
     let mut fields = Map::new();
     fields.insert("__command".into(), json!(command));
     fields.insert("__label".into(), json!(spec.label));
     fields.insert("__filter".into(), json!(true));
+    fields.insert(PARAMETERS.into(), json!(true));
     if command.starts_with("filter.") || PREVIEWED.contains(&command) {
         fields.insert("__preview".into(), json!(true));
     }
@@ -266,6 +270,7 @@ pub fn open_with_spec(app: &mut PrismApp, command: &str, label: &str, spec: &str
     fields.insert("__command".into(), json!(command));
     fields.insert("__label".into(), json!(label));
     fields.insert("__filter".into(), json!(true));
+    fields.insert(PARAMETERS.into(), json!(true));
     fields.insert("__preview".into(), json!(true));
     fields.insert("__spec".into(), json!(spec));
     for p in parse_spec(spec) {

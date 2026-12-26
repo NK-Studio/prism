@@ -57,6 +57,7 @@ pub mod csp_library_ui;
 pub mod csp_tool_property;
 pub mod csp_tools;
 pub mod cursor_pack;
+pub mod depth_ui;
 pub mod dialogs;
 pub mod direct_select;
 pub mod discard_ui;
@@ -117,6 +118,7 @@ pub mod move_hover;
 pub mod move_mods;
 pub mod move_ui;
 mod native_dialogs;
+pub mod native_list;
 pub mod native_menu;
 pub mod native_popup;
 mod neural_ui;
@@ -377,6 +379,9 @@ pub struct Services {
     /// Shows a menu bar menu as a native popup menu (desktop Windows; see `native_popup`).
     /// Without one, the menus are drawn in the window.
     pub popup_menu: Option<native_popup::PopupMenuFn>,
+    /// Shows a dialog window's dropdown as a native popup menu (desktop macOS and Windows; see
+    /// `native_list`). Without one, the list is drawn in the window.
+    pub popup_list: Option<native_list::PopupListFn>,
     /// Ends the app once leaving is settled (nothing unsaved, or the prompt answered), instead of
     /// letting eframe close the window. macOS: `-[NSApplication terminate:]`. Closing the window
     /// while AppKit's run loop is still going crashes or hangs Touch Bar Macs (#1575, #1458).
@@ -454,7 +459,8 @@ pub struct PrismApp {
     /// `--screenshot <file.png>`: save the window after the first frames and quit.
     pub exit_screenshot: Option<exit_screenshot::ExitScreenshot>,
     control_rx: Option<Receiver<ControlRequest>>,
-    pending_screenshots: Vec<(u64, Option<String>, Sender<ControlResponse>)>,
+    /// Screenshots not yet answered: (token, path, reply, when to give up on the capture).
+    pending_screenshots: Vec<(u64, Option<String>, Sender<ControlResponse>, std::time::Instant)>,
     /// Screenshots not yet requested from the viewport: (token, earliest time in ms, frames seen).
     queued_screenshots: Vec<(u64, f64, u32, egui::ViewportId)>,
     /// Control replies waiting for queued synthetic input to be processed.
@@ -1186,11 +1192,27 @@ impl PrismApp {
                         0,
                         dialog.map(native_dialogs::viewport).unwrap_or_else(|| doc_windows::viewport(window)),
                     ));
-                    self.pending_screenshots.push((token, path, reply));
+                    let expiry = std::time::Instant::now() + SCREENSHOT_TIMEOUT;
+                    let expiry = req.deadline.map_or(expiry, |deadline| deadline.min(expiry));
+                    self.pending_screenshots.push((token, path, reply, expiry));
                 }
             }
         }
         self.control_rx = Some(rx);
+    }
+
+    /// Answer and forget the screenshots whose capture is overdue: a window that isn't on screen
+    /// never delivers one.
+    fn expire_screenshots(&mut self) {
+        let now = std::time::Instant::now();
+        self.pending_screenshots.retain(|(token, _, reply, expiry)| {
+            if now < *expiry {
+                return true;
+            }
+            self.queued_screenshots.retain(|(queued, ..)| queued != token);
+            let _ = reply.send(serde_json::json!({"ok": false, "error": "screenshot timed out: the window delivered no capture (is it on screen?)"}));
+            false
+        });
     }
 
     fn issue_screenshots(&mut self, ctx: &egui::Context) {
@@ -1224,14 +1246,23 @@ impl PrismApp {
                 .collect()
         });
         for (token, image) in events {
-            if let Some(i) = self.pending_screenshots.iter().position(|(t, _, _)| *t == token) {
-                let (_, path, reply) = self.pending_screenshots.remove(i);
+            if let Some(i) = self.pending_screenshots.iter().position(|(t, ..)| *t == token) {
+                let (_, path, reply, _) = self.pending_screenshots.remove(i);
                 let r = control::save_screenshot(self, &image, path.as_deref());
                 let _ = reply.send(r);
             }
         }
     }
 }
+
+/// How long `ui.screenshot` waits for its capture: well inside the control server's own 60 s, so
+/// the caller gets the reason.
+const SCREENSHOT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How often to draw while a capture is due (the GPU reads it back while later frames are drawn).
+/// Keep it well above one frame: egui subtracts a frame's time from the delay, so 16 ms means
+/// "now", and the app redraws without pause.
+const SCREENSHOT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl eframe::App for PrismApp {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -1266,6 +1297,8 @@ impl eframe::App for PrismApp {
         native_menu::run(self, ctx);
         // A menu title pressed two frames ago opens its native popup (it blocks until closed).
         native_popup::perform(self, ctx);
+        // A dialog's dropdown asked for its native menu.
+        native_list::perform(self.services.popup_list.as_mut(), ctx);
         if self.ui.text_edit.is_some() && !self.ui.tool.is_type() {
             type_tool::commit(self);
         }
@@ -1274,6 +1307,7 @@ impl eframe::App for PrismApp {
         }
         transform_tool::end_if_left(self);
         self.collect_screenshots(ctx);
+        self.expire_screenshots();
         self.issue_screenshots(ctx);
         exit_screenshot::tick(self, ctx);
         prefs_ui::tick(self, ctx);
@@ -1307,7 +1341,7 @@ impl eframe::App for PrismApp {
         // The control transport wakes the UI on arrival (ctx.request_repaint); only poll while a
         // screenshot is pending. (Polling every 50 ms here made idle apps render at 20 fps.)
         if !self.pending_screenshots.is_empty() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            ctx.request_repaint_after(SCREENSHOT_POLL);
         }
         self.poll_file_dialog(ctx, Some(frame));
         discard_ui::restore_host(self, ctx);
@@ -1613,21 +1647,16 @@ impl PrismApp {
     pub fn layer_thumb(&mut self, ctx: &egui::Context, doc: &Document, layer: &prism_doc::Layer) -> egui::TextureId {
         // Key by content, not document revision: COW tiles change pointer only when their pixels
         // change, so unrelated edits (e.g. painting another layer) don't rebuild this thumbnail.
-        let rev = layer.surface().map_or(0, surface_fingerprint) ^ (doc.size.width as u64) << 40;
+        // A linear 32-bit document shows the same pixels differently, so it keys apart.
+        let linear = prism_engine::depth_cmds::is_linear(doc);
+        let rev = layer.surface().map_or(0, surface_fingerprint) ^ (doc.size.width as u64) << 40 ^ u64::from(linear);
         let key = (layer.id, mask_thumbs_ui::THUMB_LAYER);
         if let Some((r, tex)) = self.thumbs.get(&key)
             && *r == rev
         {
             return tex.id();
         }
-        let mut px = [0.0f32; 8];
-        let img = thumb_image(doc, 64, |x, y| {
-            let Some(s) = layer.surface() else { return [0.0; 4] };
-            let n = s.channels();
-            s.read_pixel(x, y, &mut px[..n]);
-            prism_raster::to_rgba(&s.format(), &px[..n])
-        });
-        self.store_thumb(ctx, key, rev, img)
+        self.store_thumb(ctx, key, rev, layer_thumb_image(doc, layer))
     }
 
     pub fn mask_thumb(&mut self, ctx: &egui::Context, doc: &Document, id: prism_doc::LayerId, mask: &prism_doc::LayerMask) -> egui::TextureId {
@@ -1671,6 +1700,17 @@ pub fn surface_fingerprint(s: &prism_raster::Surface) -> u64 {
         h = (h ^ p ^ ((c.tx as u64) << 32 | c.ty as u32 as u64)).wrapping_mul(0x100_0000_01b3);
     }
     h
+}
+
+/// The Layers panel's thumbnail pixels of a layer with a surface, as screen colours.
+fn layer_thumb_image(doc: &Document, layer: &prism_doc::Layer) -> egui::ColorImage {
+    let mut px = [0.0f32; 8];
+    thumb_image(doc, 64, |x, y| {
+        let Some(s) = layer.surface() else { return [0.0; 4] };
+        let n = s.channels();
+        s.read_pixel(x, y, &mut px[..n]);
+        prism_engine::depth_cmds::screen(doc, prism_raster::to_rgba(&s.format(), &px[..n]))
+    })
 }
 
 /// Square thumbnail of the canvas area, letterboxed, sampling `f(x, y)` in document space.
@@ -1763,7 +1803,7 @@ impl PrismApp {
         // identity against address reuse without retaining the document's pixel data.
         let snapshot = std::sync::Arc::downgrade(&doc);
         if !matches!(&self.channel_thumbs, Some((d, old, _)) if *d == id && old.ptr_eq(&snapshot)) {
-            let comp = prism_compose::thumbnail(&doc, 56);
+            let comp = prism_engine::depth_cmds::display_thumbnail(&doc, 56);
             let (w, h) = (comp.width as usize, comp.height as usize);
             let side = w.max(h);
             let make = |f: &dyn Fn(&[u8]) -> egui::Color32, name: &str| {
@@ -1888,6 +1928,15 @@ impl PrismApp {
         true
     }
 }
+
+#[cfg(test)]
+mod dialog_window_tests;
+
+#[cfg(test)]
+mod native_list_tests;
+
+#[cfg(test)]
+mod screenshot_timeout_tests;
 
 #[cfg(test)]
 mod input_tests;

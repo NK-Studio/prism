@@ -289,10 +289,23 @@ pub fn new_layer(s: &Session, doc: &Document, p: &Value) -> Result<Layer> {
     let from = point(CMD, p, "from")?.ok_or_else(|| bad(CMD, "missing `from` [x, y]"))?;
     let to = point(CMD, p, "to")?.ok_or_else(|| bad(CMD, "missing `to` [x, y]"))?;
     let style = style_param(CMD, p)?.unwrap_or_default();
-    let g = preset_param(s, p, CMD)?;
-    let (stops, opacity_stops) = g.fill_stops(s.tools.foreground, s.tools.background);
+    let mut g = preset_param(s, p, CMD)?;
+    let (mut fg, mut bg) = (s.tools.foreground, s.tools.background);
+    // A linear document stores linear light. The dispatch decodes the tool colours and `stops`
+    // it is given; library colours, and the canvas's live preview, are decoded here.
+    if crate::depth_cmds::is_linear(doc) {
+        let library = p.get("gradient").is_some() || p.get("stops").is_none();
+        if library || !s.inked {
+            g = g.linear();
+        }
+        if !s.inked {
+            (fg, bg) = (crate::depth_cmds::decode(fg), crate::depth_cmds::decode(bg));
+        }
+    }
+    let (stops, opacity_stops) = g.fill_stops(fg, bg);
     let reverse = p.get("reverse").and_then(Value::as_bool).unwrap_or(false);
-    let dither = p.get("dither").and_then(Value::as_bool).unwrap_or(true);
+    // A float document has no banding to hide, and a step of noise in linear light is grain.
+    let dither = doc.depth != prism_color::SampleType::F32 && p.get("dither").and_then(Value::as_bool).unwrap_or(true);
     let opacity = num(p, "opacity").unwrap_or(100.0).clamp(0.0, 100.0) / 100.0;
     let blend = match p.get("mode").and_then(Value::as_str) {
         None | Some("") => prism_color::BlendMode::Normal,

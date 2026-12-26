@@ -136,7 +136,7 @@ fn defaults(kind: &str, app: &crate::PrismApp) -> Value {
             json!({"shadowAmount": 35, "shadowTone": 50, "shadowRadius": 30, "highlightAmount": 0, "highlightTone": 50, "highlightRadius": 30, "color": 20, "midtone": 0, "blackClip": 0.01, "whiteClip": 0.01})
         }
         "hdrToning" => {
-            json!({"radius": 30, "strength": 0.5, "gamma": 1, "exposure": 0, "detail": 30, "shadow": 0, "highlight": 0, "vibrance": 0, "saturation": 20})
+            json!({"radius": 23, "strength": 0.52, "smoothEdges": false, "gamma": 1, "exposure": 0, "detail": 30, "shadow": 0, "highlight": 0, "vibrance": 0, "saturation": 20})
         }
         "matchColor" => {
             json!({"luminance": 100, "intensity": 100, "fade": 0, "neutralize": false, "useSelectionInSource": false, "useSelectionInTarget": false})
@@ -172,7 +172,7 @@ fn row(ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeInclusi
 }
 
 /// A classic-dialog row: right-aligned label, slider, field (Shadows/Highlights, HDR Toning).
-fn classic_row(ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeInclusive<f32>, step: f32, unit: &str) -> bool {
+pub(crate) fn classic_row(ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeInclusive<f32>, step: f32, unit: &str) -> bool {
     let before = *x;
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(vec2(88.0, 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -566,14 +566,19 @@ fn shadows_highlights(ui: &mut egui::Ui, v: &mut Value) -> bool {
 /// (Radius, Strength), Tone and Detail (Gamma, Exposure, Detail), Advanced (Shadow, Highlight,
 /// Vibrance, Saturation) and Toning Curve and Histogram (collapsed).
 fn hdr_toning(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> bool {
-    let mut changed = false;
-    let mem = crate::adjust_dialog::editor_mem("hdrToning");
     ui.horizontal(|ui| {
         ui.label(format!("{}:", label("Method")));
         let mut m = 0usize;
         widgets::dropdown(ui, "pshdr-method", &mut m, &[(0usize, label("Local Adaptation"))], 160.0);
     });
     ui.add_space(4.0);
+    hdr_toning_groups(app, ui, v)
+}
+
+/// Local Adaptation's collapsible groups, shared with the 32-bit conversion window (`depth_ui`).
+pub(crate) fn hdr_toning_groups(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> bool {
+    let mut changed = false;
+    let mem = crate::adjust_dialog::editor_mem("hdrToning");
     let section = |ui: &mut egui::Ui, id: &str, title: &str, open_default: bool, add: &mut dyn FnMut(&mut egui::Ui)| {
         egui::CollapsingHeader::new(title).id_salt(mem.with(id)).default_open(open_default).show(ui, |ui| add(ui));
     };
@@ -586,8 +591,13 @@ fn hdr_toning(app: &mut crate::PrismApp, ui: &mut egui::Ui, v: &mut Value) -> bo
         c
     };
     section(ui, "edge", label("Edge Glow"), true, &mut |ui| {
-        changed |= num_row(ui, v, "radius", label("Radius:"), 30.0, 1.0..=500.0, 1.0, "px");
-        changed |= num_row(ui, v, "strength", label("Strength:"), 0.5, 0.1..=4.0, 0.01, "");
+        changed |= num_row(ui, v, "radius", label("Radius:"), 23.0, 1.0..=500.0, 1.0, "px");
+        changed |= num_row(ui, v, "strength", label("Strength:"), 0.52, 0.1..=4.0, 0.01, "");
+        let mut smooth = v.get("smoothEdges").and_then(Value::as_bool).unwrap_or(false);
+        if widgets::checkbox(ui, &mut smooth, label("Smooth Edges")).changed() {
+            v["smoothEdges"] = json!(smooth);
+            changed = true;
+        }
     });
     section(ui, "tone", label("Tone and Detail"), true, &mut |ui| {
         changed |= num_row(ui, v, "gamma", label("Gamma:"), 1.0, 0.1..=2.0, 0.01, "");

@@ -119,6 +119,8 @@ fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
     let blend = p.get("mode").and_then(Value::as_str).and_then(blend_from_str).unwrap_or(prism_color::BlendMode::Normal);
     let dither = b(p, "dither", true); // Photoshop dithers gradients by default (reduces banding).
     s.edit("Gradient", |doc, active| {
+        // A float document has nothing to dither away (see `gradient_fill_cmds::new_layer`).
+        let dither = dither && doc.depth != prism_color::SampleType::F32;
         let sel = doc.selection.clone();
         let area = sel.as_ref().map(|m| m.content_bounds()).filter(|r| !r.is_empty()).unwrap_or_else(|| doc.bounds()).intersect(&doc.bounds());
         let (surf, lock) = crate::channel_cmds::target_surface(doc, *active, p)?;

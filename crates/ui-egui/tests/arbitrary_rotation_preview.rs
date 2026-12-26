@@ -57,6 +57,20 @@ fn angle(h: &mut Harness, id: u64, value: f64) {
     control(h, "ui.dialog.set", json!({"dialog":id,"field":"angle","value":value}));
 }
 
+/// Drag the dialog by its title to the top-right corner: headless it is drawn over the canvas, and
+/// left in the middle it hides the image's top edge.
+fn move_aside(h: &mut Harness) {
+    let from = h.get_by_label("Arbitrary").rect().center();
+    h.hover_at(from);
+    h.drag_at(from);
+    h.run_steps(2);
+    let to = from + egui::vec2(800.0, -600.0);
+    h.hover_at(to);
+    h.run_steps(2);
+    h.drop_at(to);
+    h.run_steps(3);
+}
+
 /// Count blue canvas pixels and their vertical extent, excluding every modal's actual rectangle.
 fn blue(h: &mut Harness, name: &str) -> (usize, u32, u32) {
     h.run_steps(3);
@@ -98,6 +112,7 @@ fn size_changing_rotation_preview_is_visible_and_preserves_the_panned_center() {
         setup(&mut h, width, height, zoom, center);
         assert_eq!(prism_ui_egui::proxy::factor(&h.state().session.active().unwrap().doc), factor);
         let id = open(&mut h);
+        move_aside(&mut h);
         let source = blue(&mut h, &format!("{width}x{height}-{degrees}-zero")).0;
         assert!(source > 5_000, "the unrotated blue image must be visible outside the dialog");
         angle(&mut h, id, degrees);

@@ -557,6 +557,14 @@ pub fn open(app: &mut PrismApp, select: Option<&str>) -> Option<u64> {
     let light = st.doc.global_light.angle;
     let mode = st.doc.mode;
     let mut f = initial_fields(&layer, select, light);
+    // A 32-bit linear document's effect colours are shown (and written back) as screen colours;
+    // each effect's snapshot (`fx`) keeps the stored values.
+    for (i, e) in layer.effects.items.iter().enumerate() {
+        let shown = values_of(&prism_engine::depth_cmds::screen_model(&st.doc, e), light);
+        if let Some(entry) = f.get_mut("effects").and_then(|a| a.get_mut(i)) {
+            entry["params"] = shown;
+        }
+    }
     // Channels and Blend If list the document's own colour channels.
     set_blending_fields(&mut f, &layer, mode);
     f.insert("patternList".into(), pattern_list(app));

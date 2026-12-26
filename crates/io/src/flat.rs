@@ -308,6 +308,11 @@ pub fn export_flat(doc: &Document, format: Format, opts: &ExportOptions) -> Resu
         if let Some(linear) = convert_rgb(&img, Builtin::LinearSrgb.profile(), Intent::RelativeColorimetric, false, CSample::F32)? {
             img = linear;
         }
+    } else if format != Format::Tiff && img.sample_type() == CSample::F32 && linear_tagged(&img) {
+        // A 32-bit linear document in an 8/16-bit file: viewers and game engines read the numbers
+        // as screen colours whatever profile is embedded (TIFF keeps the 32-bit linear data).
+        img = encode_srgb(&img)?;
+        warnings.push(format!("linear 32-bit colours converted to sRGB for {format:?}"));
     } else if !format.caps().icc {
         // Untagged files read back as sRGB: convert to it (as Quick Export does) rather than
         // write values that only mean something under the dropped profile.
@@ -363,6 +368,36 @@ fn matte_over_white(img: &Image) -> Result<Image, IoError> {
         }
         out
     })
+}
+
+/// Does the image carry a profile with linear tone curves (a 32-bit linear document)?
+fn linear_tagged(img: &Image) -> bool {
+    use prism_cms::{ColorSpace, Curve, Profile};
+    let Some(p) = img.icc.as_ref().and_then(|b| Profile::parse(b).ok()) else { return false };
+    match p.color_space {
+        ColorSpace::Rgb => img.layout().is_rgb() && p.trc.as_ref().is_some_and(|t| t.iter().all(Curve::is_identity)),
+        ColorSpace::Gray => !img.layout().is_rgb() && !img.layout().is_cmyk() && p.gray_trc.as_ref().is_some_and(Curve::is_identity),
+        _ => false,
+    }
+}
+
+/// A linear-light image as untagged sRGB.
+fn encode_srgb(img: &Image) -> Result<Image, IoError> {
+    if img.layout().is_rgb() {
+        let srgb = prism_cms::Builtin::Srgb.profile();
+        if let Some(out) = convert_rgb(img, srgb, prism_cms::Intent::RelativeColorimetric, true, img.sample_type())? {
+            return Ok(out);
+        }
+    }
+    let layout = img.layout();
+    let (stride, color) = (layout.channels(), layout.color_channels());
+    let out = map_bands(img, layout, img.sample_type(), |mut vals| {
+        for px in vals.chunks_exact_mut(stride.max(1)) {
+            px.iter_mut().take(color).for_each(|v| *v = prism_color::convert::linear_to_srgb(*v));
+        }
+        vals
+    })?;
+    Ok(out.with_icc(None))
 }
 
 /// RGB pixels converted from their profile (sRGB when untagged) to `dst`, unclamped, untagged and

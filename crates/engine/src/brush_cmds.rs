@@ -248,8 +248,12 @@ pub fn resolve_brush(s: &Session, p: &Value, cmd: &str) -> Result<BrushSettings>
     if let Some(v) = num(p, "smoothing") {
         b.smoothing.amount = v.clamp(0.0, 1.0);
     }
-    b.color = color(p.get("color"), s.tools.foreground);
-    b.background = s.tools.background;
+    // Decoded here too: live strokes resolve outside command dispatch. A mask or channel takes
+    // coverage as it is.
+    let coverage = crate::channel_cmds::target_of(p) != crate::channel_cmds::Target::Pixels || is_mask_target(p);
+    let ink = |c: [f32; 4]| if coverage { c } else { s.ink(c) };
+    b.color = ink(color(p.get("color"), s.tools.foreground));
+    b.background = ink(s.tools.background);
     // A CSP brush in Erase mode erases with any tool.
     b.erase = flag(p, "erase", false) || b.csp_erase;
     b.seed = match p.get("seed").and_then(Value::as_u64) {
@@ -542,9 +546,10 @@ impl LiveStroke {
         let mut doc = (*s.active().ok_or(EngineError::NoDocument)?.doc).clone();
         let sel = doc.selection.clone();
         let (surf, lock) = crate::channel_cmds::target_surface(&mut doc, layer, p)?;
-        erase_locked(&mut brush, lock, s.tools.background);
+        let bg = brush.background;
+        erase_locked(&mut brush, lock, bg);
         if pencil && flag(p, "autoErase", false) {
-            apply_auto_erase(&mut brush, surf, pts.first(), fg, s.tools.background);
+            apply_auto_erase(&mut brush, surf, pts.first(), fg, bg);
         }
         let renderer = stroke_renderer(&brush, surf, zoom, ppp, photoshop).with_mixing_source(surf);
         let mirror =

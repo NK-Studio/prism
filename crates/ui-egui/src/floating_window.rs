@@ -140,6 +140,7 @@ fn show_impl(
             instant(&child);
         }
         app.collect_screenshots(&child);
+        crate::native_list::allow(&child, app.services.popup_list.is_some() && !app.automation_input);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |_| {});
         if child.input(|i| i.viewport().close_requested()) {
             child.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -192,6 +193,37 @@ pub fn drag_window(ctx: &egui::Context, title: &egui::Response) {
     if title.drag_started_by(egui::PointerButton::Primary) {
         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
+}
+
+/// The title row of a dialog window without the system's title bar (off macOS, and headless): the
+/// name centred over a hairline, with Close at the right off macOS. Returns the row, which drags
+/// the window, and whether Close was clicked.
+pub fn title_row(ui: &mut egui::Ui, title: &str, id: egui::Id) -> (egui::Response, bool) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let (bar, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::hover());
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), crate::theme::semibold(13.0), t.text);
+    ui.painter().galley(bar.center() - galley.size() / 2.0, galley, t.text);
+    // Painted text: name the row, so tests and agents find the dialog by its title.
+    let drag = ui.interact(bar, id.with("title"), egui::Sense::drag());
+    drag.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
+    let mut close = false;
+    if !cfg!(target_os = "macos") {
+        // The same answer as Cancel (no accessibility name of its own, so it never doubles it).
+        let r = egui::Rect::from_center_size(egui::pos2(bar.right() - 14.0, bar.center().y), egui::vec2(28.0, 20.0));
+        let hit = ui.interact(r, id.with("close"), egui::Sense::click());
+        if hit.hovered() {
+            ui.painter().rect_filled(r, t.radius_sm, t.hover);
+        }
+        let (c, s) = (r.center(), 4.5);
+        let ink = egui::Stroke::new(1.3, if hit.hovered() { t.text } else { t.text_dim });
+        ui.painter().line_segment([c + egui::vec2(-s, -s), c + egui::vec2(s, s)], ink);
+        ui.painter().line_segment([c + egui::vec2(-s, s), c + egui::vec2(s, -s)], ink);
+        close = hit.clicked();
+    }
+    ui.add_space(4.0);
+    crate::widgets::hairline(ui);
+    ui.add_space(10.0);
+    (drag, close)
 }
 
 /// While a floating modal owns the app, a window behind it takes no pointer or keyboard input:

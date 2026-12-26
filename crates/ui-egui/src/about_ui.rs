@@ -52,7 +52,8 @@ fn font(size: f32, family: &str) -> egui::FontId {
 }
 
 pub(crate) fn compact(ctx: &egui::Context) -> bool {
-    ctx.content_rect().width() < 900.0 || ctx.content_rect().height() < 700.0
+    let room = crate::dialogs::room(ctx);
+    room.x < 900.0 || room.y < 700.0
 }
 
 pub(crate) fn margins(ctx: &egui::Context) -> egui::Margin {
@@ -60,7 +61,7 @@ pub(crate) fn margins(ctx: &egui::Context) -> egui::Margin {
 }
 
 pub(crate) fn width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 48.0 - f32::from(margins(ctx).left) * 2.0).clamp(240.0, 636.0)
+    (crate::dialogs::room(ctx).x - 48.0 - f32::from(margins(ctx).left) * 2.0).clamp(240.0, 636.0)
 }
 
 pub(crate) fn header(ui: &mut egui::Ui) -> Rect {
@@ -132,7 +133,7 @@ pub(crate) fn body(ui: &mut egui::Ui) {
     let budget = if small { 251.0 } else { 355.0 };
     egui::ScrollArea::vertical()
         .id_salt("prism-about-philosophy")
-        .max_height((ui.ctx().content_rect().height() - budget).max(40.0))
+        .max_height((crate::dialogs::room(ui.ctx()).y - budget).max(40.0))
         .min_scrolled_height(0.0)
         .auto_shrink([false, true])
         .show(ui, |ui| {

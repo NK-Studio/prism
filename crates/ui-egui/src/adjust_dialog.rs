@@ -88,7 +88,7 @@ pub fn picker_armed(app: &PrismApp) -> bool {
 pub fn sample_at(app: &mut PrismApp, x: f64, y: f64) -> bool {
     // Replace Color's eyedropper: the sample becomes the colour.
     if let Some(id) = app.ui.dialogs.last().filter(|d| d.fields.get(crate::adjust_ps_more::RC_PICKER).and_then(Value::as_str) == Some("sample")).map(|d| d.id) {
-        if let Some(c) = crate::canvas::composite_color(app, x, y)
+        if let Some(c) = crate::canvas::screen_color(app, x, y)
             && let Some(d) = app.ui.dialog_mut(id)
         {
             d.fields.insert("color".into(), json!(prism_engine::adjust_params::hex(c)));

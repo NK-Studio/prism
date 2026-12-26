@@ -450,7 +450,7 @@ pub(crate) fn eyedropper_ring_colors(app: &mut PrismApp, x: f64, y: f64) -> (Col
     let picked = if press.is_some_and(|p| p.background) { tools.background } else { tools.foreground };
     let picked = [picked[0], picked[1], picked[2]];
     let current = press.map_or(picked, |p| p.replaced);
-    let new = composite_color(app, x, y).unwrap_or(picked);
+    let new = screen_color(app, x, y).unwrap_or(picked);
     (display_color(new), display_color(current))
 }
 
@@ -1313,10 +1313,11 @@ fn ensure_filter_preview(app: &mut PrismApp, idx: usize) -> Option<(u32, u64, [u
         if let Some(r) = &result {
             let buf = prism_compose::flatten(r);
             let t1 = crate::gpu_canvas::now_ms();
-            let (display, _) = canvas_display(app, &doc, None);
+            // The result's own profile: a mode change (32 bits to 8) is stored differently.
+            let (display, _) = canvas_display(app, r, None);
             // Headless/CPU tests can still inspect the computed preview without a GPU texture.
             if let Some(gpu) = app.gpu.as_ref() {
-                gpu.upload_buffer_full(key, &texture_buffer(display.as_deref(), &buf), doc.depth);
+                gpu.upload_buffer_full(key, &texture_buffer(display.as_deref(), &buf), r.depth);
             }
             app.perf.record("filter-preview", r.size.area(), t1 - t0, crate::gpu_canvas::now_ms() - t1);
         }
@@ -3474,14 +3475,22 @@ fn alt_eyedropper(app: &mut PrismApp, ev: ToolEvent, mods: egui::Modifiers) -> b
 }
 
 fn sample_eyedropper(app: &mut PrismApp, x: f64, y: f64, mods: egui::Modifiers) {
-    if let Some([r, g, b]) = composite_color(app, x, y) {
+    if let Some([r, g, b]) = screen_color(app, x, y) {
         let key = if mods.alt { "background" } else { "foreground" };
         let _ = app.run("tools.setColors", json!({ key: [r, g, b, 1.0] }));
     }
 }
 
-/// The active document's composite colour at document point (x, y): what the Eyedropper picks.
-/// `None` off the image or over transparency.
+/// [`composite_color`] as a screen colour (a linear 32-bit document's values encoded): what the
+/// Eyedropper picks and what colour parameters take.
+pub(crate) fn screen_color(app: &mut PrismApp, x: f64, y: f64) -> Option<[f32; 3]> {
+    let [r, g, b] = composite_color(app, x, y)?;
+    let [r, g, b, _] = prism_engine::depth_cmds::screen(&app.session.active()?.doc, [r, g, b, 1.0]);
+    Some([r, g, b])
+}
+
+/// The active document's composite value at document point (x, y). `None` off the image or over
+/// transparency.
 pub(crate) fn composite_color(app: &mut PrismApp, x: f64, y: f64) -> Option<[f32; 3]> {
     if !(x.is_finite() && y.is_finite()) {
         return None;

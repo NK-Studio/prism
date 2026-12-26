@@ -223,6 +223,25 @@ fn has_extension(name: &str, expected: &str) -> bool {
     name.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).is_some_and(|(base, ext)| !base.is_empty() && ext.eq_ignore_ascii_case(expected))
 }
 
+/// The preview images of a `.prism` bundle: screen pixels, so a linear 32-bit document's are
+/// sRGB-encoded like its exports.
+pub fn previews(doc: &Document) -> prism_format::SaveOptions {
+    let linear = doc.depth == prism_color::SampleType::F32
+        && doc.icc_profile.as_ref().and_then(|b| prism_cms::Profile::parse(b).ok()).is_some_and(|p| {
+            p.trc.as_ref().is_some_and(|t| t.iter().all(prism_cms::Curve::is_identity)) || p.gray_trc.as_ref().is_some_and(prism_cms::Curve::is_identity)
+        });
+    let shot = |side| {
+        let mut buf = prism_compose::thumbnail_buffer(doc, side);
+        if linear {
+            for p in &mut buf.px {
+                p.iter_mut().take(3).for_each(|v| *v = prism_color::convert::linear_to_srgb(v.max(0.0)));
+            }
+        }
+        buf.to_rgba8()
+    };
+    prism_format::SaveOptions { thumbnail: Some(shot(256)), composite: Some(shot(1024)) }
+}
+
 /// Exports `doc` to the format named by `name_or_ext` (a file name, path or
 /// bare extension).
 pub fn export(doc: &Document, name_or_ext: &str, opts: &ExportOptions) -> Result<ExportResult, IoError> {
@@ -231,8 +250,7 @@ pub fn export(doc: &Document, name_or_ext: &str, opts: &ExportOptions) -> Result
         return Err(IoError::Unsupported("Affinity export is not implemented; save a new PSD, PNG or .prism copy".into()));
     }
     if prism_format::is_native_extension(&ext) {
-        let previews = prism_format::SaveOptions { thumbnail: Some(prism_compose::thumbnail(doc, 256)), composite: Some(prism_compose::thumbnail(doc, 1024)) };
-        return Ok(ExportResult { bytes: prism_format::save_to_bytes(doc, &previews)?, warnings: Vec::new() });
+        return Ok(ExportResult { bytes: prism_format::save_to_bytes(doc, &previews(doc))?, warnings: Vec::new() });
     }
     if ext == "psd" || ext == "psb" {
         let o = PsdExportOptions { force_psb: opts.force_psb || ext == "psb", ..Default::default() };

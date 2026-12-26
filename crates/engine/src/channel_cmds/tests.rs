@@ -363,6 +363,8 @@ fn apply_image_onto_transparent_layer() {
         let mut s = session_depth(depth);
         s.execute("edit.fill", json!({"color": "#c08040"})).unwrap();
         let (r, g, b) = (192.0 / 255.0, 128.0 / 255.0, 64.0 / 255.0);
+        // A 32-bit document stores linear light.
+        let [r, g, b, _] = if depth == 32 { crate::depth_cmds::decode([r, g, b, 1.0]) } else { [r, g, b, 1.0] };
         // An empty layer has no pixels to blend with: it takes the source, whatever the mode.
         s.execute("layer.new.layer", json!({})).unwrap();
         s.execute("image.applyImage", json!({"blending": "multiply"})).unwrap();

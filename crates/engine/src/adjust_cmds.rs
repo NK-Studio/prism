@@ -9,7 +9,7 @@
 //! Quick Mask) to straight RGBA, so every colour model and bit depth is handled, and blend the
 //! result through the selection like the other Image › Adjustments commands.
 
-use prism_algo::tone::{self, HdrToning, MatchColor, ShadowsHighlights};
+use prism_algo::tone::{self, MatchColor, ShadowsHighlights};
 use prism_doc::{Adjustment, Document, Layer, LayerContent, Rect};
 use prism_raster::{Surface, from_rgba_into, to_rgba};
 use serde_json::{Value, json};
@@ -404,24 +404,7 @@ fn match_color(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn hdr_toning(s: &mut Session, p: &Value) -> Result<Value> {
-    let d = HdrToning::default();
-    let curve: Vec<(f32, f32)> = p
-        .get("curve")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| Some((v.get(0)?.as_f64()? as f32 / 255.0, v.get(1)?.as_f64()? as f32 / 255.0))).collect())
-        .unwrap_or_default();
-    let h = HdrToning {
-        radius: num(p, "radius", d.radius).clamp(1.0, 500.0),
-        strength: num(p, "strength", d.strength).clamp(0.1, 4.0),
-        gamma: num(p, "gamma", d.gamma).clamp(0.1, 2.0),
-        exposure: num(p, "exposure", d.exposure).clamp(-5.0, 5.0),
-        detail: num(p, "detail", d.detail).clamp(-100.0, 300.0),
-        shadow: num(p, "shadow", d.shadow).clamp(-100.0, 100.0),
-        highlight: num(p, "highlight", d.highlight).clamp(-100.0, 100.0),
-        vibrance: num(p, "vibrance", d.vibrance).clamp(-100.0, 100.0),
-        saturation: num(p, "saturation", d.saturation).clamp(-100.0, 100.0),
-        curve,
-    };
+    let h = crate::depth_cmds::local_adaptation(p);
     // Like Photoshop, HDR Toning flattens the image first (one history step).
     s.edit("HDR Toning", |doc, active| {
         let buf = prism_compose::flatten(doc).over_background([1.0, 1.0, 1.0]);

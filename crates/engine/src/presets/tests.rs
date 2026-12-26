@@ -70,8 +70,9 @@ fn gradient_tool_uses_selected_preset_at_every_depth() {
         assert!(layer_px(&s, 63, 10)[0] > 0.98);
         s.execute("gradient.presets.select", json!({"preset": "Red 01"})).unwrap();
         s.execute("paint.gradient", json!({"from": [0, 0], "to": [63, 0]})).unwrap();
-        let left = layer_px(&s, 0, 10);
-        // Red 01 starts at #7f0000.
+        // Red 01 starts at #7f0000; a 32-bit document stores it in linear light.
+        let px = layer_px(&s, 0, 10);
+        let left = crate::depth_cmds::screen(&s.active().unwrap().doc, [px[0], px[1], px[2], px[3]]);
         assert!((left[0] - 127.0 / 255.0).abs() < 0.02 && left[1] < 0.01, "depth {depth}: {left:?}");
         // Explicit stops and a named preset override the selection.
         s.execute("paint.gradient", json!({"from": [0, 0], "to": [63, 0], "stops": [[0, "#00ff00"], [1, "#0000ff"]]})).unwrap();

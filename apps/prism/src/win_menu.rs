@@ -6,8 +6,12 @@
 //! on ← / → at the top level. A popup menu doesn't, so while one is up a thread timer (it runs
 //! inside the menu's modal loop) watches the pointer and the arrow keys and closes the menu with
 //! `EndMenu`; the app then opens the next one ([`Outcome::Switch`]).
+//!
+//! A dialog's dropdown is a popup menu too (`prism_ui_egui::native_list`), so its list isn't
+//! bound by the dialog's window.
 use std::cell::RefCell;
 
+use prism_ui_egui::native_list::{self, PopupListFn};
 use prism_ui_egui::native_popup::{Entry, Outcome, PopupMenuFn, Request};
 use winsafe::{self as w, HMENU, HWND, co, prelude::*};
 
@@ -22,6 +26,35 @@ pub fn service() -> PopupMenuFn {
             Outcome::Closed
         }
     })
+}
+
+pub fn list_service() -> PopupListFn {
+    Box::new(|request, reply| {
+        reply(show_list(&request).unwrap_or_else(|e| {
+            log::warn!("native list: {e}");
+            None
+        }));
+    })
+}
+
+/// The list below its box, the current item checked. Item `n` is command `n + 1`.
+fn show_list(request: &native_list::Request) -> w::SysResult<Option<usize>> {
+    // The dialog the box was clicked in is in the foreground.
+    let owner = owner(None).ok_or(co::ERROR::INVALID_WINDOW_HANDLE)?;
+    let menu = Popup(HMENU::CreatePopupMenu()?);
+    for (i, label) in request.items.iter().enumerate() {
+        let Ok(cmd) = u16::try_from(i.saturating_add(1)) else { break };
+        let mut flags = co::MF::STRING;
+        if request.selected == Some(i) {
+            flags |= co::MF::CHECKED;
+        }
+        menu.0.AppendMenu(flags, w::IdMenu::Id(cmd), w::BmpPtrStr::from_str(&menu_text(label, None)))?;
+    }
+    let _ = owner.SetForegroundWindow();
+    let below = request.at.left_bottom().to_vec2() * request.pixels_per_point;
+    let at = w::POINT { x: below.x.round() as i32, y: below.y.round() as i32 };
+    let chosen = menu.0.TrackPopupMenu(co::TPM::LEFTALIGN | co::TPM::TOPALIGN | co::TPM::LEFTBUTTON | co::TPM::RETURNCMD | co::TPM::NONOTIFY, at, &owner)?;
+    Ok(chosen.and_then(|n| usize::try_from(n).ok()?.checked_sub(1)))
 }
 
 /// A popup menu and every submenu in it, destroyed together when dropped.

@@ -136,6 +136,7 @@ pub fn show(app: &mut PrismApp, ctx: &Context) {
             let child = ui.ctx().clone();
             crate::doc_windows::sync_window_level(app, &child);
             app.collect_screenshots(&child);
+            crate::native_list::allow(&child, app.services.popup_list.is_some() && !app.automation_input);
             let mut fields = app.ui.dialogs.iter().find(|x| x.id == d.id).map_or_else(|| d.fields.clone(), |x| x.fields.clone());
             let popup_open = egui::Popup::is_any_open(&child);
             let mut outcome = None;

@@ -433,6 +433,8 @@ fn build() -> Vec<CommandSpec> {
                     };
                     crate::artboard_cmds::make_document_artboard(&mut doc, bg);
                 }
+                // A 32-bit document is linear light, so the colours above are decoded.
+                crate::depth_cmds::linearize(&mut doc)?;
                 let i = s.add_document(doc, None);
                 Ok(json!({ "document": i }))
             }
@@ -1226,6 +1228,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::retouch_cmds::specs());
     v.extend(crate::redeye_cmds::specs());
     v.extend(crate::image_cmds::specs());
+    v.extend(crate::depth_cmds::specs());
     v.extend(crate::selection_cmds::specs());
     v.extend(crate::magnetic_cmds::specs());
     v.extend(crate::select_extra_cmds::specs());

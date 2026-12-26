@@ -679,6 +679,7 @@ fn merge_to_hdr(s: &mut Session, p: &Value) -> Result<Value> {
                     highlight: f("highlight", 0.0).clamp(-100.0, 100.0),
                     vibrance: f("vibrance", 0.0).clamp(-100.0, 100.0),
                     saturation: f("saturation", 20.0).clamp(-100.0, 100.0),
+                    smooth_edges: false,
                     curve: Vec::new(),
                 }),
                 "exposureGamma" => ToneMethod::ExposureGamma { exposure: f("exposure", 0.0), gamma: f("gamma", 1.0) },

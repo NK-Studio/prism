@@ -688,7 +688,12 @@ pub fn convert_mode(s: &mut Session, mode: ColorMode, p: &Value) -> Result<Value
     }
     let intent = intent_or(p, s.color.settings.intent())?;
     let bpc = bool_param(p, "bpc", s.color.settings.bpc);
-    s.edit("Mode Change", |doc, _| convert_document(doc, &dst, intent, bpc))?;
+    let keep_linear = p.get("profile").is_none();
+    s.edit("Mode Change", |doc, _| {
+        convert_document(doc, &dst, intent, bpc)?;
+        // A 32-bit RGB or Grayscale document stays linear light across mode changes.
+        if keep_linear { crate::depth_cmds::linearize(doc) } else { Ok(()) }
+    })?;
     Ok(json!({ "profile": dst.description, "intent": intent.id(), "bpc": bpc }))
 }
 
