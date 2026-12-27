@@ -224,6 +224,24 @@ fn delete_respects_inherited_locks_and_locked_group_contents() {
 }
 
 #[test]
+fn align_is_disabled_when_no_selected_layer_can_move() {
+    const ALIGN: &str = "layer.align.leftEdges";
+    let mut s = session_with_doc();
+    let a = s.execute("layer.new.layer", json!({})).unwrap()["layer"].as_u64().unwrap();
+    for flag in ["all", "position"] {
+        s.execute("layer.setProps", json!({"locks":{flag:true}})).unwrap();
+        assert!(!s.is_enabled(ALIGN), "{flag}");
+        assert!(s.execute(ALIGN, json!({})).is_err(), "{flag}");
+        s.execute("layer.setProps", json!({"locks":{flag:false}})).unwrap();
+        assert!(s.is_enabled(ALIGN));
+    }
+    s.execute("layer.setProps", json!({"locks":{"all":true}})).unwrap();
+    s.execute("layer.new.layer", json!({})).unwrap();
+    s.execute("layer.select", json!({"layer":a,"mode":"add"})).unwrap();
+    assert!(s.is_enabled(ALIGN), "one of the layers can still move");
+}
+
+#[test]
 fn bad_blend_mode_is_a_param_error() {
     let mut s = session_with_doc();
     let e = s.execute("layer.setProps", json!({"blend": "sparkle"})).unwrap_err();

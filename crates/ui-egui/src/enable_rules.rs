@@ -33,6 +33,29 @@ fn background_blocks(id: &str, has_selection: bool) -> bool {
     )
 }
 
+/// Is the layer under Lock All, its own or that of a group around it?
+pub fn locked_all(doc: &Document, l: &Layer) -> bool {
+    doc.effective_locks(l.id).all
+}
+
+/// Does Photoshop grey this layer's blend mode, Opacity and Fill? The Background's and those of a
+/// layer under [`locked_all`]; the partial locks leave them on.
+pub fn look_fixed(doc: &Document, l: &Layer) -> bool {
+    crate::doc_props_ui::is_background(doc, l) || locked_all(doc, l)
+}
+
+/// Commands Photoshop greys while the active layer is under [`locked_all`]: adding or changing its
+/// styles and masks. Copying a style and the document-wide style items don't touch the layer.
+fn lock_blocks(id: &str) -> bool {
+    if id.starts_with("layer.layerStyle.") {
+        return !matches!(
+            id,
+            "layer.layerStyle.globalLight" | "layer.layerStyle.hideAllEffects" | "layer.layerStyle.showAllEffects" | "layer.layerStyle.copyLayerStyle"
+        );
+    }
+    id.starts_with("layer.layerMask.") || id.starts_with("layer.vectorMask.")
+}
+
 /// Commands that only apply to some layer kinds.
 fn kind_blocks(id: &str, l: &Layer) -> bool {
     let c = &l.content;
@@ -63,7 +86,8 @@ pub fn disabled_for(doc: &Document, active: Option<&Layer>, id: &str) -> bool {
     if crate::doc_props_ui::is_background(doc, l) && background_blocks(id, doc.selection.is_some()) {
         return true;
     }
-    kind_blocks(id, l)
+    // The id is checked first: finding the locks walks the layer tree.
+    (lock_blocks(id) && locked_all(doc, l)) || kind_blocks(id, l)
 }
 
 pub fn disabled(app: &crate::PrismApp, id: &str) -> bool {
@@ -122,5 +146,18 @@ mod tests {
         }
         assert!(off(&s, "layer.rasterize.type"));
         assert!(off(&s, "layer.layerStyle.copyLayerStyle"));
+    }
+
+    #[test]
+    fn a_fully_locked_layer_greys_styles_and_masks() {
+        let mut s = session();
+        s.execute("layer.new.layer", json!({})).unwrap();
+        s.execute("layer.setProps", json!({"locks": {"all": true}})).unwrap();
+        for id in ["layer.layerStyle.dropShadow", "layer.layerStyle.blendingOptions", "layer.layerMask.revealAll", "layer.vectorMask.revealAll"] {
+            assert!(off(&s, id), "{id} should be greyed on a locked layer");
+        }
+        for id in ["layer.layerStyle.globalLight", "layer.layerStyle.hideAllEffects", "layer.new.layer", "layer.new.group"] {
+            assert!(!off(&s, id), "{id}");
+        }
     }
 }

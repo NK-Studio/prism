@@ -366,3 +366,6 @@ mod shape_badge_tests;
 
 #[cfg(test)]
 mod delete_tests;
+
+#[cfg(test)]
+mod footer_lock_tests;

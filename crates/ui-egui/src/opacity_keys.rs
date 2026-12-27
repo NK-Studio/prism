@@ -110,10 +110,10 @@ fn apply(app: &mut PrismApp, percent: f32, shift: bool) {
         }
         (Target::ToolOpacity, false) => app.ui.tool_options.fill_opacity = percent,
         (Target::Layer, _) => {
-            // The locked Background has no opacity or fill.
+            // The Background and a fully locked layer keep their opacity and fill.
             let Some(st) = app.session.active() else { return };
             let Some(layer) = st.active_layer.and_then(|id| st.doc.layer(id)) else { return };
-            if crate::doc_props_ui::is_background(&st.doc, layer) {
+            if crate::enable_rules::look_fixed(&st.doc, layer) {
                 return;
             }
             let key = if shift { "fill" } else { "opacity" };

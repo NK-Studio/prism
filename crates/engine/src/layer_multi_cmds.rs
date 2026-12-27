@@ -167,11 +167,17 @@ fn two_plus(s: &Session) -> std::result::Result<(), String> {
 }
 fn can_align(s: &Session) -> std::result::Result<(), String> {
     let d = doc_state(s)?;
-    match d.selected_layers().len() {
-        0 => Err("no layer selected".into()),
-        // Photoshop aligns a single layer to the canvas (or to an active selection); 2+ align to each other.
-        _ => Ok(()),
+    let sel = d.selected_layers();
+    if sel.is_empty() {
+        return Err("no layer selected".into());
     }
+    // Photoshop aligns a single layer to the canvas (or to an active selection); 2+ align to each
+    // other. Nothing can align when every selected layer is held in place.
+    let held = |id: &LayerId| {
+        let locks = d.doc.effective_locks(*id);
+        locks.position || locks.all
+    };
+    if sel.iter().all(held) { Err(crate::refusal::error("use the move tool", crate::refusal::LOCKED).to_string()) } else { Ok(()) }
 }
 fn can_distribute(s: &Session) -> std::result::Result<(), String> {
     if selected(s).len() >= 3 { Ok(()) } else { Err("select three or more layers to distribute".into()) }

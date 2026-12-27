@@ -65,3 +65,17 @@ fn opacity_and_fill_drags_are_one_step_ending_where_released() {
         assert_eq!(history.past_len(), before + 1, "{name}: one step: {:?}", history.entries());
     }
 }
+
+#[test]
+fn a_fully_locked_layers_sliders_do_not_move() {
+    for name in ["Opacity", "Fill"] {
+        let mut h = harness();
+        h.state_mut().run("layer.setProps", json!({"locks": {"all": true}})).unwrap();
+        h.run_steps(3);
+        let label = h.query_all_by_label(name).map(|n| n.rect()).next_back().unwrap_or_else(|| panic!("{name}: no label"));
+        let y = label.bottom() + 14.0;
+        let right = h.ctx.content_rect().right() - 15.0;
+        drag(&mut h, Pos2::new(right, y), Pos2::new(right * 0.25, y));
+        assert_eq!((layer(&h).opacity, layer(&h).fill_opacity), (1.0, 1.0), "{name}");
+    }
+}

@@ -1763,10 +1763,11 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
         ui.add_space(4.0);
     }
     if let Some(l) = active_layer {
-        // Photoshop greys blend mode, Opacity and Fill for the Background layer.
         let bg = crate::doc_props_ui::is_background(&doc, l);
+        // Photoshop greys blend mode, Opacity and Fill for the Background and under Lock All.
+        let look_fixed = crate::enable_rules::look_fixed(&doc, l);
         ui.horizontal(|ui| {
-            ui.add_enabled_ui(!bg, |ui| {
+            ui.add_enabled_ui(!look_fixed, |ui| {
                 let mut m = l.blend;
                 // Leave room for the Opacity label and field: a translated label ("Непрозрачность:")
                 // can be much wider than the English one, and must not slide under the dropdown.
@@ -1824,7 +1825,7 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                     actions.push(simple_lock_toggle(bg, l));
                 }
             }
-            ui.add_enabled_ui(!bg, |ui| {
+            ui.add_enabled_ui(!look_fixed, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut f = l.fill_opacity * 100.0;
                     let r = widgets::popup_value_field(ui, fill_label, &mut f, 0.0..=100.0, "%", LAYER_PCT_W);
@@ -1940,6 +1941,7 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
             }
             actions.extend(footer_drop(ui, &group, footer_drag, "layer.groupLayers"));
             let adj = footer_menu_button(ui, "layers-adjust", 26.0, tl!("Create new fill or adjustment layer"));
+            adj.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, adj.enabled(), tl!("Create new fill or adjustment layer")));
             egui::Popup::menu(&adj).open_memory(footer_menu_right_click(&adj)).show(|ui| {
                 ui.set_min_width(190.0);
                 for c in prism_engine::command_specs().iter().filter(|c| c.id.starts_with("layer.newAdjustmentLayer.")) {
@@ -1958,19 +1960,17 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                     ui.close();
                 }
             });
-            if icons::button(
-                ui,
-                "layers-mask",
-                26.0,
-                false,
-                &crate::i18n::fmt(tl!("Add a mask  (from the selection; {key} inverts)"), &[("key", &crate::shortcuts::pretty("Alt"))]),
-            )
-            .clicked()
-            {
+            // Under Lock All only the buttons that add a layer stay on, as in Photoshop.
+            let locked = active_layer.is_some_and(|l| crate::enable_rules::locked_all(&doc, l));
+            let mask_tip = crate::i18n::fmt(tl!("Add a mask  (from the selection; {key} inverts)"), &[("key", &crate::shortcuts::pretty("Alt"))]);
+            let mask = ui.add_enabled_ui(!locked, |ui| icons::button(ui, "layers-mask", 26.0, false, &mask_tip)).inner;
+            mask.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, mask.enabled(), &mask_tip));
+            if mask.clicked() {
                 let alt = ui.input(|i| i.modifiers.alt);
                 actions.push((crate::layer_menu_ui::add_mask_command(doc.selection.is_some(), alt).into(), json!({})));
             }
-            let fx = footer_menu_button(ui, "layers-fx", 26.0, tl!("Add a layer style"));
+            let fx = ui.add_enabled_ui(!locked, |ui| footer_menu_button(ui, "layers-fx", 26.0, tl!("Add a layer style"))).inner;
+            fx.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, fx.enabled(), tl!("Add a layer style")));
             egui::Popup::menu(&fx).open_memory(footer_menu_right_click(&fx)).show(|ui| {
                 ui.set_min_width(180.0);
                 if ui.button(tl!("Blending Options…")).clicked() {
@@ -2645,8 +2645,11 @@ fn layer_controls(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         });
         ui.add_space(6.0);
     }
-    props_pct_row(app, ui, layer.id, "opacity", tl!("Opacity"), layer.opacity);
-    props_pct_row(app, ui, layer.id, "fill", tl!("Fill"), layer.fill_opacity);
+    let fixed = app.session.active().is_some_and(|st| crate::enable_rules::look_fixed(&st.doc, layer));
+    ui.add_enabled_ui(!fixed, |ui| {
+        props_pct_row(app, ui, layer.id, "opacity", tl!("Opacity"), layer.opacity);
+        props_pct_row(app, ui, layer.id, "fill", tl!("Fill"), layer.fill_opacity);
+    });
 }
 
 /// A Properties Opacity or Fill (`key`) row at `current` (0–1): applied live while the slider or

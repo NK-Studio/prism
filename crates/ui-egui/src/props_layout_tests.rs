@@ -3,7 +3,7 @@
 
 use egui::{Rect, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use prism_doc::{Layer, LayerContent};
 use serde_json::json;
 
@@ -227,6 +227,38 @@ fn character_and_paragraph_dock_panels_always_show_their_controls() {
             assert!(headers(&h).is_empty(), "no section headers: the tab names the panel");
             assert!(h.query_by_label(there).is_some(), "tab {tab}");
             assert!(h.query_by_label(not).is_none(), "tab {tab}");
+        }
+    }
+}
+
+/// Are the Transform section's W/H/X/Y fields live? They must all agree.
+fn transform_fields_on(h: &Harness<'_, PrismApp>) -> bool {
+    let hs = headers(h);
+    let top = hs.iter().find(|(n, _)| n == "Transform").unwrap().1;
+    let end = hs.iter().find(|(n, _)| n == "Align and Distribute").unwrap().1;
+    let off: Vec<bool> = h
+        .query_all_by_role(egui::accesskit::Role::SpinButton)
+        .filter(|n| n.rect().top() >= top.bottom() && n.rect().bottom() <= end.top() && top.x_range().contains(n.rect().center().x))
+        .map(|n| n.accesskit_node().is_disabled())
+        .collect();
+    assert_eq!(off.len(), 4, "W, H, X and Y");
+    assert!(off.iter().all(|o| *o == off[0]), "{off:?}");
+    !off[0]
+}
+
+#[test]
+fn locks_that_hold_a_layer_in_place_grey_its_transform_fields() {
+    let (s, layers) = kinds();
+    let mut h = harness(s, 1.0, 320.0);
+    for (kind, id) in layers {
+        select(&mut h, id);
+        assert!(transform_fields_on(&h), "{kind}");
+        for (flag, on) in [("all", false), ("position", false), ("transparency", true)] {
+            h.state_mut().run("layer.setProps", json!({"locks": {flag: true}})).unwrap();
+            h.run_steps(3);
+            assert_eq!(transform_fields_on(&h), on, "{kind}: lock {flag}");
+            h.state_mut().run("layer.setProps", json!({"locks": {flag: false}})).unwrap();
+            h.run_steps(3);
         }
     }
 }

@@ -109,28 +109,35 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             let bb = [b.x0, b.y0, b.x1, b.y1];
             // Two label+field columns with the link toggle between them, filling the panel.
             let w = ((ui.available_width() - 2.0 * (LABEL_W + LABEL_GAP) - LINK_W - 2.0 * LABEL_GAP) / 2.0).max(36.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = LABEL_GAP;
-                if let Some(v) = field(ui, "w", "W", b.width() as f32, w) {
-                    run.extend(transform_params(layer.id.0, bb, Some(v), None, linked).map(|p| ("edit.transform".to_string(), p)));
-                }
-                if crate::icons::button(ui, if linked { "link" } else { "unlink" }, LINK_W, linked, tl!("Link width and height")).clicked() {
-                    ui.data_mut(|d| d.insert_temp(link_key, !linked));
-                }
-                if let Some(v) = field(ui, "h", "H", b.height() as f32, w) {
-                    run.extend(transform_params(layer.id.0, bb, None, Some(v), linked).map(|p| ("edit.transform".to_string(), p)));
-                }
+            // Photoshop greys the fields of a layer that is locked in place.
+            let held = app.session.active().is_some_and(|st| {
+                let locks = st.doc.effective_locks(layer.id);
+                locks.position || locks.all
             });
-            ui.add_space(ROW_GAP);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = LABEL_GAP;
-                if let Some(v) = field(ui, "x", "X", b.x0 as f32, w) {
-                    run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": (v - b.x0 as f32).round() as i32, "dy": 0})));
-                }
-                ui.add_space(LINK_W + LABEL_GAP);
-                if let Some(v) = field(ui, "y", "Y", b.y0 as f32, w) {
-                    run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": 0, "dy": (v - b.y0 as f32).round() as i32})));
-                }
+            ui.add_enabled_ui(!held, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = LABEL_GAP;
+                    if let Some(v) = field(ui, "w", "W", b.width() as f32, w) {
+                        run.extend(transform_params(layer.id.0, bb, Some(v), None, linked).map(|p| ("edit.transform".to_string(), p)));
+                    }
+                    if crate::icons::button(ui, if linked { "link" } else { "unlink" }, LINK_W, linked, tl!("Link width and height")).clicked() {
+                        ui.data_mut(|d| d.insert_temp(link_key, !linked));
+                    }
+                    if let Some(v) = field(ui, "h", "H", b.height() as f32, w) {
+                        run.extend(transform_params(layer.id.0, bb, None, Some(v), linked).map(|p| ("edit.transform".to_string(), p)));
+                    }
+                });
+                ui.add_space(ROW_GAP);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = LABEL_GAP;
+                    if let Some(v) = field(ui, "x", "X", b.x0 as f32, w) {
+                        run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": (v - b.x0 as f32).round() as i32, "dy": 0})));
+                    }
+                    ui.add_space(LINK_W + LABEL_GAP);
+                    if let Some(v) = field(ui, "y", "Y", b.y0 as f32, w) {
+                        run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": 0, "dy": (v - b.y0 as f32).round() as i32})));
+                    }
+                });
             });
             ui.add_space(ROW_GAP);
         }
