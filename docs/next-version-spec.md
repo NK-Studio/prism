@@ -1,10 +1,14 @@
-# Next version (1.6.5): what has to be fixed
+# Next version (1.6.6): what has to be fixed
 
-Spec sheet for the release after 1.6.4, written 2026-12-14 after the 1.6.4 bug sweep (slider
-history, workspace clippy on Rust 1.99, the 12 failing `prism-ui-egui` tests). Each item says
-what is wrong, how it was found, what "fixed" means and how to prove it. Work top to bottom:
-P0 items lose work or hide breakage, P1 items are visible to users every day, P2 items are
-parity gaps already tracked in `docs/scorecard.md`.
+Spec sheet for the release after 1.6.5. Written 2026-12-14 for 1.6.5, after the 1.6.4 bug sweep
+(slider history, workspace clippy on Rust 1.99, the 12 failing `prism-ui-egui` tests). 1.6.5 went
+to Photoshop-parity UI work and 32-bit documents instead, so the items carry over to 1.6.6. They
+were checked against the code on 2026-12-28: none is finished, NV-6 and NV-8 turned out smaller
+than first written, and NV-5's timings were not measured again.
+
+Each item says what is wrong, how it was found, what "fixed" means and how to prove it. Work top
+to bottom: P0 items lose work or hide breakage, P1 items are visible to users every day, P2 items
+are parity gaps already tracked in `docs/scorecard.md`.
 
 When an item lands, tick it here, add the user-facing line to `packaging/release/changes.toml`
 and an entry to `log/devlog.md`; flip the matching scorecard row where there is one.
@@ -16,8 +20,8 @@ and an entry to `log/devlog.md`; flip the matching scorecard row where there is 
 | NV-3 | P0 | Out of memory is an error, never a crash (REL-212-1, REL-212-3) | open |
 | NV-4 | P1 | Scorecard numbers and rows reflect today's code | open |
 | NV-5 | P1 | Layer property edits within their performance budgets (P2-P7) | open |
-| NV-6 | P2 | PSD keeps manual and optical kerning (BUG-206) | open |
-| NV-7 | P2 | Settings that do nothing: 53 of 148 down to 0 (#204) | open |
+| NV-6 | P2 | PSD keeps Optical kerning chosen in Prism (BUG-206) | open, mostly landed |
+| NV-7 | P2 | Settings that do nothing: 52 of 148 down to 0 (#204) | open |
 | NV-8 | P2 | Save As JPEG opens Photoshop's JPEG Options dialog (FILE-215-19) | open |
 
 ## NV-1 Typing in a slider row's number field is one history step
@@ -50,23 +54,26 @@ fails on the code before the fix.
 ## NV-2 CI runs on NK-Studio/prism again, on a pinned toolchain
 
 **Problem.** `ci.yml` (tests, workspace clippy, layers, corpus) has not run on NK-Studio/prism
-since 2026-10-13; only `Build` runs on `main`. In that gap 12 `prism-ui-egui` tests broke and
-Rust 1.99 added 28 clippy warnings under `-D warnings`, all found by hand for 1.6.4. CI uses
+since 2026-10-13: the workflow is disabled in the repository's Actions settings, its last three
+runs failed (the last one in the macOS and Windows `test` jobs), and its push trigger covers
+`main` only. Only `Build` runs on `main`. In that gap 12 `prism-ui-egui` tests broke and Rust
+1.99 added 28 clippy warnings under `-D warnings`, all found by hand for 1.6.4. CI uses
 `dtolnay/rust-toolchain@stable`, so any new clippy release can break the gate overnight.
 
 **Fixed means.**
-- `ci.yml` runs on pushes to `develop` and `main` and on pull requests (check the repository's
-  Actions settings: disabled workflow, branch filters, required secrets).
+- `ci.yml` runs on pushes to `develop` and `main` and on pull requests: enable the workflow, add
+  `develop` to its push branches, and fix what made those jobs fail (check required secrets too).
 - The toolchain is pinned (`rust-toolchain.toml` or an explicit version in the workflow), and a
   toolchain bump is its own change that fixes the new lints with it.
 - A green CI run on `develop` is linked from the devlog.
 
 ## NV-3 Out of memory is an error, never a crash
 
-**Problem.** A failed allocation aborts the process and loses unsaved work. Only
-`io/flat.rs:221` uses `try_reserve`; codec `max_alloc` limits cover decoding only
-(scorecard REL-212-1 and REL-212-3, both missing). Large pastes, fills, transforms, canvas
-resizes and saves on 15000×10000 or 32-bit documents are the likely triggers.
+**Problem.** A failed allocation aborts the process and loses unsaved work. `try_reserve`
+is used in the file readers (`io`, `psd`, `codecs`, `affinity`, `format`) and a few blur filters
+(`algo`), but not in the operations listed below (scorecard REL-212-1 and REL-212-3, both
+missing). Large pastes, fills, transforms, canvas resizes and saves on 15000×10000 or 32-bit
+documents are the likely triggers.
 
 **Fixed means.**
 - Paste, erase, fill, transform, canvas/image size, save and import size their buffers with
@@ -82,12 +89,13 @@ REL-212-3 flip to done.
 
 **Problem.** `docs/scorecard.md` carries the 2026-10-05 performance baseline, and some rows no
 longer match the code: P12 reports a wgpu validation panic that `crates/gpu/src/health.rs` now
-handles, and BUG-205 rows say "missing" while `transform_cmds.rs` (`lone_target`) and
-`transform_tool.rs` (`preview_mask`) implement them. Picking work from stale rows wastes time.
+handles, all five BUG-206 rows say "missing" though most of it landed (NV-6), and BUG-205 rows
+say "missing" while `transform_cmds.rs` (`lone_target`) and `transform_tool.rs` (`preview_mask`)
+implement them. Picking work from stale rows wastes time.
 
-**Fixed means.** A full `cargo xtask perf --update-baseline` run, each BUG-205 and P12 row
-checked against the code and its tests (flipped where done, with the test named), and the
-regenerated `docs/scorecard.md` committed.
+**Fixed means.** A full `cargo xtask perf --update-baseline` run, each BUG-205, BUG-206 and
+P12 row checked against the code and its tests (flipped where done, with the test named), and
+the regenerated `docs/scorecard.md` committed.
 
 ## NV-5 Layer property edits within their performance budgets
 
@@ -98,20 +106,28 @@ makes most, and NV-4's fresh baseline may change the numbers.
 **Fixed means.** Each of P2-P7 within budget on the perf harness (release build), with before
 and after timings in the devlog and `enforce = true` set in `perf/budgets.toml` for those met.
 
-## NV-6 PSD keeps manual and optical kerning
+## NV-6 PSD keeps Optical kerning chosen in Prism
 
-**Problem.** `CharStyle` holds only an auto-kern mode; PSD import maps everything but Off to
-Metrics and drops manual kerning values; export writes `AutoKerning` as a bool and hard-codes
-`Kerning` to 0 (BUG-206-1 to -4). A Photoshop file round-tripped through Prism changes its
-letter spacing.
+**Landed already** (`c08322b7`, #259). `CharStyle::kern` holds manual kerning apart from the
+automatic mode; PSD import reads both (Optical from the document's `Txt2` block); export writes
+manual values and Off; Alt+Left/Right at a caret kerns the pair. `crates/io/tests/psd_kerning.rs`
+covers it, with Photoshop-authored oracles under the `corpus` feature.
 
-**Fixed means.** Per-character manual kerning modelled apart from the auto mode; PSD import and
-export keep Metrics/Optical/Off and the values; Alt+Left/Right at a caret adjusts pair kerning;
-a round-trip test on a corpus file with optical and manual kerning.
+**Problem.** Photoshop keeps Metrics and Optical apart only in `Txt2`. Export carries over the
+`Txt2` a file came with but never writes one, so Optical chosen in Prism, on a new type layer or
+as a change to an imported one, is not in the exported PSD and comes back as Metrics or the old
+mode.
 
-## NV-7 Settings that do nothing: 53 of 148 down to 0
+**Fixed means.** Export writes the automatic mode where Photoshop reads it, or, if building
+`Txt2` is not feasible, warns that Optical kerning is not kept. The BUG-206 scorecard rows match
+the code.
 
-**Problem.** The prefs audit counts 53 Preferences fields that no code reads (#204). Each one is
+**Prove it.** A test that sets Optical in Prism, exports, imports and finds Optical (or the
+warning), for a new layer and for an edited import.
+
+## NV-7 Settings that do nothing: 52 of 148 down to 0
+
+**Problem.** The prefs audit counts 52 Preferences fields that no code reads (#204). Each one is
 a control that silently does nothing.
 
 **Fixed means.** Every field is read or listed in `prefs::HIDDEN_UNTIL_IMPLEMENTED` (so it is
@@ -119,9 +135,10 @@ not shown); the scorecard count is 0 and `engine/tests/prefs_usage.rs` stays gre
 
 ## NV-8 Save As JPEG opens Photoshop's JPEG Options dialog
 
-**Problem.** Saving as JPEG uses `ExportSettings::jpeg_quality` 1-100 with no dialog; Photoshop
-shows JPEG Options (Matte, quality 0-12 with Low/Medium/High/Maximum, Baseline/Optimized/
-Progressive with scans, file size estimate) (FILE-215-19).
+**Problem.** Prism's Save window offers JPEG quality 1-100 and 4:4:4 colour only; transparency is
+always matted over white. Photoshop shows JPEG Options (Matte, quality 0-12 with
+Low/Medium/High/Maximum, Baseline/Optimized/Progressive with scans, file size estimate)
+(FILE-215-19).
 
 **Fixed means.** File › Save As with JPEG opens that dialog, remembers the last settings, maps
 0-12 onto the encoder, and the command takes the same options as params (agents and Actions).
