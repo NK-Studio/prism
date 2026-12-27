@@ -7,6 +7,38 @@
 # language Prism ships (`ko`, `en`): plain text, no Markdown, at most 24 lines of 300 characters.
 # Write the table in the same change as the feature, or at the latest before publishing.
 
+["1.6.5"]
+ko = [
+  "32비트 문서가 Photoshop처럼 선형 광원으로 동작하고, 8·16비트로 바꿀 때 HDR 토닝을 고를 수 있어요.",
+  "모든 대화 상자가 메인 창 밖으로 옮길 수 있는 별도 창으로 열려요.",
+  "대화 상자의 긴 목록이 창에 갇히지 않고 시스템 메뉴로 펼쳐져요.",
+  "패널 아이콘 열이 Photoshop처럼 바뀌어, 아이콘을 누르면 패널이 펼쳐지고 끌어서 옮길 수 있어요.",
+  "브러시 설정과 브러시가 다른 패널처럼 도킹하고 떼어 낼 수 있는 패널이 됐어요.",
+  "문자 도구의 옵션 막대와 문자·단락 패널이 Photoshop과 같아졌고, 텍스트 뒤틀기를 미리 볼 수 있어요.",
+  "마술봉의 옵션 막대와 선택 결과가 Photoshop과 같아졌어요.",
+  "자석 올가미의 선, 고정점, 커서가 Photoshop처럼 보여요.",
+  "돋보기 도구 옵션 막대에 축소, 모든 창 확대/축소, 비율 입력란이 생겼어요.",
+  "이동 도구를 올리면 누를 때 선택될 레이어를 캔버스와 레이어 패널에 표시해요.",
+  "도구 모음 아래쪽이 Photoshop처럼 바뀌고 이미지 추가 버튼이 생겼어요.",
+  "잠긴 레이어에서 쓸 수 없는 버튼과 입력란이 Photoshop처럼 흐려져요.",
+  "macOS에서 저장하지 않은 변경 사항을 시스템 알림 창으로 물어봐요.",
+]
+en = [
+  "32-bit documents work in linear light, as in Photoshop, and offer HDR Toning when converted to 8 or 16 bits.",
+  "Every dialog opens as a window of its own that you can move outside the main window.",
+  "Long lists in dialogs open as system menus instead of being cut off by the window.",
+  "The panel icon column works like Photoshop's: click an icon to open its panel, drag it to move it.",
+  "Brush Settings and Brushes are now panels you can dock and tear off like the others.",
+  "The Type options bar and the Character and Paragraph panels match Photoshop's, and Warp Text has a live preview.",
+  "The Magic Wand's options bar and selections match Photoshop's.",
+  "The Magnetic Lasso's line, fastening points and cursor look like Photoshop's.",
+  "The Zoom tool's options bar gains zoom out, Zoom All Windows and a percentage field.",
+  "The Move tool shows which layer a press would select, on the canvas and in the Layers panel.",
+  "The foot of the toolbar looks like Photoshop's and has a new Add Image button.",
+  "Buttons and fields that a locked layer can't use are greyed, as in Photoshop.",
+  "On macOS, the unsaved-changes prompt is a system alert.",
+]
+
 ["1.6.4"]
 ko = [
   "속성 패널에서 슬라이더를 한 번 드래그하면 히스토리에 한 단계만 남아, 실행 취소 한 번으로 되돌려져요.",
