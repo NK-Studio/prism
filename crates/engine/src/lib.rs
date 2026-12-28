@@ -72,6 +72,7 @@ pub mod layer_style;
 pub mod lens_cmds;
 pub mod magnetic_cmds;
 pub mod mask_view_cmds;
+pub(crate) mod memory;
 mod migrate_cmds;
 pub mod mode_cmds;
 pub mod multichannel_cmds;
@@ -154,6 +155,9 @@ pub enum EngineError {
     /// A background job was cancelled (see [`jobs`]); nothing changed.
     #[error("cancelled")]
     Cancelled,
+    /// The operation needs more memory than there is; nothing changed (#212).
+    #[error(transparent)]
+    OutOfMemory(#[from] prism_raster::OutOfMemory),
 }
 
 pub type Result<T> = std::result::Result<T, EngineError>;

@@ -65,6 +65,13 @@ fn bucket(s: &mut Session, p: &Value) -> Result<Value> {
         let area = doc.bounds();
         let sel = doc.selection.clone();
         let (surf, lock) = crate::channel_cmds::target_surface(doc, *active, p)?;
+        // The 8-bit image and region the wand works on, the pattern, and the tiles filled.
+        let work = prism_raster::memory::buffer_bytes(area.width(), area.height(), 8).saturating_add(if pattern.is_some() {
+            crate::memory::rgba_bytes(area)
+        } else {
+            0
+        });
+        crate::memory::require(work.saturating_add(prism_raster::memory::tile_bytes(area, &surf.format())))?;
         let ok = if all && region.is_none() {
             false
         } else if let Some((tile, scale, angle, phase)) = &pattern {
@@ -124,6 +131,7 @@ fn gradient(s: &mut Session, p: &Value) -> Result<Value> {
         let sel = doc.selection.clone();
         let area = sel.as_ref().map(|m| m.content_bounds()).filter(|r| !r.is_empty()).unwrap_or_else(|| doc.bounds()).intersect(&doc.bounds());
         let (surf, lock) = crate::channel_cmds::target_surface(doc, *active, p)?;
+        crate::memory::require(crate::memory::edit_bytes(area, &surf.format()))?;
         paint_gradient(surf, area, from, to, shape, &stops, reverse, opacity, blend, dither, sel.as_ref(), lock);
         Ok(())
     })?;

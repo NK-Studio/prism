@@ -173,10 +173,20 @@ fn image_size(s: &mut Session, p: &Value) -> Result<Value> {
             doc.resolution_dpi = r.clamp(1.0, 10_000.0);
         }
         let Some(filter) = resample else { return Ok(()) };
+        crate::memory::require(resize_bytes(doc, nw, nh, filter))?;
         resize_document(doc, nw, nh, filter, scale_styles);
         Ok(())
     })?;
     Ok(json!({ "width": nw, "height": nh }))
+}
+
+/// What [`resize_document`] allocates: every surface at its new size, twice over when the result
+/// is sharpened (Preserve Details).
+fn resize_bytes(doc: &Document, nw: u32, nh: u32, filter: Resample) -> u64 {
+    let (sx, sy) = (f64::from(nw) / f64::from(doc.size.width.max(1)), f64::from(nh) / f64::from(doc.size.height.max(1)));
+    let copies = if filter == Resample::PreserveDetails { 2 } else { 1 };
+    let each = |s: &Surface| prism_raster::memory::tile_bytes(prism_algo::resample::scaled_rect(s.tile_bounds(), sx, sy), &s.format());
+    crate::memory::surfaces(doc).into_iter().map(each).fold(0, u64::saturating_add).saturating_mul(copies)
 }
 
 /// Image Size's resampling of a whole document to `nw`×`nh`: every layer, mask, channel and the
@@ -233,6 +243,7 @@ fn translate_doc(doc: &mut Document, cmd: &str, dx: i32, dy: i32) -> Result<()> 
     if !ok {
         return Err(bad(cmd, format!("moving the document by ({dx}, {dy}) would push its pixels outside the 32-bit coordinate range")));
     }
+    crate::memory::require(crate::memory::document_bytes(doc))?;
     for_each_surface(&mut doc.layers, true, &mut |surf, _| *surf = translate_surface(surf, dx, dy));
     for ch in doc.channels.iter_mut().chain(doc.quick_mask.as_mut()) {
         ch.surface = translate_surface(&ch.surface, dx, dy);
@@ -253,6 +264,7 @@ pub(crate) fn crop_doc(doc: &mut Document, cmd: &str, r: Rect, delete_pixels: bo
         return Err(bad(cmd, format!("the crop origin ({}, {}) can't be moved to (0, 0) within the 32-bit coordinate range", r.x0, r.y0)));
     };
     if delete_pixels {
+        crate::memory::require(crate::memory::document_bytes(doc).saturating_mul(2))?;
         for_each_surface(&mut doc.layers, false, &mut |surf, _| *surf = crop_surface(surf, r));
     }
     translate_doc(doc, cmd, dx, dy)?;
@@ -342,6 +354,8 @@ fn canvas_size(s: &mut Session, p: &Value) -> Result<Value> {
             let fmt = surf.format();
             let px = prism_raster::from_rgba(&fmt, ext);
             let keep = surf.content_bounds().intersect(&old);
+            let saved = prism_raster::memory::buffer_bytes(keep.width(), keep.height(), fmt.bytes_per_pixel());
+            crate::memory::require(saved.saturating_add(prism_raster::memory::tile_bytes(canvas, &fmt)))?;
             let saved = surf.to_interleaved(keep);
             surf.fill_rect(canvas, &px);
             if !keep.is_empty() {
@@ -402,6 +416,7 @@ fn crop(s: &mut Session, p: &Value) -> Result<Value> {
 fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let canvas = d.doc.bounds();
+    crate::memory::require(crate::memory::rgba_bytes(canvas))?;
     let buf = prism_compose::flatten(&d.doc);
     let based = p.get("basedOn").and_then(Value::as_str).unwrap_or("transparent");
     let w = canvas.width() as usize;

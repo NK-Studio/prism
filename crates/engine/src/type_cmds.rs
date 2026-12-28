@@ -839,10 +839,10 @@ pub fn specs() -> Vec<CommandSpec> {
                 let mut result = match p.get("family").and_then(Value::as_str) {
                     Some(f) => {
                         let faces: Vec<Value> = eng.fonts.faces(f).into_iter().map(|x| json!({ "family": x.family, "weight": x.weight, "italic": x.italic, "axes": x.axes })).collect();
-                        Ok(json!({ "faces": faces }))
+                        json!({ "faces": faces })
                     }
-                    None => Ok(json!({ "families": eng.fonts.families() })),
-                }?;
+                    None => json!({ "families": eng.fonts.families() }),
+                };
                 if p.get("details").and_then(Value::as_bool) == Some(true) {
                     result["items"] = json!(eng.fonts.family_details().into_iter().filter(|f| p.get("family").and_then(Value::as_str).is_none_or(|name| name == f.family)).map(|f| json!({"family":f.family,"displayName":f.display_name,"supportsKorean":f.supports_korean})).collect::<Vec<_>>());
                 }

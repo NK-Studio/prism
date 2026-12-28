@@ -119,6 +119,7 @@ fn magic_eraser(s: &mut Session, p: &Value) -> Result<Value> {
         let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
         let surf = l.surface_mut().ok_or_else(|| bad(CMD, "not a pixel layer"))?;
         let fmt = surf.format();
+        crate::memory::require(prism_raster::memory::tile_bytes(area, &fmt))?;
         // Locked transparency: paint the background colour instead (Photoshop).
         let lock_color = lock.then(|| prism_raster::from_rgba(&fmt, [bg[0], bg[1], bg[2], 1.0]));
         Ok(prism_algo::erase::magic_erase(surf, &region, opacity, selection.as_ref(), lock_color.as_deref()))
@@ -156,9 +157,11 @@ fn background_eraser(s: &mut Session, p: &Value) -> Result<Value> {
     let stroke = Stroke { brush, points: pts };
     let dmg = s.edit("Background Eraser", |doc, _| {
         let selection = doc.selection.clone();
+        let canvas = doc.bounds();
         let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
         unlock_background(l);
         let surf = l.surface_mut().ok_or_else(|| bad(CMD, "not a pixel layer"))?;
+        crate::memory::require(crate::memory::stroke_bytes(&stroke.points, f64::from(stroke.brush.size), canvas, &surf.format()))?;
         Ok(apply_background_eraser(surf, &stroke, &bs, selection.as_ref()))
     })?;
     Ok(damage(s, dmg, true))

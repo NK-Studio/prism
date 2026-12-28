@@ -18,7 +18,7 @@ pub fn is_raw(bytes: &[u8]) -> bool {
 
 /// The decode limits shared with the flat codecs.
 fn limits() -> Limits {
-    let l = codecs::Limits::default();
+    let l = crate::flat::decode_limits();
     Limits { max_width: l.max_width, max_height: l.max_height, max_pixels: l.max_pixels, max_alloc: l.max_alloc }
 }
 

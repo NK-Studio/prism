@@ -6,6 +6,7 @@ use prism_doc::adjust::LevelsChannel;
 use prism_doc::{Adjustment, Document, Layer, LayerContent, LayerId};
 use prism_geom::Rect;
 use prism_raster::Surface;
+use prism_raster::memory::tile_bytes;
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
@@ -65,19 +66,20 @@ fn active_id(s: &Session) -> Result<LayerId> {
 }
 
 /// The pixels of `src` inside the selection (or all of them), as a straight-alpha surface.
-fn lift(src: &Surface, sel: Option<&Surface>, canvas: Rect) -> Clip {
+fn lift(src: &Surface, sel: Option<&Surface>, canvas: Rect) -> Result<Clip> {
     let area = sel.map_or_else(|| src.content_bounds(), Surface::content_bounds).intersect(&canvas);
     lift_area(src, sel, area)
 }
 
 /// [`lift`] over `area`, which the selection's bounds lie in.
-fn lift_area(src: &Surface, sel: Option<&Surface>, area: Rect) -> Clip {
+fn lift_area(src: &Surface, sel: Option<&Surface>, area: Rect) -> Result<Clip> {
     let fmt = src.format();
     let with_alpha = PixelFormat::new(fmt.mode, fmt.sample, true);
     let mut out = Surface::new(with_alpha);
     if area.is_empty() {
-        return Clip { surface: out, bounds: Rect::EMPTY };
+        return Ok(Clip { surface: out, bounds: Rect::EMPTY });
     }
+    crate::memory::require(prism_raster::memory::float_bytes(area, &fmt).saturating_add(crate::memory::edit_bytes(area, &with_alpha)))?;
     // Only the selected area is read: converting the whole layer (a 24 MP Background gaining
     // alpha) cost about a second per Layer via Copy (#668).
     let n = with_alpha.channels();
@@ -103,7 +105,7 @@ fn lift_area(src: &Surface, sel: Option<&Surface>, area: Rect) -> Clip {
     out.write_region(area, &px);
     out.prune();
     let bounds = out.content_bounds();
-    Clip { surface: out, bounds }
+    Ok(Clip { surface: out, bounds })
 }
 
 /// Merged composite of the visible document as a surface in the document's format.
@@ -116,7 +118,7 @@ fn copy(s: &mut Session) -> Result<Value> {
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let id = d.active_layer.ok_or(EngineError::Other("no active layer".into()))?;
     let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::Other("the active layer has no pixels".into()))?;
-    let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds());
+    let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds())?;
     to_clipboard(s, clip)
 }
 
@@ -140,7 +142,7 @@ fn copy_merged(s: &mut Session) -> Result<Value> {
     if let crate::channel_cmds::ChannelTarget::Color(k) = d.channel_view.target {
         surf = one_channel(&surf, k, sel.map_or(canvas, |m| m.content_bounds().intersect(&canvas)));
     }
-    let clip = lift(&surf, sel, canvas);
+    let clip = lift(&surf, sel, canvas)?;
     to_clipboard(s, clip)
 }
 
@@ -199,6 +201,7 @@ fn clear_target(s: &mut Session, id: Option<LayerId>, p: &Value, cut: bool) -> R
             return clear_area(doc, id, area, sel.as_ref(), bg);
         }
         let (surf, _) = crate::channel_cmds::target_surface(doc, id, p)?;
+        crate::memory::require(crate::memory::edit_bytes(area, &surf.format()))?;
         crate::pixels::fill_surface(surf, area, bg, sel.as_ref(), true);
         surf.prune();
         Ok(())
@@ -250,22 +253,22 @@ fn lift_grey(s: &Session, p: &Value) -> Result<(Option<LayerId>, Clip)> {
     let clip = match crate::channel_cmds::target_of(p) {
         Target::Alpha(i) => {
             let ch = doc.channels.get(i).ok_or_else(|| EngineError::Other(format!("no alpha channel {i} (document has {})", doc.channels.len())))?;
-            lift_area(&ch.surface, sel, area)
+            lift_area(&ch.surface, sel, area)?
         }
         Target::QuickMask => {
             let q = doc.quick_mask.as_ref().ok_or_else(|| EngineError::Other("not in Quick Mask mode".into()))?;
-            lift_area(&q.surface, sel, area)
+            lift_area(&q.surface, sel, area)?
         }
         Target::Mask => match layer()? {
-            Layer { mask: Some(m), .. } => lift_area(&m.surface, sel, area),
+            Layer { mask: Some(m), .. } => lift_area(&m.surface, sel, area)?,
             // Photoshop would have given the layer a mask (clearing it makes one).
-            Layer { content: LayerContent::Adjustment(_), .. } => lift_area(&prism_doc::LayerMask::reveal_all().surface, sel, area),
+            Layer { content: LayerContent::Adjustment(_), .. } => lift_area(&prism_doc::LayerMask::reveal_all().surface, sel, area)?,
             _ => return Err(EngineError::Other("layer has no mask".into())),
         },
         Target::Pixels => {
             let src = layer()?.surface().ok_or(EngineError::Other("the active layer has no pixels".into()))?;
             let k = s.color_restrict.ok_or(EngineError::Other("no colour channel is targeted".into()))?;
-            lift_area(&one_channel(src, k, area), sel, area)
+            lift_area(&one_channel(src, k, area), sel, area)?
         }
     };
     if clip.bounds.is_empty() { Err(nothing_selected()) } else { Ok((id, clip)) }
@@ -276,6 +279,7 @@ fn lift_grey(s: &Session, p: &Value) -> Result<(Option<LayerId>, Clip)> {
 pub(crate) fn clear_area(doc: &mut Document, id: LayerId, area: Rect, sel: Option<&Surface>, background: [f32; 4]) -> Result<()> {
     let bg = crate::extra_cmds::is_background(doc.layer(id).ok_or(EngineError::NoLayer(id))?);
     let surf = crate::commands::paint_surface(doc, id, &Value::Null)?;
+    crate::memory::require(crate::memory::edit_bytes(area, &surf.format()))?;
     if bg {
         crate::pixels::fill_surface(surf, area, background, sel, true);
     } else {
@@ -299,8 +303,9 @@ fn paste(s: &mut Session, p: &Value, in_place: bool) -> Result<Value> {
     let canvas = d.doc.bounds();
     let fmt = d.doc.pixel_format();
     let (dx, dy) = paste_offset(&clip, canvas, p, in_place);
-    let moved = shifted(&clip.surface, dx, dy);
     let target = PixelFormat::new(fmt.mode, fmt.sample, true);
+    crate::memory::require(paste_bytes(&clip, dx, dy, &target))?;
+    let moved = shifted(&clip.surface, dx, dy);
     let surf = if moved.format() == target { moved } else { moved.convert(target) };
     let id = s.edit("Paste", |doc, active| {
         let mut l = Layer::raster(doc.next_layer_name("Layer"), target);
@@ -326,6 +331,15 @@ fn paste_offset(clip: &Clip, canvas: Rect, p: &Value, in_place: bool) -> (i32, i
     ((cx - (b.x0 + b.x1) as f64 / 2.0).round() as i32, (cy - (b.y0 + b.y1) as f64 / 2.0).round() as i32)
 }
 
+/// What moving the clipboard pixels and giving them the format `target` allocates (nothing for
+/// pixels that stay as they are: their tiles are shared).
+fn paste_bytes(clip: &Clip, dx: i32, dy: i32, target: &PixelFormat) -> u64 {
+    let b = clip.bounds.translate(dx, dy);
+    let moved = if (dx, dy) == (0, 0) { 0 } else { tile_bytes(b, &clip.surface.format()) };
+    let converted = if clip.surface.format() == *target { 0 } else { tile_bytes(b, target) };
+    moved.saturating_add(converted)
+}
+
 fn shifted(surface: &Surface, dx: i32, dy: i32) -> Surface {
     if dx == 0 && dy == 0 { surface.clone() } else { prism_algo::resample::translate_surface(surface, dx, dy) }
 }
@@ -340,11 +354,12 @@ pub(crate) fn paste_to_target(s: &mut Session, p: &Value, in_place: bool, limit:
     let canvas = d.doc.bounds();
     let layer = d.active_layer;
     let (dx, dy) = paste_offset(&clip, canvas, p, in_place);
+    crate::memory::require(paste_bytes(&clip, dx, dy, &clip.surface.format()))?;
     let src = shifted(&clip.surface, dx, dy);
     let area = src.content_bounds().intersect(&canvas);
     s.edit(label, |doc, _| {
         let (surf, _) = crate::channel_cmds::target_surface(doc, layer, p)?;
-        crate::fill_cmds::composite_over(surf, &src, area, limit);
+        crate::fill_cmds::composite_over(surf, &src, area, limit)?;
         surf.prune();
         doc.selection = None;
         Ok(())
@@ -363,6 +378,7 @@ fn new_from_clipboard(s: &mut Session) -> Result<Value> {
     }
     let fmt = clip.surface.format();
     let target = PixelFormat::new(fmt.mode, fmt.sample, true);
+    crate::memory::require(paste_bytes(&clip, b.x0.saturating_neg(), b.y0.saturating_neg(), &target))?;
     let moved = if b.x0 == 0 && b.y0 == 0 { clip.surface } else { prism_algo::resample::translate_surface(&clip.surface, -b.x0, -b.y0) };
     let mut doc = Document::new("Untitled", prism_geom::Size::new(w, h), fmt.mode, fmt.sample);
     let mut l = Layer::raster(doc.next_layer_name("Layer"), target);
@@ -390,7 +406,7 @@ fn layer_via(s: &mut Session, cut: bool) -> Result<Value> {
         return Ok(json!({"layer": nid.0}));
     }
     let surf = d.doc.layer(id).and_then(Layer::surface).ok_or(EngineError::Other("the active layer has no pixels".into()))?;
-    let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds());
+    let clip = lift(surf, d.doc.selection.as_ref(), d.doc.bounds())?;
     if clip.bounds.is_empty() {
         return Err(crate::refusal::error(crate::refusal::COMMAND, crate::refusal::EMPTY_AREA));
     }

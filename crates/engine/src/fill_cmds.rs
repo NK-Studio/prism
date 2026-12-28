@@ -109,6 +109,7 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
             let tile = prism_compose::pattern::Tile::new(&pat).ok_or_else(|| bad("the pattern is empty"))?;
             // Photoshop's Fill uses the canvas origin.
             let place = prism_compose::pattern::Placement::new(Rect::EMPTY, false, phase, scale, angle);
+            crate::memory::require(crate::memory::rgba_bytes(area))?;
             out["pattern"] = json!(pat.id);
             Source::Pixels(area, prism_compose::pattern::render(&tile, &place, area))
         }
@@ -127,7 +128,7 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
             let mut source_doc = (*source_doc).clone();
             let (src, _) = crate::channel_cmds::target_surface(&mut source_doc, id, p)
                 .map_err(|_| EngineError::Other("the target did not exist (as pixels, a mask or a channel) in that history state".into()))?;
-            Source::Pixels(area, read_rgba(src, area))
+            Source::Pixels(area, read_rgba(src, area)?)
         }
         "contentAware" => {
             let sel = sel.as_ref().ok_or_else(|| EngineError::Other("Content-Aware fill needs a selection".into()))?;
@@ -149,23 +150,27 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
     s.edit("Fill", |doc, _| {
         let sel = doc.selection.clone();
         let (surf, lock) = crate::channel_cmds::target_surface(doc, id, p)?;
+        crate::memory::require(crate::memory::edit_bytes(area, &surf.format()))?;
         blend_into(surf, area, &source, sel.as_ref(), Blend { mode, opacity, keep_alpha: preserve || lock, restore });
         Ok(())
     })?;
     Ok(out)
 }
 
-fn read_rgba(src: &Surface, area: Rect) -> Vec<[f32; 4]> {
+fn read_rgba(src: &Surface, area: Rect) -> Result<Vec<[f32; 4]>> {
+    crate::memory::require(crate::memory::rgba_bytes(area))?;
     let mut px = vec![[0.0f32; 4]; area.width() as usize * area.height() as usize];
     src.read_rgba_into(area, &mut px);
-    px
+    Ok(px)
 }
 
 /// `src` over `surf` across `area` (Normal, 100 %), each pixel weighted by `limit` when given:
 /// a paste into a layer mask or channel, which keeps the pasted pixels' luminosity (#1035).
-pub(crate) fn composite_over(surf: &mut Surface, src: &Surface, area: Rect, limit: Option<&Surface>) {
-    let source = Source::Pixels(area, read_rgba(src, area));
+pub(crate) fn composite_over(surf: &mut Surface, src: &Surface, area: Rect, limit: Option<&Surface>) -> Result<()> {
+    crate::memory::require(crate::memory::rgba_bytes(area).saturating_add(crate::memory::edit_bytes(area, &surf.format())))?;
+    let source = Source::Pixels(area, read_rgba(src, area)?);
     blend_into(surf, area, &source, limit, Blend { mode: BlendMode::Normal, opacity: 1.0, keep_alpha: false, restore: false });
+    Ok(())
 }
 
 /// The selection filled from its surroundings (`prism_algo::content_aware`), as straight
@@ -180,6 +185,10 @@ fn content_aware(surf: &Surface, sel: &Surface, canvas: Rect, color_adaptation: 
     let fmt = surf.format();
     let n = fmt.channels();
     let (w, h) = window_size(window)?;
+    // The window, the filled copy, the result, and the patch search's match field and pyramid.
+    crate::memory::require(
+        prism_raster::memory::float_bytes(window, &fmt).saturating_mul(4).saturating_add(crate::memory::rgba_bytes(window).saturating_mul(3)),
+    )?;
     let img = surf.read_region(window);
     let mut hole = vec![false; w * h];
     for (i, hv) in hole.iter_mut().enumerate() {

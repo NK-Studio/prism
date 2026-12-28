@@ -60,6 +60,7 @@ pub mod vector_map;
 use prism_codecs::{CodecError, EncodeOptions};
 use prism_doc::Document;
 use prism_psd::{PsdError, PsdFile};
+use prism_raster::memory;
 
 pub use adjust_map::ADJUSTMENT_KEYS;
 pub use flat::{document_to_image, import_tiff_page};
@@ -93,6 +94,9 @@ pub enum IoError {
     /// A background import was cancelled ([`import_with`]).
     #[error("cancelled")]
     Cancelled,
+    /// The file needs more memory than there is (#212).
+    #[error(transparent)]
+    OutOfMemory(#[from] prism_raster::OutOfMemory),
 }
 
 /// Result of [`import`].
@@ -190,7 +194,10 @@ pub fn import_with(name: &str, bytes: &[u8], ctl: &prism_raster::Interrupt) -> R
 fn import_stages(name: &str, bytes: &[u8], ctl: &prism_raster::Interrupt) -> Result<ImportResult, IoError> {
     // A declared native extension must reach its loader so malformed bundles retain format errors.
     if has_extension(name, prism_format::EXTENSION) || has_extension(name, prism_format::LEGACY_EXTENSION) || prism_format::is_prism(bytes) {
-        return Ok(ImportResult { document: prism_format::load_from_bytes(bytes)?, warnings: Vec::new(), source_read_only: false, preview_only: false });
+        let d = prism_format::LoadOptions::default();
+        let opts = prism_format::LoadOptions { max_total_bytes: d.max_total_bytes.min(memory::limit()), ..d };
+        let document = prism_format::load_from_bytes_with(bytes, &opts).map_err(native_error)?;
+        return Ok(ImportResult { document, warnings: Vec::new(), source_read_only: false, preview_only: false });
     }
     if is_psd(bytes) {
         let file = PsdFile::from_bytes(bytes)?;
@@ -201,6 +208,7 @@ fn import_stages(name: &str, bytes: &[u8], ctl: &prism_raster::Interrupt) -> Res
         }
         ctl.check().map_err(|_| IoError::Cancelled)?;
         ctl.progress(0.05);
+        memory::require(psd_import_bytes(&file))?;
         let (mut document, warnings) = psd_import::psd_to_document_with(&file, ctl).ok_or(IoError::Cancelled)?;
         document.name = name.to_string();
         text_import::prepare(&mut document);
@@ -245,10 +253,52 @@ pub fn previews(doc: &Document) -> prism_format::SaveOptions {
     prism_format::SaveOptions { thumbnail: Some(shot(256)), composite: Some(shot(1024)) }
 }
 
+/// A bundle that expands past this machine's memory is out of memory, not over a format limit.
+fn native_error(e: prism_format::FormatError) -> IoError {
+    match e {
+        prism_format::FormatError::LimitExceeded(m)
+            if m.contains("expands beyond") && memory::limit() < prism_format::LoadOptions::default().max_total_bytes =>
+        {
+            IoError::OutOfMemory(prism_raster::OutOfMemory { needed: memory::limit().saturating_add(1) })
+        }
+        e => e.into(),
+    }
+}
+
+/// The layers of a PSD decoded, once as planes and once as tiles; its merged image without layers.
+fn psd_import_bytes(file: &PsdFile) -> u64 {
+    let h = &file.header;
+    let sample = usize::from(h.depth.div_ceil(8));
+    let canvas = memory::buffer_bytes(h.width, h.height, sample * usize::from(h.channels));
+    let layers = file.layers().iter().map(|l| {
+        let r = &l.rect;
+        let side = |a: i32, b: i32| u32::try_from(i64::from(b) - i64::from(a)).unwrap_or(0);
+        memory::buffer_bytes(side(r.left, r.right), side(r.top, r.bottom), sample * l.channels.len())
+    });
+    let layers = layers.fold(0, u64::saturating_add);
+    (if layers == 0 { canvas } else { layers }).saturating_mul(2)
+}
+
+/// What writing `doc` as `ext` holds at once: the layers encoded (at worst as large as they are)
+/// and, outside `.prism`, the flattened canvas with its encoded copy.
+fn export_bytes(doc: &Document, ext: &str) -> u64 {
+    let layers = || {
+        let surfaces = doc.walk().into_iter().flat_map(|(_, _, l)| l.surface().into_iter().chain(l.mask.as_ref().map(|m| &m.surface)));
+        surfaces.chain(doc.channels.iter().map(|c| &c.surface)).map(memory::surface_bytes).fold(0, u64::saturating_add)
+    };
+    let canvas = memory::buffer_bytes(doc.size.width, doc.size.height, doc.pixel_format().bytes_per_pixel()).saturating_mul(2);
+    match ext {
+        "psd" | "psb" => layers().saturating_mul(2).saturating_add(canvas),
+        e if prism_format::is_native_extension(e) => layers(),
+        _ => canvas,
+    }
+}
+
 /// Exports `doc` to the format named by `name_or_ext` (a file name, path or
 /// bare extension).
 pub fn export(doc: &Document, name_or_ext: &str, opts: &ExportOptions) -> Result<ExportResult, IoError> {
     let ext = extension(name_or_ext);
+    memory::require(export_bytes(doc, &ext))?;
     if affinity::EXTENSIONS.contains(&ext.as_str()) {
         return Err(IoError::Unsupported("Affinity export is not implemented; save a new PSD, PNG or .prism copy".into()));
     }

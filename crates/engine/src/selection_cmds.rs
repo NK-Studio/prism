@@ -32,6 +32,7 @@ fn sample_pixels(s: &Session, all_layers: bool) -> Result<(Rect, Vec<[f32; 4]>)>
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let area = d.doc.bounds();
     let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
+    crate::memory::require(crate::memory::rgba_bytes(area))?;
     match (all_layers, layer) {
         (false, Some(surf)) => {
             let mut px = vec![[0.0f32; 4]; area.width() as usize * area.height() as usize];
@@ -60,6 +61,8 @@ pub(crate) fn sample_rgba8(s: &Session, all_layers: bool) -> Result<(Rect, Vec<[
     let d = s.active().ok_or(EngineError::NoDocument)?;
     let area = d.doc.bounds();
     let layer = d.active_layer.and_then(|id| d.doc.layer(id)).and_then(|l| l.surface());
+    let composite = if all_layers || layer.is_none() { crate::memory::rgba_bytes(area) } else { 0 };
+    crate::memory::require(prism_raster::memory::buffer_bytes(area.width(), area.height(), 4).saturating_add(composite))?;
     match (all_layers, layer) {
         (false, Some(surf)) => Ok((area, sel::rgba8_image(surf, area))),
         _ => {

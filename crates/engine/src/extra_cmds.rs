@@ -363,6 +363,7 @@ fn paste_into(s: &mut Session, p: &Value, outside: bool) -> Result<Value> {
     // selection's area inverted).
     let limit = if outside {
         let area = b.intersect(&canvas);
+        crate::memory::require(crate::memory::edit_bytes(area, &prism_color::PixelFormat::GRAY8).saturating_mul(2))?;
         let inv: Vec<f32> = sel::mask_from_surface(Some(&selection), area).iter().map(|v| 1.0 - v).collect();
         let mut m = prism_raster::Surface::with_default(prism_color::PixelFormat::GRAY8, &[1.0]);
         m.write_region(area, &inv);

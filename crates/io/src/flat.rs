@@ -6,7 +6,7 @@ use prism_codecs::{self as codecs, ChannelLayout, Format, Image, SampleType as C
 use prism_color::{BlendMode, ColorMode, PixelFormat, SampleType};
 use prism_doc::{Document, Layer, LayerContent};
 use prism_geom::{Rect, Size, TILE_SIZE};
-use prism_raster::Surface;
+use prism_raster::{OutOfMemory, Surface, memory};
 
 use crate::{ExportOptions, ExportResult, ImportResult, IoError, XmpEmbed};
 
@@ -19,7 +19,7 @@ pub fn import_flat(name: &str, bytes: &[u8]) -> Result<ImportResult, IoError> {
     if codecs::detect(bytes) == Some(Format::Tiff) {
         return import_tiff_page(name, bytes, None);
     }
-    let img = codecs::decode(bytes)?;
+    let img = codecs::decode_with(bytes, &codecs::DecodeOptions { limits: decode_limits(), ..Default::default() }).map_err(decode_error)?;
     let mut r = image_to_document(name, &img)?;
     // OpenEXR and Radiance HDR hold linear, scene-referred values (Rec. 709 primaries unless
     // stated otherwise): tag them linear sRGB so they display and convert correctly.
@@ -30,16 +30,33 @@ pub fn import_flat(name: &str, bytes: &[u8]) -> Result<ImportResult, IoError> {
     Ok(r)
 }
 
+/// The codecs' limits, with the memory this machine has as the most an image may decode to.
+pub(crate) fn decode_limits() -> codecs::Limits {
+    let l = codecs::Limits::default();
+    codecs::Limits { max_alloc: l.max_alloc.min(memory::limit()), ..l }
+}
+
+/// A decoder stopped by [`decode_limits`] below its own limit ran out of memory; say so.
+pub(crate) fn decode_error(e: codecs::CodecError) -> IoError {
+    match e {
+        // Sizes over the format limits stay what they are.
+        codecs::CodecError::LimitExceeded(m) if m.contains("max_alloc") && memory::limit() < codecs::Limits::default().max_alloc => {
+            IoError::OutOfMemory(OutOfMemory { needed: memory::limit().saturating_add(1) })
+        }
+        e => e.into(),
+    }
+}
+
 /// Opens one page of a TIFF or BigTIFF file: `None` is the page Photoshop opens (the first
 /// full-resolution one), `Some(i)` an index into [`codecs::tiff_info`]'s pages (every IFD and
 /// SubIFD). A page with Photoshop layer data opens layered.
 pub fn import_tiff_page(name: &str, bytes: &[u8], page: Option<usize>) -> Result<ImportResult, IoError> {
     // The orientation is applied after the layer check: rotating the composite but not the
     // layers would misalign them, so a layered TIFF keeps its stored orientation.
-    let keep = codecs::DecodeOptions { keep_orientation: true, ..Default::default() };
+    let keep = codecs::DecodeOptions { keep_orientation: true, limits: decode_limits() };
     let (img, orientation) = match page {
-        None => (codecs::decode_with(bytes, &keep)?, codecs::tiff_orientation(bytes)),
-        Some(p) => (codecs::decode_tiff_page(bytes, p, &keep)?, codecs::tiff_page_orientation(bytes, p)),
+        None => (codecs::decode_with(bytes, &keep).map_err(decode_error)?, codecs::tiff_orientation(bytes)),
+        Some(p) => (codecs::decode_tiff_page(bytes, p, &keep).map_err(decode_error)?, codecs::tiff_page_orientation(bytes, p)),
     };
     if let Some(layers) = img.meta.photoshop_layers.as_deref().filter(|l| !l.is_empty()) {
         let mut r = crate::tiff_layers::import_layered(name, &img, layers)?;
@@ -72,6 +89,7 @@ pub(crate) fn image_to_document(name: &str, img: &Image) -> Result<ImportResult,
     let (w, h) = img.dimensions();
     let mut doc = Document::new(name, Size::new(w, h), mode, depth);
     let fmt = PixelFormat::new(mode, depth, true);
+    memory::require(memory::tile_bytes(Rect::new(0, 0, w as i32, h as i32), &fmt))?;
     let mut s = Surface::new(fmt);
     if img.layout() == target_layout && img.sample_type() == csample {
         s.write_interleaved(Rect::new(0, 0, w as i32, h as i32), img.data());
@@ -243,8 +261,9 @@ pub fn document_to_image(doc: &Document, warnings: &mut Vec<String>) -> Result<I
 /// when that much memory can't be had.
 pub(crate) fn try_buffer(pixels: usize, bytes_per_pixel: usize) -> Result<Vec<u8>, IoError> {
     let len = pixels.checked_mul(bytes_per_pixel).ok_or_else(|| IoError::Unsupported("image too large".into()))?;
+    memory::require(len as u64)?;
     let mut v = Vec::new();
-    v.try_reserve_exact(len).map_err(|_| IoError::Unsupported(format!("not enough memory for a {} MB image", len >> 20)))?;
+    v.try_reserve_exact(len).map_err(|_| OutOfMemory { needed: len as u64 })?;
     Ok(v)
 }
 

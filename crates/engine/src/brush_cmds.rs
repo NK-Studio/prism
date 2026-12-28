@@ -372,6 +372,14 @@ fn stroke_with(s: &mut Session, p: &Value, cmd: &str, label: &str, brush: BrushS
         return Ok(damage_json(s, dmg));
     }
     let dmg = s.edit(label, |doc, _| {
+        let canvas = doc.bounds();
+        let format = crate::channel_cmds::target_surface(doc, id, p)?.0.format();
+        // Mirrored (symmetry) strokes draw as much again.
+        crate::memory::require(crate::memory::stroke_bytes(&pts, f64::from(brush.size), canvas, &format).saturating_mul(if symmetry.is_some() {
+            2
+        } else {
+            1
+        }))?;
         // A CSP brush that does not cross reference-layer lines paints through a narrower selection.
         let sel = crate::reference_layer::constrain(doc, id, &brush, &pts, doc.selection.clone());
         let (surf, lock) = crate::channel_cmds::target_surface(doc, id, p)?;

@@ -166,6 +166,7 @@ pub(crate) fn group_locks(doc: &Document, id: LayerId) -> Locks {
 
 /// `group` holds the locks `l` inherits from the groups around it ([`group_locks`]).
 pub(crate) fn transform_layer(doc_sel: Option<&Surface>, group: Locks, l: &mut Layer, h: &Homography, affine: Option<Affine>, interp: Interp) -> Result<()> {
+    crate::memory::require(crate::memory::transform_bytes(l, h))?;
     // Photoshop turns the Background into a normal layer before transforming it.
     if l.locks.position && l.name == "Background" {
         l.locks.position = false;
@@ -435,6 +436,7 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
         if lone {
             // A targeted unlinked mask, alpha channel or Quick Mask transforms by itself.
             let (surf, _) = crate::channel_cmds::target_surface(doc, id, p)?;
+            crate::memory::require(crate::memory::warp_bytes(surf, &h).saturating_add(sel.as_ref().map_or(0, |s| crate::memory::warp_bytes(s, &h))))?;
             *surf = match &sel {
                 Some(sel) => warp_gray_selected(surf, sel, &h, interp),
                 None => warp_gray(surf, &h, interp),
@@ -448,6 +450,7 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
         let is_group = doc.layer(id).is_some_and(Layer::is_group);
         let group = group_locks(doc, id);
         let l = doc.layer_mut(id).ok_or(EngineError::NoLayer(id))?;
+        crate::memory::require(crate::memory::transform_bytes(l, &h).saturating_add(sel.as_ref().map_or(0, |s| crate::memory::warp_bytes(s, &h))))?;
         transform_layer(if is_group { None } else { sel.as_ref() }, group, l, &h, affine, interp)?;
         // Type layers re-render from their new transform.
         let snapshot = doc.clone();
