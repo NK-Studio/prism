@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -22,12 +22,12 @@ env:
   # for the macOS job's second, craft-fonts build.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
-# A newer push to a PR branch cancels its older run. Runs on main are never cancelled: a merge
+# A newer push to a PR branch or develop cancels its older run. Runs on main are never cancelled: a merge
 # that lands while main's run is in progress waits for it, so every main state that gets a run is
 # checked to the end. (Cancelling here left main unverified whenever merges came close together.)
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -40,7 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned, so a new Rust release can't break the gate overnight. A bump is its own change: every
+      # `rust-toolchain@<version>` in ci.yml and build.yml, plus the fixes for its new lints.
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: clippy, rustfmt
 
@@ -114,7 +116,7 @@ jobs:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: corpus

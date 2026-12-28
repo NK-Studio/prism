@@ -2,7 +2,8 @@
 
 ## Prerequisites
 
-- Rust stable (1.95+).
+- Rust stable (1.95+). CI and the release builds are pinned to one version (`dtolnay/rust-toolchain@<version>` in
+  `ci.yml` and `build.yml`); bump both together, with the fixes for the new version's lints.
 - macOS or Windows for the primary desktop builds; FreeBSD has a separate VM build. Linux desktop builds are unsupported.
 
 ### Windows source builds
