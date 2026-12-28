@@ -613,6 +613,21 @@ mod tests {
         d
     }
 
+    /// [`Sentinel::begin`] once the lock is free. Another test in this binary spawns a process:
+    /// between its fork and exec the child briefly shares the marker's flock, so `begin` can see
+    /// the lock as busy. Retry for a moment.
+    fn begin_when_free(dir: &Path) -> (Previous, Option<Sentinel>) {
+        let mut started = Sentinel::begin(dir);
+        for _ in 0..50 {
+            if started.0 != Previous::Busy {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            started = Sentinel::begin(dir);
+        }
+        started
+    }
+
     #[test]
     fn sentinel_detects_a_crash_and_clears_on_success() {
         let dir = temp_dir("cycle");
@@ -628,16 +643,7 @@ mod tests {
         assert!(none.is_none());
         // The process dies in the driver: the lock goes, the marker stays.
         drop(s);
-        // Another test in this binary spawns a process: between its fork and exec the child briefly
-        // shares this file's flock, so `begin` can see the lock as busy. Retry for a moment.
-        let (mut prev, mut s) = Sentinel::begin(&dir);
-        for _ in 0..50 {
-            if prev != Previous::Busy {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            (prev, s) = Sentinel::begin(&dir);
-        }
+        let (prev, s) = begin_when_free(&dir);
         let m = prev.crashed().cloned().expect("crash detected");
         assert_eq!((m.adapter.as_str(), m.tried()), ("GPU", Some(Vulkan)));
         // This start succeeds: the next one finds nothing.
@@ -667,7 +673,7 @@ mod tests {
             } else {
                 s.finish();
             }
-            let (previous, s) = Sentinel::begin(&dir);
+            let (previous, s) = begin_when_free(&dir);
             assert_eq!(previous.crashed().is_some(), keep, "{name}: {result:?}");
             if !keep {
                 assert_eq!(plan(Vulkan, previous.crashed(), None, false, Os::Other).backend, Vulkan);
