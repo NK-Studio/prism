@@ -168,8 +168,8 @@ unchanged.
 
 ## Current focus (infrastructure before the long tail)
 
-**Next version (1.6.6):** the fixes listed in [next-version-spec.md](next-version-spec.md)
-(slider number-field history, CI back on a pinned toolchain, out-of-memory errors, a fresh
+**Next version (1.6.7):** the fixes listed in [next-version-spec.md](next-version-spec.md)
+(CI back on a pinned toolchain, out-of-memory errors, a fresh
 scorecard, layer-property performance, PSD kerning, dead preferences, JPEG Options).
 
 Landed on 2026-10-01:
