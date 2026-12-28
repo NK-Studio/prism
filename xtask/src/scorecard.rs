@@ -386,8 +386,38 @@ fn audit_sources(root: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// What the prefs audit found.
+#[derive(Debug, Default, PartialEq)]
+pub struct PrefsAudit {
+    pub total: usize,
+    /// Unread and shown in Edit › Preferences: controls that silently do nothing.
+    pub dead: Vec<String>,
+    /// Unread, and kept out of the dialog by `prefs::HIDDEN_UNTIL_IMPLEMENTED`.
+    pub hidden: Vec<String>,
+}
+
+impl PrefsAudit {
+    fn new(total: usize, unread: Vec<String>, hidden: &[String]) -> Self {
+        let (hidden, dead) = unread.into_iter().partition(|p| hidden.iter().any(|h| snake_path(h) == snake_path(p)));
+        PrefsAudit { total, dead, hidden }
+    }
+}
+
+/// A preference path with its case and separators dropped: the audit names fields
+/// (`file_handling.image_previews`), the hidden list serialised keys (`fileHandling.imagePreviews`).
+fn snake_path(path: &str) -> String {
+    path.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect()
+}
+
+/// The entries of `HIDDEN_UNTIL_IMPLEMENTED` in `prefs.rs`.
+fn hidden_prefs(src: &str) -> Vec<String> {
+    let Some((_, list)) = src.split_once("pub const HIDDEN_UNTIL_IMPLEMENTED: &[&str] = &[") else { return Vec::new() };
+    let list = list.split_once("];").map_or("", |(l, _)| l);
+    list.lines().filter_map(|l| l.trim().strip_prefix('"')?.split_once('"').map(|(p, _)| p.to_string())).collect()
+}
+
 /// Preferences that nothing reads (sorted paths).
-pub fn prefs_audit(root: &Path) -> Result<(usize, Vec<String>), String> {
+pub fn prefs_audit(root: &Path) -> Result<PrefsAudit, String> {
     let src = std::fs::read_to_string(root.join(PREFS_RS)).map_err(|e| format!("read {PREFS_RS}: {e}"))?;
     let fields = pref_fields(&src);
     if fields.is_empty() {
@@ -395,8 +425,8 @@ pub fn prefs_audit(root: &Path) -> Result<(usize, Vec<String>), String> {
     }
     let mut files: Vec<Accesses> = audit_sources(root).iter().map(|(_, s)| accesses(s)).collect();
     files.push(accesses(&session_code(&strip_tests(&src))));
-    let unread: Vec<String> = fields.iter().filter(|f| !is_read(f, &files)).map(PrefField::path).collect();
-    Ok((fields.len(), unread))
+    let unread = fields.iter().filter(|f| !is_read(f, &files)).map(PrefField::path).collect();
+    Ok(PrefsAudit::new(fields.len(), unread, &hidden_prefs(&src)))
 }
 
 // ---- counted from the tree -------------------------------------------------------------------
@@ -462,7 +492,7 @@ pub struct Inputs {
     pub baseline: Option<Value>,
     pub corpora: Vec<Corpus>,
     pub checklists: Vec<Checklist>,
-    pub prefs: (usize, Vec<String>),
+    pub prefs: PrefsAudit,
     pub never_crash: (usize, Vec<String>),
     pub parity: Option<String>,
     pub panic_hunt: bool,
@@ -517,7 +547,7 @@ pub fn render(inp: &Inputs) -> String {
     let machine = inp.baseline.as_ref().and_then(|b| b.get("machine"));
     let ms = |k: &str| machine.and_then(|m| m.get(k)).and_then(Value::as_str).unwrap_or("unknown").to_string();
     let base_date = full.and_then(|f| f.get("date")).and_then(Value::as_str).map(|d| d.get(..10).unwrap_or(d).to_string());
-    let (unread_n, total_prefs) = (inp.prefs.1.len(), inp.prefs.0);
+    let (unread_n, total_prefs) = (inp.prefs.dead.len(), inp.prefs.total);
     let (roots, missing_nc) = (&inp.never_crash.0, &inp.never_crash.1);
 
     let mut s = String::from(
@@ -546,7 +576,7 @@ here supersede estimates elsewhere.\n\n## Summary\n\n| Area | Done | Partial | M
     for c in &inp.checklists {
         let key = match c.area.as_str() {
             "file" => corpus_key.clone(),
-            "ui" => format!("settings that do nothing: {unread_n} of {total_prefs} (target 0)"),
+            "ui" => format!("settings that do nothing: {unread_n} of {total_prefs} (target 0); {} more hidden until implemented", inp.prefs.hidden.len()),
             "automation" => inp.parity.clone().unwrap_or_default(),
             "reliability" => format!(
                 "never-crash lints on {} of {roots} crates; panic_hunt {}",
@@ -604,8 +634,16 @@ except its `impl Session` blocks; tests excluded; the schema-driven dialog never
 `section.field`, or `.section` and `.field` in the same file, or calls a section method that reads `self.field`. \
 It is a heuristic lower bound: a generic name can look read when it isn't.\n\n"
                 ));
-                if !inp.prefs.1.is_empty() {
-                    s.push_str(&format!("Unread: {}.\n\n", inp.prefs.1.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ")));
+                let list = |v: &[String]| v.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
+                if !inp.prefs.dead.is_empty() {
+                    s.push_str(&format!("Shown but unread: {}.\n\n", list(&inp.prefs.dead)));
+                }
+                if !inp.prefs.hidden.is_empty() {
+                    s.push_str(&format!(
+                        "Not implemented yet, so Edit › Preferences doesn't show them (`prefs::HIDDEN_UNTIL_IMPLEMENTED`), {}: {}.\n\n",
+                        inp.prefs.hidden.len(),
+                        list(&inp.prefs.hidden)
+                    ));
                 }
             }
             "automation" => {
@@ -645,7 +683,7 @@ pub fn run(root: &Path, rest: &[&str]) -> Result<(), String> {
         return Ok(());
     }
     std::fs::write(&path, &text).map_err(|e| format!("write {OUT}: {e}"))?;
-    println!("wrote {OUT}: settings that do nothing {} of {}", inp.prefs.1.len(), inp.prefs.0);
+    println!("wrote {OUT}: settings that do nothing {} of {}, hidden until implemented {}", inp.prefs.dead.len(), inp.prefs.total, inp.prefs.hidden.len());
     if let Ok(t) = std::fs::read_to_string(crate::root().join("target/perf/results.json"))
         && let Ok(v) = serde_json::from_str::<Value>(&t)
     {
@@ -756,6 +794,17 @@ pub struct Preferences {
         assert!(a.singles.contains("animated_zoom"), "and so do their parts");
         assert!(!a.singles.contains("general"), "`let animated_zoom` and `\"general` are not accesses");
         assert!(a.singles.contains("animated_zoomed"));
+    }
+
+    #[test]
+    fn hidden_settings_are_not_dead_controls() {
+        let src = "pub const HIDDEN_UNTIL_IMPLEMENTED: &[&str] = &[\n    \"general.animatedZoom\",\n    // Not yet.\n    \"interface.gridSize\",\n];\n";
+        let hidden = hidden_prefs(src);
+        assert_eq!(hidden, ["general.animatedZoom", "interface.gridSize"]);
+        let unread = ["general.animated_zoom", "workspace_locked"].map(String::from).to_vec();
+        let audit = PrefsAudit::new(9, unread, &hidden);
+        assert_eq!(audit, PrefsAudit { total: 9, dead: vec!["workspace_locked".into()], hidden: vec!["general.animated_zoom".into()] });
+        assert!(hidden_prefs("no list here").is_empty());
     }
 
     #[test]
