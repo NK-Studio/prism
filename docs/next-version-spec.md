@@ -16,13 +16,13 @@ and an entry to `log/devlog.md`; flip the matching scorecard row where there is 
 
 | Id | Priority | Item | Status |
 |---|---|---|---|
-| NV-2 | P0 | CI runs on NK-Studio/prism again, on a pinned toolchain | open |
-| NV-3 | P0 | Out of memory is an error, never a crash (REL-212-1, REL-212-3) | open |
-| NV-4 | P1 | Scorecard numbers and rows reflect today's code | open |
-| NV-5 | P1 | Layer property edits within their performance budgets (P2-P7) | open |
-| NV-6 | P2 | PSD keeps Optical kerning chosen in Prism (BUG-206) | open, mostly landed |
-| NV-7 | P2 | Settings that do nothing: 52 of 148 down to 0 (#204) | open |
-| NV-8 | P2 | Save As JPEG opens Photoshop's JPEG Options dialog (FILE-215-19) | open |
+| NV-2 | P0 | CI runs on NK-Studio/prism again, on a pinned toolchain | in progress: toolchain and triggers landed; the workflow is still disabled |
+| NV-3 | P0 | Out of memory is an error, never a crash (REL-212-1, REL-212-3) | **done** (2026-12-28) |
+| NV-4 | P1 | Scorecard numbers and rows reflect today's code | **done** (2026-12-28) |
+| NV-5 | P1 | Layer property edits within their performance budgets (P2-P7) | **done** (2026-12-28) |
+| NV-6 | P2 | PSD keeps Optical kerning chosen in Prism (BUG-206) | **done** (2026-12-28) |
+| NV-7 | P2 | Settings that do nothing: 52 of 148 down to 0 (#204) | **done** (2026-12-28) |
+| NV-8 | P2 | Save As JPEG opens Photoshop's JPEG Options dialog (FILE-215-19) | **done** (2026-12-28) |
 
 ## NV-2 CI runs on NK-Studio/prism again, on a pinned toolchain
 
@@ -42,6 +42,9 @@ runs failed (the last one in the macOS and Windows `test` jobs), and its push tr
 
 ## NV-3 Out of memory is an error, never a crash
 
+**Done.** `prism_raster::memory::require` checks each operation's estimate against physical
+memory and `try_reserve` before it allocates; `engine/tests/out_of_memory.rs` proves it.
+
 **Problem.** A failed allocation aborts the process and loses unsaved work. `try_reserve`
 is used in the file readers (`io`, `psd`, `codecs`, `affinity`, `format`) and a few blur filters
 (`algo`), but not in the operations listed below (scorecard REL-212-1 and REL-212-3, both
@@ -60,6 +63,8 @@ REL-212-3 flip to done.
 
 ## NV-4 Scorecard numbers and rows reflect today's code
 
+**Done.**
+
 **Problem.** `docs/scorecard.md` carries the 2026-10-05 performance baseline, and some rows no
 longer match the code: P12 reports a wgpu validation panic that `crates/gpu/src/health.rs` now
 handles, all five BUG-206 rows say "missing" though most of it landed (NV-6), and BUG-205 rows
@@ -72,6 +77,10 @@ the regenerated `docs/scorecard.md` committed.
 
 ## NV-5 Layer property edits within their performance budgets
 
+**Done.** Already met by the current code: the 212-530 ms below came from the stale 2026-10-05
+baseline. P1-P8 and P12 are now enforced. The fresh run also
+found P25 (cancel a blur) over budget: restoring locked transparency ignored Cancel; fixed.
+
 **Problem.** Scorecard P2-P7 (opacity, fill, blend mode, visibility, undo a move, redo a
 property change) measure 212-530 ms p95 against budgets of 10-25 ms. These are the edits a user
 makes most, and NV-4's fresh baseline may change the numbers.
@@ -80,6 +89,9 @@ makes most, and NV-4's fresh baseline may change the numbers.
 and after timings in the devlog and `enforce = true` set in `perf/budgets.toml` for those met.
 
 ## NV-6 PSD keeps Optical kerning chosen in Prism
+
+**Done.** Export warns when Optical can't be kept (building `Txt2` can't be verified without
+Photoshop reading it back).
 
 **Landed already** (`c08322b7`, #259). `CharStyle::kern` holds manual kerning apart from the
 automatic mode; PSD import reads both (Optical from the document's `Txt2` block); export writes
@@ -100,6 +112,9 @@ warning), for a new layer and for an edited import.
 
 ## NV-7 Settings that do nothing: 52 of 148 down to 0
 
+**Done.** All 52 fields were already hidden from Preferences; the scorecard counted hidden ones as
+dead. It now lists them apart. They are still not implemented.
+
 **Problem.** The prefs audit counts 52 Preferences fields that no code reads (#204). Each one is
 a control that silently does nothing.
 
@@ -107,6 +122,8 @@ a control that silently does nothing.
 not shown); the scorecard count is 0 and `engine/tests/prefs_usage.rs` stays green.
 
 ## NV-8 Save As JPEG opens Photoshop's JPEG Options dialog
+
+**Done.** `ui-egui/src/jpeg_options_ui.rs`; `file.saveACopy` takes the same options.
 
 **Problem.** Prism's Save window offers JPEG quality 1-100 and 4:4:4 colour only; transparency is
 always matted over white. Photoshop shows JPEG Options (Matte, quality 0-12 with

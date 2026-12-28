@@ -7,6 +7,20 @@
 # language Prism ships (`ko`, `en`): plain text, no Markdown, at most 24 lines of 300 characters.
 # Write the table in the same change as the feature, or at the latest before publishing.
 
+["1.6.7"]
+ko = [
+  "JPEG로 저장하면 Photoshop처럼 JPEG 옵션 창이 열려 매트, 품질, 형식 옵션을 고를 수 있어요.",
+  "메모리가 부족한 작업은 앱이 꺼지는 대신 안내가 나오고 문서는 그대로 남아요.",
+  "Prism에서 고른 광학 커닝이 PSD에 저장되지 않을 때 저장하면서 알려 줘요.",
+  "투명 픽셀이 잠긴 큰 레이어에서도 필터가 더 빨리 끝나고, 취소하면 바로 멈춰요.",
+]
+en = [
+  "Saving as JPEG opens JPEG Options, as in Photoshop: matte, quality and format options.",
+  "An edit that needs more memory than there is shows a message and leaves the document as it was, instead of closing the app.",
+  "Saving a PSD tells you when it can't keep Optical kerning chosen in Prism.",
+  "Filters finish sooner on a large layer with transparency locked, and stop at once when cancelled.",
+]
+
 ["1.6.6"]
 ko = [
   "속성의 W/H/X/Y에 입력하다 Esc를 누르면 레이어나 대지가 바뀌지 않아요.",
