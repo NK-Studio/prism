@@ -71,7 +71,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "move styled layer 10 px + refresh"
 budget_ms = 25
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P2"
@@ -80,7 +80,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "set layer opacity + refresh"
 budget_ms = 20
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P3"
@@ -89,7 +89,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "set layer fill + refresh"
 budget_ms = 20
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P4"
@@ -98,7 +98,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "set blend mode + refresh"
 budget_ms = 20
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P5"
@@ -107,7 +107,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "toggle visibility + refresh"
 budget_ms = 10
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P6"
@@ -116,7 +116,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "undo move + refresh"
 budget_ms = 25
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P7"
@@ -125,7 +125,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "redo opacity change + refresh"
 budget_ms = 25
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P8"
@@ -134,7 +134,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "duplicate 12 MP layer (first) + refresh"
 budget_ms = 100
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P9"
@@ -170,7 +170,7 @@ issue = 209
 bench = "perf_scenarios"
 row = "nudge 1 px in the many-layer document + refresh"
 budget_ms = 30
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = true
 
 [[scenario]]
 id = "P13"

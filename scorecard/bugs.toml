@@ -93,72 +93,72 @@ note = "crates/engine/tests/prefs_usage.rs every_preference_is_read_or_hidden: e
 [[item]]
 id = "BUG-205-1"
 target = "Free Transform with a selection moves only the selected part of a linked mask"
-status = "missing"
+status = "done"
 issue = 205
-note = "transform_cmds.rs:127-130 warps the whole linked mask even when the selection split pixels"
+note = "transform_cmds.rs warp_gray_selected; test linked_mask_with_a_selection_moves_only_the_selected_region"
 
 [[item]]
 id = "BUG-205-2"
 target = "Live transform preview draws the layer with its mask applied"
-status = "missing"
+status = "done"
 issue = 205
-note = "transform_tool.rs:173 preview_image uses the raw surface"
+note = "transform_tool.rs preview_mask; test preview_applies_the_linked_mask"
 
 [[item]]
 id = "BUG-205-3"
 target = "edit.transform honours target mask: transforms only a targeted, unlinked mask"
-status = "missing"
+status = "done"
 issue = 205
-note = "transform_cmds.rs:214-270 never reads a target param"
+note = "transform_cmds.rs lone_target; test targeted_unlinked_mask_transforms_alone"
 
 [[item]]
 id = "BUG-205-4"
 target = "Test: a linked raster mask with no selection moves with the pixels"
-status = "partial"
+status = "done"
 issue = 205
-note = "Implemented at transform_cmds.rs:127; no raster-mask test"
+note = "transform_cmds.rs test linked_raster_mask_moves_with_the_pixels"
 
 [[item]]
 id = "BUG-205-5"
 target = "Tests: linked mask + selection stays aligned; unlinked stays; targeted mask only"
-status = "missing"
+status = "done"
 issue = 205
-note = "Unlinked case honoured (m.linked check, l.128) but untested; the other two not implemented"
+note = "transform_cmds.rs tests: linked_mask_with_a_selection…, unlinked_mask_stays_put, targeted_unlinked_mask_transforms_alone, targeted_linked_mask_moves_with_its_layer"
 
 [[item]]
 id = "BUG-206-1"
 target = "CharStyle models per-character manual kerning separately from the auto-kern mode"
-status = "missing"
+status = "done"
 issue = 206
-note = "doc/text.rs:76 only `kerning: Kerning` enum (Metrics/Optical/Off)"
+note = "CharStyle.kern (1/1000 em) beside the kerning mode; test text_kerning_roundtrips_and_defaults"
 
 [[item]]
 id = "BUG-206-2"
 target = "PSD import keeps Optical and manual Kerning values"
-status = "missing"
+status = "done"
 issue = 206
-note = "text/psd.rs:264 maps anything not Off to Metrics; Kerning value ignored"
+note = "io/tests/psd_kerning.rs: manual_and_off_kerning_round_trip_through_psd, photoshop_kerning_oracles"
 
 [[item]]
 id = "BUG-206-3"
 target = "PSD export writes the real AutoKerning mode and Kerning values"
-status = "missing"
+status = "done"
 issue = 206
-note = "text/psd.rs:380-381 AutoKerning bool only; Kerning hard-coded 0"
+note = "Manual, Off and Metrics are written; Optical keeps the file's Txt2 data, and a change to Optical that a PSD can't keep is reported on save (test lost_optical_kerning_is_reported)"
 
 [[item]]
 id = "BUG-206-4"
 target = "Alt+Left/Right at a collapsed caret adjusts pair kerning; Character panel field"
-status = "missing"
+status = "done"
 issue = 206
-note = "type_tool.rs:896-912 only a mode combo"
+note = "type_tool.rs kern_pair and kerning_field; tests type_tool_alt_arrows_kern_the_pair, kerning_field_values"
 
 [[item]]
 id = "BUG-206-5"
 target = "Tests: PSD round trip of manual and Optical kerning, a real file in the oracle corpus"
-status = "missing"
+status = "done"
 issue = 206
-note = "No kerning round-trip test"
+note = "io/tests/psd_kerning.rs, with Photoshop's own kerning-*.psd in the corpus"
 
 [[item]]
 id = "BUG-207-1"
