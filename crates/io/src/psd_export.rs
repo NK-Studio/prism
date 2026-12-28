@@ -44,6 +44,8 @@ struct Ex {
     dpi: f32,
     /// Character/paragraph styles written into every type layer's engine data.
     text_styles: prism_doc::TextStyles,
+    /// The document's `Txt2` when it holds Optical kerning (see [`optical_kerning_lost`]).
+    optical_txt2: Option<prism_text::engine_data::Value>,
     mask_fmt: PixelFormat,
     cc: usize,
     cmyk: bool,
@@ -489,6 +491,8 @@ impl Ex {
                 set_principal(&mut raw, &[b"TySh"], styled.as_ref().or(src));
                 if !raw.iter().any(|(k, _)| k == b"TySh") {
                     self.warnings.push(format!("layer \"{}\": text layer written as pixels (no TySh data)", l.name));
+                } else if styled.as_ref().or(src).is_some_and(|d| optical_kerning_lost(t, d, self.optical_txt2.as_ref(), self.dpi)) {
+                    self.warnings.push(format!("layer \"{}\": the change to its Optical kerning isn't kept in the PSD (.prism files keep it)", l.name));
                 }
             }
             LayerContent::Smart(sm) => {
@@ -989,6 +993,47 @@ pub fn document_to_psd(doc: &Document) -> PsdFile {
     document_to_psd_with(doc, &PsdExportOptions::default()).0
 }
 
+/// The document's `Txt2` block, if it sets any character to Optical kerning. Files without it
+/// skip parsing the block, which can be megabytes.
+fn optical_txt2(doc: &Document) -> Option<prism_text::engine_data::Value> {
+    let (_, _, data) = doc.metadata.psd_global_blocks.iter().find(|(_, key, _)| key == b"Txt2")?;
+    let optical = b"/11 2";
+    data.windows(optical.len()).any(|w| w == optical).then(|| prism_text::psd::parse_txt2(data)).flatten()
+}
+
+/// Whether the exported file would open with Optical kerning in other places than `t` has it.
+/// Photoshop keeps Optical apart from Metrics only in the document's `Txt2`, which is carried
+/// over from the file a document came from but not written for edits made here. Reads `tysh` back
+/// as an import would; the last character is left out, as nothing follows it.
+fn optical_kerning_lost(t: &prism_doc::TextLayer, tysh: &[u8], txt2: Option<&prism_text::engine_data::Value>, dpi: f32) -> bool {
+    use prism_doc::text::Kerning;
+    let optical = |t: &prism_doc::TextLayer| -> Vec<bool> {
+        let mut ends = t.char_runs().into_iter().scan(0usize, |end, r| {
+            *end = end.saturating_add(r.len);
+            Some((*end, r.style.kerning == Kerning::Optical))
+        });
+        let mut run = ends.next();
+        let mut out: Vec<bool> = Vec::new();
+        for (at, _) in t.text.char_indices() {
+            while run.is_some_and(|(end, _)| at >= end) {
+                run = ends.next();
+            }
+            out.push(run.is_some_and(|(_, optical)| optical));
+        }
+        out.pop();
+        out
+    };
+    let wanted = optical(t);
+    if txt2.is_none() {
+        return wanted.contains(&true);
+    }
+    let Some(mut back) = prism_text::psd::text_layer_from_tysh(tysh, dpi) else { return wanted.contains(&true) };
+    if let Some(txt2) = txt2 {
+        prism_text::psd::apply_txt2(&mut back, tysh, txt2);
+    }
+    optical(&back) != wanted
+}
+
 /// Converts a document to a PSD/PSB file model, returning warnings about
 /// anything that could not be represented. The merged composite is rendered
 /// with `prism_compose::flatten`.
@@ -1123,6 +1168,7 @@ fn document_to_psd_nested(doc: &Document, opts: &PsdExportOptions, depth: u32) -
         fmt,
         dpi: doc.resolution_dpi,
         text_styles: doc.text_styles.clone(),
+        optical_txt2: optical_txt2(doc),
         mask_fmt: PixelFormat::new(ColorMode::Grayscale, sample, false),
         cc,
         cmyk: fmt.mode == ColorMode::Cmyk,

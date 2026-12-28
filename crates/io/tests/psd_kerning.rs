@@ -93,6 +93,53 @@ fn hostile_kerning_values() {
     assert_eq!(f[1].1, 10_000);
 }
 
+/// `Txt2` with one text object, holding `text` in `mode` (1 metrics, 2 optical).
+fn txt2(text: &str, mode: u8) -> Vec<u8> {
+    let mut v = b"/0 << >> /1 << /1 [ << /0 << /0 (\xfe\xff".to_vec();
+    let text = format!("{text}\r");
+    v.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
+    v.extend_from_slice(format!(") /6 << /0 [ << /0 << /0 << /6 << /11 {mode} >> >> >> /1 {} >> ] >> >> >> ] >>", text.encode_utf16().count()).as_bytes());
+    v
+}
+
+/// Exports a document with one type layer: the warnings about Optical kerning, and the modes that
+/// come back.
+fn round_trip(t: &TextLayer, global: Option<Vec<u8>>) -> (Vec<String>, Vec<Kerning>) {
+    let mut doc = Document::new("k", prism_geom::Size::new(64, 32), prism_color::ColorMode::Rgb, prism_color::SampleType::U8);
+    doc.metadata.psd_global_blocks.extend(global.map(|d| (*b"8BIM", *b"Txt2", std::sync::Arc::new(d))));
+    doc.layers.push(Layer::new("kerned", LayerContent::Text(t.clone())));
+    let out = prism_io::export(&doc, "k.psd", &Default::default()).unwrap();
+    let back = prism_io::import("k.psd", &out.bytes).unwrap().document;
+    let LayerContent::Text(b) = &back.layers[0].content else { panic!("not text") };
+    (out.warnings.into_iter().filter(|w| w.contains("Optical")).collect(), chars(b).into_iter().map(|c| c.0).collect())
+}
+
+/// NV-6: Photoshop keeps Optical only in `Txt2`, which Prism carries over but doesn't write. An
+/// Optical choice the file can't hold is reported, on a new layer and on an imported one, and a
+/// file that does hold it stays quiet.
+#[test]
+fn lost_optical_kerning_is_reported() {
+    use Kerning::{Metrics as M, Optical as P};
+    let optical = layer("AVA", &[(3, P, 0.0)]);
+    let metrics = layer("AVA", &[(3, M, 0.0)]);
+    // A new layer: no Txt2.
+    let (warned, back) = round_trip(&optical, None);
+    assert_eq!(back, [M, M, M]);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("kerned"), "names the layer: {warned:?}");
+    // Imported as Metrics, changed to Optical.
+    let (warned, back) = round_trip(&optical, Some(txt2("AVA", 1)));
+    assert_eq!((warned.len(), back), (1, vec![M, M, M]));
+    // Imported as Optical, changed to Metrics: the old mode comes back.
+    let (warned, back) = round_trip(&metrics, Some(txt2("AVA", 2)));
+    assert_eq!((warned.len(), back), (1, vec![P, P, P]));
+    // Imported as Optical and left alone, and plain Metrics: nothing is lost.
+    assert_eq!(round_trip(&optical, Some(txt2("AVA", 2))), (vec![], vec![P, P, P]));
+    assert_eq!(round_trip(&metrics, None), (vec![], vec![M, M, M]));
+    // The last character's mode kerns nothing.
+    assert_eq!(round_trip(&layer("AVA", &[(2, M, 0.0), (1, P, 0.0)]), None).0, Vec::<String>::new());
+}
+
 /// Glyph pen positions Photoshop stored for text object `index` in `Txt2` (`/21 /1`).
 #[cfg(feature = "corpus")]
 fn photoshop_positions(txt2: &E, index: usize) -> Option<Vec<f64>> {
