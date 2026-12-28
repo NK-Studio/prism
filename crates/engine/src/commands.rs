@@ -648,7 +648,7 @@ fn build() -> Vec<CommandSpec> {
             "Delete Layer",
             ["Layer", "Delete"],
             None,
-            r##"{"layer":id?} (no layer: every selected layer; cannot delete locked content; must leave at least one layer)"##,
+            r##"{"layer":id?} (no layer: every selected layer; cannot delete content under Lock All; must leave at least one layer)"##,
             crate::layer_multi_cmds::can_delete,
             |s, p| {
                 crate::layer_multi_cmds::delete_enabled(s, p).map_err(EngineError::Other)?;

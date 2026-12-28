@@ -140,11 +140,12 @@ pub fn button_chrome(ui: &egui::Ui, rect: Rect, selected: bool, hovered: bool) -
     }
 }
 
-/// Square icon button: transparent until hovered; `selected` gets the accent treatment.
+/// Square icon button: transparent until hovered; `selected` gets the accent treatment. A greyed
+/// one keeps its colour: the disabled `ui` halves it, which is Photoshop's greyed icon.
 pub fn button(ui: &mut egui::Ui, name: &str, box_size: f32, selected: bool, tooltip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(box_size), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let tint = if ui.is_enabled() { button_chrome(ui, rect, selected, resp.hovered()) } else { Tokens::get(ui.ctx()).text_faint };
+    let tint = if ui.is_enabled() { button_chrome(ui, rect, selected, resp.hovered()) } else { Tokens::get(ui.ctx()).icon };
     // The solid tool glyphs fill more of their button than the line icons, as in Photoshop's toolbar.
     // The options-bar glyphs (`opt-*`) are detailed drawings and need the most room.
     let fraction = if name.starts_with("opt-") {

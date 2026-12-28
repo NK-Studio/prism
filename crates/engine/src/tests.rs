@@ -154,33 +154,56 @@ fn delete_enablement_accounts_for_groups_and_explicit_targets() {
 
 #[test]
 fn delete_locked_layers_is_disabled_without_editing_and_recovers_on_unlock() {
-    for flag in ["all", "transparency", "pixels", "position", "artboard"] {
+    let mut s = session_with_doc();
+    let id = s.execute("layer.new.layer", json!({})).unwrap()["layer"].as_u64().unwrap();
+    s.execute("layer.setProps", json!({"locks":{"all":true}})).unwrap();
+    let st = s.active().unwrap();
+    let (revision, history, doc) = (st.revision, st.history.past_len(), st.doc.clone());
+    assert!(!s.is_enabled("layer.delete"));
+    let listed = s.execute("command.list", json!({})).unwrap();
+    assert_eq!(listed.as_array().unwrap().iter().find(|c| c["id"] == "layer.delete").unwrap()["enabled"], false);
+    for p in [json!({}), json!({"layer":id})] {
+        assert!(!s.is_enabled_with("layer.delete", &p));
+        assert!(s.execute("layer.delete", p.clone()).unwrap_err().to_string().contains("is locked"));
+        let spec = command_specs().iter().find(|c| c.id == "layer.delete").unwrap();
+        assert!((spec.run)(&mut s, &p).is_err(), "direct run must also protect locks");
+        let st = s.active().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&doc, &st.doc));
+        assert_eq!((st.revision, st.history.past_len()), (revision, history));
+    }
+    s.execute("layer.setProps", json!({"locks":{"all":false}})).unwrap();
+    assert!(s.is_enabled("layer.delete"));
+    assert!(s.undo());
+    assert!(!s.is_enabled("layer.delete"));
+    assert!(s.redo());
+    assert!(s.is_enabled("layer.delete"));
+    s.execute("layer.delete", json!({})).unwrap();
+    assert!(s.active().unwrap().doc.layer(LayerId(id)).is_none());
+}
+
+/// Measured in Photoshop 2026: only Lock All protects a layer from Delete. A partly locked layer
+/// and the Background (while other layers remain) are deleted.
+#[test]
+fn partial_locks_and_the_background_do_not_block_delete() {
+    for flag in ["transparency", "pixels", "position", "artboard"] {
         let mut s = session_with_doc();
         let id = s.execute("layer.new.layer", json!({})).unwrap()["layer"].as_u64().unwrap();
         s.execute("layer.setProps", json!({"locks":{flag:true}})).unwrap();
-        let st = s.active().unwrap();
-        let (revision, history, doc) = (st.revision, st.history.past_len(), st.doc.clone());
-        assert!(!s.is_enabled("layer.delete"), "{flag}");
-        let listed = s.execute("command.list", json!({})).unwrap();
-        assert_eq!(listed.as_array().unwrap().iter().find(|c| c["id"] == "layer.delete").unwrap()["enabled"], false);
-        for p in [json!({}), json!({"layer":id})] {
-            assert!(!s.is_enabled_with("layer.delete", &p), "{flag}");
-            assert!(s.execute("layer.delete", p.clone()).unwrap_err().to_string().contains("is locked"));
-            let spec = command_specs().iter().find(|c| c.id == "layer.delete").unwrap();
-            assert!((spec.run)(&mut s, &p).is_err(), "direct run must also protect locks");
-            let st = s.active().unwrap();
-            assert!(std::sync::Arc::ptr_eq(&doc, &st.doc));
-            assert_eq!((st.revision, st.history.past_len()), (revision, history));
-        }
-        s.execute("layer.setProps", json!({"locks":{flag:false}})).unwrap();
-        assert!(s.is_enabled("layer.delete"));
-        assert!(s.undo());
-        assert!(!s.is_enabled("layer.delete"));
-        assert!(s.redo());
-        assert!(s.is_enabled("layer.delete"));
+        assert!(s.is_enabled("layer.delete"), "{flag}");
         s.execute("layer.delete", json!({})).unwrap();
-        assert!(s.active().unwrap().doc.layer(LayerId(id)).is_none());
+        assert!(s.active().unwrap().doc.layer(LayerId(id)).is_none(), "{flag}");
+        assert!(s.undo());
+        assert!(s.active().unwrap().doc.layer(LayerId(id)).is_some(), "{flag}");
     }
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 8, "height": 8})).unwrap();
+    let background = s.active().unwrap().doc.layers[0].id;
+    assert!(crate::extra_cmds::is_background(&s.active().unwrap().doc.layers[0]));
+    assert!(!s.is_enabled("layer.delete"), "the only layer");
+    s.execute("layer.new.layer", json!({})).unwrap();
+    s.execute("layer.select", json!({"layer": background.0})).unwrap();
+    s.execute("layer.delete", json!({})).unwrap();
+    assert!(s.active().unwrap().doc.layer(background).is_none());
 }
 
 #[test]

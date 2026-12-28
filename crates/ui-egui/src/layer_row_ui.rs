@@ -51,10 +51,33 @@ const TRIANGLE_W: f32 = 10.0;
 /// The blend-mode label is shown only while the name keeps at least this much room.
 pub const MIN_NAME_W: f32 = 64.0;
 
+/// The padlock Photoshop shows on a row (measured in Photoshop 2026).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowLock {
+    /// The layer's own Lock All: a solid padlock.
+    Full,
+    /// Lock All of a group around it: the solid padlock, dimmed.
+    Inherited,
+    /// Any other lock, the Background's included: an outlined padlock.
+    Partial,
+}
+
+/// The padlock for `l`; `in_locked_group`: a group around it is under Lock All.
+pub fn row_lock(l: &Layer, in_locked_group: bool) -> Option<RowLock> {
+    let k = l.locks;
+    if k.all {
+        Some(RowLock::Full)
+    } else if in_locked_group {
+        Some(RowLock::Inherited)
+    } else {
+        (k.transparency || k.pixels || k.position || k.artboard).then_some(RowLock::Partial)
+    }
+}
+
 /// A right-hand row indicator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
-    Lock,
+    Lock(RowLock),
     FxTriangle,
     Fx,
     Link,
@@ -93,9 +116,9 @@ pub fn layout(row: Rect, name_left: f32, items: &[(Indicator, f32)]) -> (Vec<(In
 }
 
 /// Width the always-shown indicators of `l` take at the row's right (blend label excluded).
-pub fn reserved_width(l: &Layer) -> f32 {
+pub fn reserved_width(l: &Layer, lock: Option<RowLock>) -> f32 {
     let mut w = RIGHT_PAD;
-    if l.locks.transparency || l.locks.position || l.locks.all {
+    if lock.is_some() {
         w += ICON_W + GAP;
     }
     if !l.effects.items.is_empty() {
@@ -127,17 +150,18 @@ pub fn truncated(painter: &Painter, text: &str, font: FontId, color: egui::Color
 /// Paint `l`'s right-hand indicators in `row` and handle the effects triangle. Returns the
 /// name's right limit, the indicator rects, and whether the triangle was clicked this frame (so
 /// the row doesn't also treat the click as a selection).
+#[allow(clippy::too_many_arguments)]
 pub fn indicators(
     ui: &egui::Ui,
     painter: &Painter,
     row: Rect,
     name_left: f32,
     l: &Layer,
+    lock: Option<RowLock>,
     fx_open: bool,
     actions: &mut Vec<(String, Value)>,
 ) -> (f32, Vec<(Indicator, Rect)>, bool) {
     let t = Tokens::get(ui.ctx());
-    let locked = l.locks.transparency || l.locks.position || l.locks.all;
     let fx_font = theme::semibold(11.0);
     let blend_font = FontId::proportional(10.5);
     let has_fx = !l.effects.items.is_empty();
@@ -145,8 +169,8 @@ pub fn indicators(
     let fx_galley = has_fx.then(|| painter.layout_no_wrap("fx".into(), fx_font, t.text_dim));
     let blend_galley = show_blend.then(|| painter.layout_no_wrap(tl!(l.blend.label()).into(), blend_font, t.text_faint));
     let mut items = Vec::new();
-    if locked {
-        items.push((Indicator::Lock, ICON_W));
+    if let Some(lock) = lock {
+        items.push((Indicator::Lock(lock), ICON_W));
     }
     if let Some(g) = &fx_galley {
         items.push((Indicator::FxTriangle, TRIANGLE_W));
@@ -163,7 +187,14 @@ pub fn indicators(
     let cy = row.center().y;
     for &(kind, r) in &rects {
         match kind {
-            Indicator::Lock => icons::paint(ui, Rect::from_center_size(r.center(), vec2(ICON_W, ICON_W)), "lock", 12.0, t.text_faint),
+            Indicator::Lock(lock) => {
+                let (icon, tint) = match lock {
+                    RowLock::Full => ("layers-lock-full", t.icon),
+                    RowLock::Inherited => ("layers-lock-full", t.text_faint),
+                    RowLock::Partial => ("layers-lock-partial", t.icon),
+                };
+                icons::paint(ui, Rect::from_center_size(r.center(), vec2(ICON_W, ICON_W)), icon, 14.0, tint);
+            }
             Indicator::Link => icons::paint(ui, Rect::from_center_size(r.center(), vec2(ICON_W, ICON_W)), "link", 12.0, t.text_faint),
             Indicator::Fx => {
                 if let Some(g) = fx_galley.clone() {

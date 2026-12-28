@@ -13,12 +13,16 @@ ko = [
   "메모리가 부족한 작업은 앱이 꺼지는 대신 안내가 나오고 문서는 그대로 남아요.",
   "Prism에서 고른 광학 커닝이 PSD에 저장되지 않을 때 저장하면서 알려 줘요.",
   "투명 픽셀이 잠긴 큰 레이어에서도 필터가 더 빨리 끝나고, 취소하면 바로 멈춰요.",
+  "레이어 패널이 배경과 잠긴 레이어에서 Photoshop처럼 버튼과 필터를 흐리게 표시하고, 자물쇠 모양으로 잠금 종류를 알려 줘요.",
+  "일부만 잠긴 레이어도 Photoshop처럼 삭제할 수 있어요. 모두 잠근 레이어는 그대로 보호돼요.",
 ]
 en = [
   "Saving as JPEG opens JPEG Options, as in Photoshop: matte, quality and format options.",
   "An edit that needs more memory than there is shows a message and leaves the document as it was, instead of closing the app.",
   "Saving a PSD tells you when it can't keep Optical kerning chosen in Prism.",
   "Filters finish sooner on a large layer with transparency locked, and stop at once when cancelled.",
+  "The Layers panel greys its buttons and filters for the Background and locked layers as Photoshop does, and the padlock shows the kind of lock.",
+  "A partly locked layer can be deleted, as in Photoshop; one under Lock All stays protected.",
 ]
 
 ["1.6.6"]

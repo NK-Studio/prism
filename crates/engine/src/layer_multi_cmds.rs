@@ -1064,7 +1064,7 @@ fn merge_layers(s: &mut Session) -> Result<Value> {
     Ok(json!({ "layer": mid.0 }))
 }
 
-/// Deleting the requested layer(s) must preserve locked content and a root layer.
+/// Deleting the requested layer(s) must preserve fully locked content and a root layer.
 pub(crate) fn delete_enabled(s: &Session, p: &Value) -> std::result::Result<(), String> {
     let st = s.active().ok_or("no document open")?;
     let id = crate::commands::layer_param(s, p).map_err(|e| e.to_string())?;
@@ -1079,23 +1079,24 @@ pub(crate) fn delete_enabled(s: &Session, p: &Value) -> std::result::Result<(), 
     if !st.doc.layers.iter().any(|layer| !ids.contains(&layer.id)) {
         return Err("a document must keep at least one layer".into());
     }
-    delete_unlocked(&st.doc.layers, ids, prism_doc::Locks::default(), false, 0)
+    delete_unlocked(&st.doc.layers, ids, false, false, 0)
 }
 
-/// Inherited locks protect children; deleting a group must also protect its locked children.
+/// Only Lock All protects a layer, as in Photoshop: the partial locks and the Background's own locks
+/// don't. Inherited locks protect children; deleting a group must also protect its locked children.
 /// Walk once without allocating paths for each selected layer or each menu/footer frame.
-fn delete_unlocked(layers: &[Layer], ids: &[LayerId], inherited: prism_doc::Locks, removing: bool, depth: usize) -> std::result::Result<(), String> {
+fn delete_unlocked(layers: &[Layer], ids: &[LayerId], inherited: bool, removing: bool, depth: usize) -> std::result::Result<(), String> {
     if depth > prism_doc::MAX_GROUP_DEPTH {
         return Err("layer nesting exceeds the supported depth".into());
     }
     for layer in layers {
-        let locks = inherited.union(layer.locks);
+        let locked = inherited || layer.locks.all;
         let removing = removing || ids.contains(&layer.id);
-        if removing && (locks.all || locks.transparency || locks.pixels || locks.position || locks.artboard) {
+        if removing && locked {
             return Err(crate::refusal::text(crate::refusal::COMMAND, &crate::refusal::locked_by_name(&layer.name)));
         }
         if let Some(children) = layer.children() {
-            delete_unlocked(children, ids, locks, removing, depth + 1)?;
+            delete_unlocked(children, ids, locked, removing, depth + 1)?;
         }
     }
     Ok(())

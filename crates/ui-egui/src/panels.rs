@@ -1216,6 +1216,10 @@ pub fn options_bar(app: &mut PrismApp, ui: &mut egui::Ui) {
         });
 }
 
+/// How much of their colour the greyed blend mode, Opacity and Fill keep: fainter than the greyed
+/// icons beside them, as measured in Photoshop 2026.
+const GREYED_LOOK: f32 = 0.36;
+
 /// Width of the Layers panel's Opacity and Fill fields, with room for their pop-up slider's ▾.
 const LAYER_PCT_W: f32 = 66.0 + widgets::POPUP_ARROW_W;
 
@@ -1751,30 +1755,37 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
 
     let t = Tokens::get(ui.ctx());
     if t.pro {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let (r, _) = ui.allocate_exact_size(vec2(64.0, 22.0), Sense::hover());
-            ui.painter().rect_filled(r, t.radius_sm, t.field);
-            ui.painter().rect_stroke(r, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
-            icons::paint(ui, Rect::from_center_size(r.left_center() + vec2(11.0, 0.0), vec2(14.0, 14.0)), "search", 11.0, t.text_faint);
-            ui.painter().text(r.left_center() + vec2(22.0, 0.0), Align2::LEFT_CENTER, tl!("Kind"), egui::FontId::proportional(11.5), t.text_dim);
-            ui.add_space(4.0);
-            for (kind, icon, tip) in [
-                ("pixel", "image", tl!("Filter for pixel layers")),
-                ("adjustment", "contrast", tl!("Filter for adjustment layers")),
-                ("type", "type", tl!("Filter for type layers")),
-                ("shape", "square", tl!("Filter for shape layers")),
-                ("smart", "app-window", tl!("Filter for smart objects")),
-            ] {
-                let on = app.ui.layer_filter.iter().any(|k| k == kind);
-                if icons::button(ui, icon, 22.0, on, tip).clicked() {
-                    if on {
-                        app.ui.layer_filter.retain(|k| k != kind);
-                    } else {
-                        app.ui.layer_filter.push(kind.to_string());
+        // Photoshop greys the filters when there is only a Background to filter. One left on from
+        // another document stays live, so it can be turned off.
+        let filters_live = !app.ui.layer_filter.is_empty() || !crate::enable_rules::only_background(&doc);
+        ui.add_enabled_ui(filters_live, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let (r, _) = ui.allocate_exact_size(vec2(64.0, 22.0), Sense::hover());
+                ui.painter().rect_filled(r, t.radius_sm, t.field);
+                ui.painter().rect_stroke(r, t.radius_sm, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
+                icons::paint(ui, Rect::from_center_size(r.left_center() + vec2(11.0, 0.0), vec2(14.0, 14.0)), "search", 11.0, t.text_faint);
+                ui.painter().text(r.left_center() + vec2(22.0, 0.0), Align2::LEFT_CENTER, tl!("Kind"), egui::FontId::proportional(11.5), t.text_dim);
+                ui.add_space(4.0);
+                for (kind, icon, tip) in [
+                    ("pixel", "image", tl!("Filter for pixel layers")),
+                    ("adjustment", "contrast", tl!("Filter for adjustment layers")),
+                    ("type", "type", tl!("Filter for type layers")),
+                    ("shape", "square", tl!("Filter for shape layers")),
+                    ("smart", "app-window", tl!("Filter for smart objects")),
+                ] {
+                    let on = app.ui.layer_filter.iter().any(|k| k == kind);
+                    let button = icons::button(ui, icon, 22.0, on, tip);
+                    button.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, button.enabled(), on, tip));
+                    if button.clicked() {
+                        if on {
+                            app.ui.layer_filter.retain(|k| k != kind);
+                        } else {
+                            app.ui.layer_filter.push(kind.to_string());
+                        }
                     }
                 }
-            }
+            })
         });
         ui.add_space(4.0);
     }
@@ -1783,6 +1794,7 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
         // Photoshop greys blend mode, Opacity and Fill for the Background and under Lock All.
         let look_fixed = crate::enable_rules::look_fixed(&doc, l);
         ui.horizontal(|ui| {
+            ui.visuals_mut().disabled_alpha = GREYED_LOOK;
             ui.add_enabled_ui(!look_fixed, |ui| {
                 let mut m = l.blend;
                 // Leave room for the Opacity label and field: a translated label ("Непрозрачность:")
@@ -1819,30 +1831,37 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
             let gap = ui.spacing().item_spacing.x;
             let icons_w = if t.pro { 5.0 * 20.0 } else { 22.0 + gap };
             let fits = body_text_width(ui, lock_label) + icons_w + body_text_width(ui, fill_label) + LAYER_PCT_W + 2.0 * gap <= ui.available_width();
+            // The simple themes' one button always stays on: on the Background it makes a normal layer.
+            let live = crate::enable_rules::live_lock_buttons(&doc, l);
+            let locks_live = !t.pro || live != prism_doc::Locks::default();
             if fits {
-                label(ui, lock_label);
+                ui.add_enabled_ui(locks_live, |ui| label(ui, lock_label));
             }
             if t.pro {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let lk = l.locks;
-                for (key, icon, tip, on) in [
-                    ("transparency", "grid-3x3", tl!("Lock transparent pixels"), lk.transparency),
-                    ("pixels", "brush", tl!("Lock image pixels"), lk.pixels),
-                    ("position", "move", tl!("Lock position"), lk.position),
-                    ("artboard", "scan", tl!("Prevent auto-nesting in and out of Artboards and Frames"), lk.artboard),
-                    ("all", "lock", tl!("Lock all"), lk.all),
+                for (key, icon, tip, on, live) in [
+                    ("transparency", "grid-3x3", tl!("Lock transparent pixels"), lk.transparency, live.transparency),
+                    ("pixels", "brush", tl!("Lock image pixels"), lk.pixels, live.pixels),
+                    ("position", "move", tl!("Lock position"), lk.position, live.position),
+                    ("artboard", "scan", tl!("Prevent auto-nesting in and out of Artboards and Frames"), lk.artboard, live.artboard),
+                    ("all", "lock", tl!("Lock all"), lk.all, live.all),
                 ] {
-                    if icons::button(ui, icon, 20.0, on, tip).clicked() {
+                    let button = ui.add_enabled_ui(live, |ui| icons::button(ui, icon, 20.0, on, tip)).inner;
+                    button.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, button.enabled(), on, tip));
+                    if button.clicked() {
                         actions.push(("layer.setProps".into(), json!({"layer": l.id.0, "locks": { key: !on }})));
                     }
                 }
             }
             if !t.pro {
-                let locked = l.locks.transparency || l.locks.position || l.locks.all;
+                let k = l.locks;
+                let locked = k.transparency || k.pixels || k.position || k.artboard || k.all;
                 if icons::button(ui, if locked { "lock" } else { "lock-open" }, 22.0, locked, tl!("Lock layer")).clicked() {
                     actions.push(simple_lock_toggle(bg, l));
                 }
             }
+            ui.visuals_mut().disabled_alpha = GREYED_LOOK;
             ui.add_enabled_ui(!look_fixed, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut f = l.fill_opacity * 100.0;
@@ -1883,7 +1902,14 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
             let filter = app.ui.layer_filter.clone();
             let fx_collapsed = app.session.active().map(|d| d.fx_collapsed.clone()).unwrap_or_default();
             crate::layer_row_ui::begin(ui.ctx());
+            // The depth of the outermost fully locked group the walk is inside: its layers are locked too.
+            let mut locked_group: Option<usize> = None;
             for &(depth, l) in &rows {
+                locked_group = locked_group.filter(|g| depth > *g);
+                let in_locked_group = locked_group.is_some();
+                if l.is_group() && l.locks.all {
+                    locked_group = locked_group.or(Some(depth));
+                }
                 // Select › Isolate Layers.
                 if !prism_engine::select_extra_cmds::isolation_shows(&doc, &isolated, l.id) {
                     continue;
@@ -1901,7 +1927,7 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                         continue;
                     }
                 }
-                let row = RowSel { selected: selection.contains(&l.id), primary: active == Some(l.id), multi: selection.len() > 1 };
+                let row = RowSel { selected: selection.contains(&l.id), primary: active == Some(l.id), multi: selection.len() > 1, in_locked_group };
                 let top = ui.cursor().top();
                 layer_row(app, &ctx, ui, &doc, l, depth, row, &mut actions);
                 if reveal == Some(l.id) {
@@ -1989,7 +2015,9 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                 let alt = ui.input(|i| i.modifiers.alt);
                 actions.push((crate::layer_menu_ui::add_mask_command(doc.selection.is_some(), alt).into(), json!({})));
             }
-            let fx = ui.add_enabled_ui(!locked, |ui| footer_menu_button(ui, "layers-fx", 26.0, tl!("Add a layer style"))).inner;
+            // A Background takes no styles either; a mask turns it into a normal layer, so that stays on.
+            let no_styles = active_layer.is_some_and(|l| crate::enable_rules::look_fixed(&doc, l));
+            let fx = ui.add_enabled_ui(!no_styles, |ui| footer_menu_button(ui, "layers-fx", 26.0, tl!("Add a layer style"))).inner;
             fx.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, fx.enabled(), tl!("Add a layer style")));
             egui::Popup::menu(&fx).open_memory(footer_menu_right_click(&fx)).show(|ui| {
                 ui.set_min_width(180.0);
@@ -2100,6 +2128,8 @@ struct RowSel {
     selected: bool,
     primary: bool,
     multi: bool,
+    /// A group around the layer is under Lock All.
+    in_locked_group: bool,
 }
 
 /// `layer.select` mode for a click with these modifiers (Photoshop: ⌘-click toggles, ⇧-click
@@ -2172,6 +2202,7 @@ fn layer_row(
     actions: &mut Vec<(String, Value)>,
 ) {
     let selected = row.selected;
+    let lock = crate::layer_row_ui::row_lock(l, row.in_locked_group);
     let t = Tokens::get(ctx);
     // Photoshop's default (medium) thumbnails: 32 pt rows.
     let row_h = if t.pro { 32.0 } else { 46.0 };
@@ -2242,7 +2273,7 @@ fn layer_row(
         + 28.0
         + if l.is_group() { crate::layer_tree_ui::TRIANGLE_W } else { 0.0 }
         + if l.clipped { crate::clip_glyphs::MARK_W } else { 0.0 }
-        + crate::layer_row_ui::reserved_width(l);
+        + crate::layer_row_ui::reserved_width(l, lock);
     let ts = crate::mask_thumbs_ui::thumb_size(l, if t.pro { 24.0 } else { 34.0 }, rect.width() - others);
     let fixed = others + ts + 6.0 + crate::mask_thumbs_ui::width(l, ts);
     x += 28.0 + crate::layer_row_ui::indent(depth, rect.width(), fixed);
@@ -2274,7 +2305,7 @@ fn layer_row(
     }
     // Right-hand indicators first; the name gets what is left and ends in "…" (#144).
     let fx_open = app.session.active().is_none_or(|d| !d.fx_collapsed.contains(&l.id));
-    let (name_right, indicators, fx_toggled) = crate::layer_row_ui::indicators(ui, &painter, rect, x, l, fx_open, actions);
+    let (name_right, indicators, fx_toggled) = crate::layer_row_ui::indicators(ui, &painter, rect, x, l, lock, fx_open, actions);
     let name_color = if hovered {
         t.layer_hover_text
     } else if l.visible {

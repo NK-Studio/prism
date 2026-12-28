@@ -4,7 +4,7 @@
 //! Applied on top of `menus::is_enabled`, so menus, shortcuts and the Layers context menu grey the
 //! same items Photoshop greys.
 
-use prism_doc::{Document, Layer, LayerContent};
+use prism_doc::{Document, Layer, LayerContent, Locks};
 
 /// Commands Photoshop greys while the Background layer is the active layer.
 fn background_blocks(id: &str, has_selection: bool) -> bool {
@@ -33,12 +33,45 @@ fn background_blocks(id: &str, has_selection: bool) -> bool {
     )
 }
 
+/// Is the Background the document's only layer?
+pub fn only_background(doc: &Document) -> bool {
+    doc.layers.len() == 1 && doc.layers.first().is_some_and(|b| crate::doc_props_ui::is_background(doc, b))
+}
+
 /// Is the layer under Lock All, its own or that of a group around it?
 pub fn locked_all(doc: &Document, l: &Layer) -> bool {
     doc.effective_locks(l.id).all
 }
 
-/// Does Photoshop grey this layer's blend mode, Opacity and Fill? The Background's and those of a
+/// Which of the Layers panel's lock buttons Photoshop leaves on for a layer, measured in Photoshop
+/// 2026. The fields are the buttons, not the layer's locks.
+pub fn live_lock_buttons(doc: &Document, l: &Layer) -> Locks {
+    // The Background's locks are fixed.
+    if crate::doc_props_ui::is_background(doc, l) {
+        return Locks::default();
+    }
+    // Under its own Lock All only that button is on, to take it off; under a group's, none is.
+    if l.locks.all {
+        return Locks { all: true, ..Locks::default() };
+    }
+    if locked_all(doc, l) {
+        return Locks::default();
+    }
+    // Only pixel layers have pixels to lock, and a group isn't locked in place by itself. Photoshop
+    // never sets those locks; a layer that carries one anyway can still take it off.
+    let pixels = matches!(l.content, LayerContent::Raster(_));
+    let group = matches!(l.content, LayerContent::Group(_));
+    Locks {
+        // Locked pixels include the transparent ones.
+        transparency: (pixels || l.locks.transparency) && !l.locks.pixels,
+        pixels: pixels || l.locks.pixels,
+        position: !group || l.locks.position,
+        artboard: true,
+        all: true,
+    }
+}
+
+/// Does Photoshop grey this layer's blend mode, Opacity, Fill and layer style button? The Background's and those of a
 /// layer under [`locked_all`]; the partial locks leave them on.
 pub fn look_fixed(doc: &Document, l: &Layer) -> bool {
     crate::doc_props_ui::is_background(doc, l) || locked_all(doc, l)
@@ -75,8 +108,7 @@ fn kind_blocks(id: &str, l: &Layer) -> bool {
 
 /// Is `id` greyed in Photoshop for this document state, regardless of the engine's own check?
 pub fn disabled_for(doc: &Document, active: Option<&Layer>, id: &str) -> bool {
-    let only_background = doc.layers.len() == 1 && doc.layers.first().is_some_and(|b| crate::doc_props_ui::is_background(doc, b));
-    if only_background && matches!(id, "layer.mergeVisible" | "layer.flattenImage" | "layer.mergeLayers" | "layer.rasterize.allLayers") {
+    if only_background(doc) && matches!(id, "layer.mergeVisible" | "layer.flattenImage" | "layer.mergeLayers" | "layer.rasterize.allLayers") {
         return true;
     }
     if id == "layer.delete.hiddenLayers" && doc.walk().iter().all(|(_, _, l)| l.visible) {

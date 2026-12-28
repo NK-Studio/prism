@@ -1397,7 +1397,9 @@ pub fn checkbox(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
 pub fn chevron_icon(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
     let c = rect.center();
     let s = 3.2;
-    let stroke = Stroke::new(1.3, visuals.fg_stroke.color.gamma_multiply(0.8));
+    // Greyed, Photoshop's chevron is fainter than the text beside it (a disabled `ui` fades both).
+    let color = if ui.is_enabled() { visuals.fg_stroke.color.gamma_multiply(0.8) } else { Tokens::get(ui.ctx()).text_faint.gamma_multiply(0.5) };
+    let stroke = Stroke::new(1.3, color);
     ui.painter().line_segment([c + vec2(-s, -s * 0.5), c + vec2(0.0, s * 0.5)], stroke);
     ui.painter().line_segment([c + vec2(0.0, s * 0.5), c + vec2(s, -s * 0.5)], stroke);
 }
@@ -1945,6 +1947,36 @@ mod swatch_picker_tests {
         h.run_steps(3);
         for (a, b) in h.state().1.iter().zip(original) {
             assert!((a - b).abs() < 1e-6, "Cancel restores the float colour");
+        }
+    }
+
+    /// A greyed dropdown greys its chevron too, as in Photoshop's Layers panel.
+    #[test]
+    fn a_disabled_dropdown_dims_its_chevron() {
+        fn lines(shape: &egui::Shape, out: &mut Vec<Color32>) {
+            match shape {
+                egui::Shape::LineSegment { stroke, .. } => out.push(stroke.color),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| lines(s, out)),
+                _ => {}
+            }
+        }
+        for theme in crate::theme::ThemeKind::ALL {
+            let chevron = |enabled: bool| {
+                let mut h = Harness::builder().build_ui(move |ui| {
+                    ui.add_enabled_ui(enabled, |ui| dropdown(ui, "dd", &mut 0, &[(0, "Normal")], 120.0));
+                });
+                crate::PrismApp::setup_context(&h.ctx, theme);
+                h.run_steps(3);
+                let mut colors = Vec::new();
+                h.output().shapes.iter().for_each(|s| lines(&s.shape, &mut colors));
+                // Over the chrome it is drawn on.
+                let (c, under) = (*colors.last().expect("a chevron"), Tokens::get(&h.ctx).field);
+                let k = 1.0 - f32::from(c.a()) / 255.0;
+                (f32::from(c.r()) + f32::from(under.r()) * k - f32::from(under.r())).abs()
+            };
+            let (on, off) = (chevron(true), chevron(false));
+            assert!(off < on * 0.35, "{theme:?}: contrast {off} greyed, {on} live");
+            assert!(off > 5.0, "{theme:?}: still visible, {off}");
         }
     }
 }

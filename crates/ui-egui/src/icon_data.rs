@@ -206,6 +206,8 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("layers-folder", include_bytes!("../../../assets/icons/layers/folder.svg")),
     ("layers-fx", include_bytes!("../../../assets/icons/layers/fx.svg")),
     ("layers-link", include_bytes!("../../../assets/icons/layers/link.svg")),
+    ("layers-lock-full", include_bytes!("../../../assets/icons/layers/lock-full.svg")),
+    ("layers-lock-partial", include_bytes!("../../../assets/icons/layers/lock-partial.svg")),
     ("layers-mask", include_bytes!("../../../assets/icons/layers/mask.svg")),
     ("layers-new", include_bytes!("../../../assets/icons/layers/new.svg")),
     ("layers-trash", include_bytes!("../../../assets/icons/layers/trash.svg")),

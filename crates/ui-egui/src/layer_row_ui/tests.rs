@@ -82,13 +82,22 @@ fn check(rows: &[RowRects], what: &str) {
 #[test]
 fn layout_gives_the_name_what_the_indicators_leave() {
     let row = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 32.0));
-    let items = [(Indicator::Lock, 14.0), (Indicator::FxTriangle, 10.0), (Indicator::Fx, 12.0), (Indicator::Link, 14.0), (Indicator::Blend, 40.0)];
+    let items = [
+        (Indicator::Lock(super::RowLock::Partial), 14.0),
+        (Indicator::FxTriangle, 10.0),
+        (Indicator::Fx, 12.0),
+        (Indicator::Link, 14.0),
+        (Indicator::Blend, 40.0),
+    ];
     let (rects, right) = layout(row, 100.0, &items);
     assert_eq!(rects.len(), 5);
     assert!(rects.iter().all(|(_, r)| r.left() > right && r.right() <= 300.0 - super::RIGHT_PAD));
     // Narrow: the optional blend label goes first; the rest stay.
     let (rects, right) = layout(row, 200.0, &items);
-    assert_eq!(rects.iter().map(|(k, _)| *k).collect::<Vec<_>>(), [Indicator::Lock, Indicator::FxTriangle, Indicator::Fx, Indicator::Link]);
+    assert_eq!(
+        rects.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+        [Indicator::Lock(super::RowLock::Partial), Indicator::FxTriangle, Indicator::Fx, Indicator::Link]
+    );
     assert!(right < rects[3].1.left());
 }
 
