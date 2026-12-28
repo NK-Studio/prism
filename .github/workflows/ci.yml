@@ -90,6 +90,8 @@ jobs:
         run: cargo test --workspace --locked --features heif
 
       - name: Clippy
+        # Also after a failed test, so one run reports both.
+        if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets --locked --features heif -- -D warnings
 
       - name: Dependency layering
