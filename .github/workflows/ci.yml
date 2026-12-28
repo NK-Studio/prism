@@ -60,7 +60,8 @@ jobs:
 
       # `--features heif`: official builds open HEIC photos via the optional prism-heif crate.
       - name: Test
-        run: cargo test --workspace --locked --features heif
+        # --no-fail-fast: one run lists every failing test, not just the first crate's.
+        run: cargo test --workspace --locked --features heif --no-fail-fast
 
       # The same codecs without the optional decoder: HEIC must stay a clear "not in this build"
       # error for distributors who leave it out.
