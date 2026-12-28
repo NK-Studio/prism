@@ -269,7 +269,7 @@ pub(crate) fn run_filter(s: &mut Session, id: &str, p: &Value) -> Result<Value> 
             let area = algo::output_area(&fp, content, bounds, sel_bounds);
             *surf = filter(surf, &fp, area, bounds, selection.as_ref(), doc_bounds.union(&content))?;
             if let Some(before) = &before {
-                keep_alpha(before, surf);
+                keep_alpha(before, surf, ctx)?;
             }
             Ok(fp)
         },
@@ -277,26 +277,31 @@ pub(crate) fn run_filter(s: &mut Session, id: &str, p: &Value) -> Result<Value> 
     )
 }
 
-/// Lock transparency: put the layer's alpha back after a filter, in the tiles it changed.
-fn keep_alpha(old: &prism_raster::Surface, new: &mut prism_raster::Surface) {
-    if old.format() != new.format() || !new.format().alpha {
-        return;
+/// Lock transparency: put the layer's alpha back after a filter, in the tiles it changed. Copies
+/// the encoded samples (a float round trip of a 24 MP layer took longer than its blur) and stops
+/// between tiles when the job is cancelled.
+fn keep_alpha(old: &prism_raster::Surface, new: &mut prism_raster::Surface, ctx: &crate::jobs::JobCtx) -> Result<()> {
+    let format = new.format();
+    if old.format() != format || !format.alpha {
+        return Ok(());
     }
     let mut coords: Vec<_> = new.tiles().filter(|(c, t)| old.tile(**c).is_none_or(|o| !std::sync::Arc::ptr_eq(o, t))).map(|(c, _)| *c).collect();
     coords.extend(old.tiles().filter(|(c, _)| new.tile(**c).is_none()).map(|(c, _)| *c));
-    let n = new.channels();
+    let bpp = format.bytes_per_pixel();
+    let color = bpp - format.sample.bytes();
+    let empty = old.default_bytes().get(color..).unwrap_or_default().to_vec();
     for c in coords {
-        let r = c.rect();
-        let o = old.read_region(r);
-        let mut v = new.read_region(r);
-        for (pn, po) in v.chunks_exact_mut(n).zip(o.chunks_exact(n)) {
-            if let (Some(a), Some(b)) = (pn.last_mut(), po.last()) {
-                *a = *b;
+        ctx.check()?;
+        let mut alpha = old.tile(c).map(|t| t.bytes().chunks_exact(bpp));
+        for px in new.tile_mut(c).bytes_mut().chunks_exact_mut(bpp) {
+            let from = alpha.as_mut().and_then(Iterator::next).and_then(|p| p.get(color..)).unwrap_or(&empty);
+            if let Some(a) = px.get_mut(color..) {
+                a.copy_from_slice(from);
             }
         }
-        new.write_region(r, &v);
     }
     new.prune();
+    Ok(())
 }
 
 macro_rules! filter_cmd {
@@ -681,5 +686,31 @@ mod tests {
         assert_eq!(sm.smart_filters[0].command, "filter.blur.gaussianBlur");
         assert_eq!(sm.smart_filters[0].params["radius"], json!(2));
         assert!(sm.cache.as_ref().unwrap().pixel(10, 5)[3] > 0.0, "cache was blurred");
+    }
+
+    /// A 24 MP layer spent longer here than in its blur, on one thread, and ignored Cancel.
+    #[test]
+    fn keep_alpha_restores_every_sample_and_stops_when_cancelled() {
+        use prism_color::{ColorMode, PixelFormat, SampleType};
+        use prism_geom::Rect;
+        use prism_raster::Surface;
+        for sample in [SampleType::U8, SampleType::U16, SampleType::F32] {
+            let format = PixelFormat::new(ColorMode::Rgb, sample, true);
+            let mut old = Surface::new(format);
+            old.fill_rect(Rect::new(0, 0, 300, 20), &[0.2, 0.4, 0.6, 0.3]);
+            // The filter changed that, spilled into an empty tile and emptied another.
+            old.fill_rect(Rect::new(600, 0, 610, 10), &[1.0, 1.0, 1.0, 0.7]);
+            let mut new = Surface::new(format);
+            new.fill_rect(Rect::new(-40, 0, 300, 20), &[0.9, 0.8, 0.7, 1.0]);
+            let ctx = crate::jobs::JobCtx::new();
+            keep_alpha(&old, &mut new, &ctx).unwrap();
+            for x in [-40, -1, 0, 299, 300, 600, 609, 610] {
+                assert_eq!(new.pixel(x, 5)[3], old.pixel(x, 5)[3], "{sample:?} x {x}");
+            }
+            assert!((new.pixel(10, 5)[0] - 0.9).abs() < 0.01, "colour stays filtered");
+            ctx.cancel();
+            new.fill_rect(Rect::new(0, 0, 9, 9), &[1.0; 4]);
+            assert!(matches!(keep_alpha(&old, &mut new, &ctx), Err(EngineError::Cancelled)));
+        }
     }
 }
