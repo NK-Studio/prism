@@ -56,7 +56,7 @@ listed. Each row says whether it is ready:
 - **Unavailable**: the material is not in the local material folder.
 
 Everything is read from the local CLIP STUDIO user data folder (`%APPDATA%\CELSYSUserData\CELSYS`
-on Windows; other platforms need `root`): the material catalog, the two sub-tool databases and
+on Windows, `~/Library/CELSYS` on macOS; other platforms need `root`): the material catalog, the two sub-tool databases and
 the tip material files they reference. Nothing is written there, no account data or server is
 used, and a pending SQLite write-ahead log is reported (close CLIP STUDIO to see the newest
 downloads). Tips whose original raster layout is unsupported use the material thumbnail with a

@@ -80,6 +80,25 @@ fn a_missing_clip_studio_folder_shows_guidance_instead_of_a_list() {
 }
 
 #[test]
+fn listing_errors_read_in_korean_without_agent_wording() {
+    let _lang = crate::i18n::language_scope(crate::i18n::Lang::from_code("ko").unwrap());
+    // The command's real errors, so a reworded one fails here.
+    let mut app = app();
+    refresh(&mut app);
+    assert_eq!(error_detail(&app.ui.csp_library.error.clone().unwrap()), format!("선택한 폴더가 없습니다: {NOWHERE}"));
+    let empty = std::env::temp_dir().join(format!("prism-csp-empty-{}", std::process::id()));
+    std::fs::create_dir_all(&empty).unwrap();
+    app.ui.csp_library.root = Some(empty.to_string_lossy().into_owned());
+    refresh(&mut app);
+    std::fs::remove_dir(&empty).unwrap();
+    let detail = error_detail(&app.ui.csp_library.error.clone().unwrap());
+    assert!(detail.starts_with(&format!("이 폴더에 CLIP STUDIO 소재 목록이 없습니다: {}.", empty.display())), "{detail}");
+    let detail = error_detail("CLIP STUDIO user data folder not found; is CLIP STUDIO installed? Pass `root` to choose the folder");
+    assert!(detail.starts_with("CLIP STUDIO 데이터 폴더를 찾지 못했습니다.") && !detail.contains("root"), "{detail}");
+    assert!(error_detail("CLIP STUDIO material catalog: bad page").ends_with("읽지 못했습니다: bad page"));
+}
+
+#[test]
 fn materials_are_listed_by_collection_and_checked_by_row_or_collection() {
     let mut app = app();
     app.ui.csp_library.listing = Some(listing());
@@ -424,6 +443,13 @@ fn render_the_material_palette() {
     h.set_size(egui::vec2(760.0, 620.0));
     h.run_steps(30);
     h.render().unwrap().save(out.join("palette-wide.png")).unwrap();
+
+    // Without CLIP STUDIO, in Korean.
+    let _lang = crate::i18n::language_scope(crate::i18n::Lang::from_code("ko").unwrap());
+    let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+    app.ui.csp_library.error = Some("CLIP STUDIO user data folder not found; is CLIP STUDIO installed? Pass `root` to choose the folder".into());
+    let mut h = harness(app);
+    h.render().unwrap().save(out.join("not-found-ko.png")).unwrap();
 }
 
 #[test]

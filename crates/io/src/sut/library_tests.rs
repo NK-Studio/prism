@@ -348,6 +348,17 @@ fn unsaved_database_changes_are_reported() {
 }
 
 #[test]
+fn the_default_folder_is_found_on_windows_and_macos() {
+    let f = folder("default-root");
+    for (windows, parent) in [(true, "CELSYSUserData"), (false, "Library")] {
+        assert_eq!(root_below(&f.0, windows), None, "not installed");
+        let root = f.0.join(parent).join("CELSYS");
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(root_below(&f.0, windows), Some(root));
+    }
+}
+
+#[test]
 fn missing_or_corrupt_folders_fail_without_panicking() {
     let f = folder("corrupt");
     assert!(list(&f.0.join("absent")).is_err());
@@ -438,9 +449,10 @@ fn folders_favourites_and_own_materials_are_listed_but_installed_defaults_are_no
                         m("Ruler", "uuid-ruler", ".:05:06:ruler"),
                         m("Mine", "uuid-own", ".:07:08:uuid-own"),
                         m("Default", "uuid-default", ".:Install:Paint001:uuid-default"),
+                        m("Default 2", "uuid-default2", ".:Install2:Paint001:uuid-default2"),
                     ],
                 ),
-                ("CatalogMetaData", meta, vec![d(1, "image", 1, 0), d(2, "image", 0, 1), d(3, "image", 0, 0)]),
+                ("CatalogMetaData", meta, vec![d(1, "image", 1, 0), d(2, "image", 0, 1), d(3, "image", 0, 0), d(4, "image", 0, 0)]),
                 (
                     "FolderTag",
                     "CREATE TABLE FolderTag(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT DEFAULT NULL)",
@@ -466,7 +478,7 @@ fn folders_favourites_and_own_materials_are_listed_but_installed_defaults_are_no
     );
     let lib = list(&root.0).unwrap();
     let names: Vec<&str> = lib.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["Ruler", "Mine"], "installed defaults have no pixels locally");
+    assert_eq!(names, ["Ruler", "Mine"], "installed defaults are left out");
     assert_eq!(lib.layers[0].folders, ["ダウンロード:Isometric ruler and grid-1758445:Isometric ruler and grid"]);
     assert!(!lib.layers[0].favorite && lib.layers[1].favorite);
     assert_eq!(lib.layers[1].folders[0], "自作ブラシ:茂み");

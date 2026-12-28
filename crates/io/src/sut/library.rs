@@ -251,12 +251,22 @@ pub struct Library {
 }
 
 /// The observed per-user CLIP STUDIO data folder (`%APPDATA%\CELSYSUserData\CELSYS` on
-/// Windows). Other platforms are unverified: pass the folder explicitly.
+/// Windows, `~/Library/CELSYS` on macOS). Other platforms are unverified: pass the folder
+/// explicitly.
 pub fn default_root() -> Option<PathBuf> {
-    if !cfg!(windows) {
+    let base = if cfg!(windows) {
+        "APPDATA"
+    } else if cfg!(target_os = "macos") {
+        "HOME"
+    } else {
         return None;
-    }
-    let root = PathBuf::from(std::env::var_os("APPDATA")?).join("CELSYSUserData").join("CELSYS");
+    };
+    root_below(Path::new(&std::env::var_os(base)?), cfg!(windows))
+}
+
+/// The data folder below `%APPDATA%` (Windows) or the home folder (macOS), when it exists.
+fn root_below(base: &Path, windows: bool) -> Option<PathBuf> {
+    let root = base.join(if windows { "CELSYSUserData" } else { "Library" }).join("CELSYS");
     root.is_dir().then_some(root)
 }
 
@@ -834,7 +844,8 @@ impl Tags {
 }
 
 /// Downloaded materials and the user's own, joined to their collection names, in catalog order.
-/// CLIP STUDIO's installed defaults (`.:Install:…`) keep only previews locally and are left out.
+/// CLIP STUDIO's installed defaults (`.:Install:…`, `.:Install2:…`) are left out: most keep only a
+/// preview or a differently named file locally.
 fn catalog_entries(modifiers: &[Row], meta: &[Row], tags: &Tags, folders: &Tags, kinds: &[&str]) -> Vec<Entry> {
     let meta_of = |id: i64| meta.iter().find(|m| int(m, "ModifierID") == id);
     let collection = |path: &str| {
@@ -855,7 +866,7 @@ fn catalog_entries(modifiers: &[Row], meta: &[Row], tags: &Tags, folders: &Tags,
         let kind = text(d, "MaterialKind");
         let path = text(m, "Path");
         let local = int(m, "PathType") == 0 && path.starts_with(".:");
-        let own = local && !path.starts_with(".:Install:");
+        let own = local && ![".:Install:", ".:Install2:"].iter().any(|p| path.starts_with(p));
         if !kinds.contains(&kind) || (int(d, "Downloaded") == 0 && !own) || uuid.is_empty() || out.iter().any(|e| e.uuid == uuid) {
             continue;
         }

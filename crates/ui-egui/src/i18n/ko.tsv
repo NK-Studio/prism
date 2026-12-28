@@ -3230,6 +3230,11 @@ fontWeight	Italic	기울임
 	Already in the brush library; importing again replaces it	이미 브러시 라이브러리에 있습니다. 다시 가져오면 교체됩니다
 	CLIP STUDIO Materials	CLIP STUDIO 소재
 	CLIP STUDIO was not found	CLIP STUDIO를 찾지 못했습니다
+	The CLIP STUDIO data folder was not found. Install CLIP STUDIO and start it once, then refresh, or choose the folder yourself.	CLIP STUDIO 데이터 폴더를 찾지 못했습니다. CLIP STUDIO를 설치하고 한 번 실행한 뒤 새로 고치거나, 폴더를 직접 선택하세요.
+	No CLIP STUDIO PAINT sub-tool cache was found; only self-contained downloaded tool files can be imported	클립 스튜디오 페인트의 보조 도구 데이터를 찾지 못했습니다. 다운로드한 도구 파일 가운데 단독으로 읽을 수 있는 것만 가져올 수 있습니다.
+	The chosen folder does not exist: {path}	선택한 폴더가 없습니다: {path}
+	This folder has no CLIP STUDIO material catalog: {path}. Start CLIP STUDIO once and download a material, then refresh.	이 폴더에 CLIP STUDIO 소재 목록이 없습니다: {path}. CLIP STUDIO를 한 번 실행해 소재를 다운로드한 뒤 새로 고치세요.
+	The CLIP STUDIO material catalog could not be read: {error}	CLIP STUDIO 소재 목록을 읽지 못했습니다: {error}
 	Check each material's licence before using it in Prism	Prism에서 쓰기 전에 소재마다 이용 조건을 확인하세요
 	Check every ready material in this collection	이 컬렉션에서 준비된 소재를 모두 선택합니다
 	Choose CLIP STUDIO data folder…	CLIP STUDIO 데이터 폴더 선택…

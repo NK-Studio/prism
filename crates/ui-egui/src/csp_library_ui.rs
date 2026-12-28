@@ -707,6 +707,28 @@ fn tl_dyn(s: &str) -> String {
     crate::i18n::t(s).to_string()
 }
 
+/// Why the listing failed, in the user's words and language: the command's own messages are
+/// English and address agents (`root`).
+fn error_detail(error: &str) -> String {
+    if let Some(path) = error.strip_prefix("CLIP STUDIO user data folder not found: ") {
+        return crate::i18n::fmt(tl!("The chosen folder does not exist: {path}"), &[("path", path)]);
+    }
+    if error.starts_with("CLIP STUDIO user data folder not found") {
+        return tl!("The CLIP STUDIO data folder was not found. Install CLIP STUDIO and start it once, then refresh, or choose the folder yourself.")
+            .to_string();
+    }
+    if let Some(path) = error.strip_prefix("no CLIP STUDIO material catalog in ").and_then(|rest| rest.rsplit_once("; ")).map(|(path, _)| path) {
+        return crate::i18n::fmt(
+            tl!("This folder has no CLIP STUDIO material catalog: {path}. Start CLIP STUDIO once and download a material, then refresh."),
+            &[("path", path)],
+        );
+    }
+    if let Some(reason) = error.strip_prefix("CLIP STUDIO material catalog: ") {
+        return crate::i18n::fmt(tl!("The CLIP STUDIO material catalog could not be read: {error}"), &[("error", reason)]);
+    }
+    tl_dyn(error)
+}
+
 /// CLIP STUDIO's preview images, decoded once per context and path (`None`: unreadable).
 #[derive(Clone, Default)]
 struct Thumbs(HashMap<String, Option<egui::TextureHandle>>);
@@ -797,7 +819,7 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui) {
             tl!("Download brushes or sub-tools in CLIP STUDIO, then refresh. Exported .sut, .tool and .laf files can be opened directly."),
             &mut action,
         ),
-        (None, Some(error)) => empty(&mut list_ui, &t, tl!("CLIP STUDIO was not found"), &tl_dyn(&error), &mut action),
+        (None, Some(error)) => empty(&mut list_ui, &t, tl!("CLIP STUDIO was not found"), &error_detail(&error), &mut action),
         (None, None) => {}
     }
     let footer_rect = Rect::from_min_max(egui::pos2(full.left(), full.bottom() - FOOTER_H), full.max);
