@@ -3,7 +3,7 @@
 //! `edit.transform`, `layer.translate`, `layer.align.*` and selection commands.
 
 use egui::{Rect, Sense, Stroke, pos2, vec2};
-use prism_doc::{Layer, LayerContent};
+use prism_doc::{Layer, LayerContent, LayerId};
 use serde_json::{Value, json};
 
 use crate::props_layout::{LABEL_GAP, LABEL_W, quick_actions_ui, section};
@@ -33,14 +33,16 @@ pub fn transform_params(layer: u64, b: [i32; 4], w: Option<f32>, h: Option<f32>,
     Some(json!({"layer": layer, "rect": b, "quad": quad}))
 }
 
-/// A number field that reports a value once committed (drag released, Enter, focus lost).
-fn field(ui: &mut egui::Ui, id: &str, label: &str, current: f32, width: f32) -> Option<f32> {
+/// A number field of layer `layer` that reports a value once committed (drag released, Enter, focus
+/// lost); Esc commits nothing. Each layer has fields of its own, so a number typed for one is never
+/// applied to another.
+fn field(ui: &mut egui::Ui, layer: LayerId, id: &str, label: &str, current: f32, width: f32) -> Option<f32> {
     let t = Tokens::get(ui.ctx());
     let (r, _) = ui.allocate_exact_size(vec2(LABEL_W, 22.0), Sense::hover());
     ui.painter().text(pos2(r.right() - 2.0, r.center().y), egui::Align2::RIGHT_CENTER, tl!(label), egui::FontId::proportional(12.0), t.text_dim);
-    let key = egui::Id::new(("layer-props-field", id));
+    let key = egui::Id::new(("layer-props-field", layer.0, id));
     let mut v = ui.data(|d| d.get_temp::<f32>(key)).unwrap_or(current);
-    let resp = widgets::value_field(ui, &mut v, -300_000.0..=300_000.0, "px", width);
+    let resp = ui.push_id((layer.0, id), |ui| widgets::slider_value_field(ui, &mut v, -300_000.0..=300_000.0, "px", width)).inner;
     if resp.dragged() || resp.has_focus() {
         ui.data_mut(|d| d.insert_temp(key, v));
         return None;
@@ -117,24 +119,24 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             ui.add_enabled_ui(!held, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = LABEL_GAP;
-                    if let Some(v) = field(ui, "w", "W", b.width() as f32, w) {
+                    if let Some(v) = field(ui, layer.id, "w", "W", b.width() as f32, w) {
                         run.extend(transform_params(layer.id.0, bb, Some(v), None, linked).map(|p| ("edit.transform".to_string(), p)));
                     }
                     if crate::icons::button(ui, if linked { "link" } else { "unlink" }, LINK_W, linked, tl!("Link width and height")).clicked() {
                         ui.data_mut(|d| d.insert_temp(link_key, !linked));
                     }
-                    if let Some(v) = field(ui, "h", "H", b.height() as f32, w) {
+                    if let Some(v) = field(ui, layer.id, "h", "H", b.height() as f32, w) {
                         run.extend(transform_params(layer.id.0, bb, None, Some(v), linked).map(|p| ("edit.transform".to_string(), p)));
                     }
                 });
                 ui.add_space(ROW_GAP);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = LABEL_GAP;
-                    if let Some(v) = field(ui, "x", "X", b.x0 as f32, w) {
+                    if let Some(v) = field(ui, layer.id, "x", "X", b.x0 as f32, w) {
                         run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": (v - b.x0 as f32).round() as i32, "dy": 0})));
                     }
                     ui.add_space(LINK_W + LABEL_GAP);
-                    if let Some(v) = field(ui, "y", "Y", b.y0 as f32, w) {
+                    if let Some(v) = field(ui, layer.id, "y", "Y", b.y0 as f32, w) {
                         run.push(("layer.translate".into(), json!({"layer": layer.id.0, "dx": 0, "dy": (v - b.y0 as f32).round() as i32})));
                     }
                 });

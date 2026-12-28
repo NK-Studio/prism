@@ -478,3 +478,205 @@ fn gradient_map_picker_offers_the_gradient_library() {
         assert_eq!(steps(&h), before + 1, "{name}: one history step");
     }
 }
+
+/// The number fields on the row of the last label `text` (Properties sits last in the tree).
+fn row_field(h: &Harness<'_, PrismApp>, text: &str) -> Rect {
+    let row = label_rect(h, text).unwrap_or_else(|| panic!("no `{text}` label"));
+    h.query_all_by_role(egui::accesskit::Role::SpinButton)
+        .map(|n| n.rect())
+        .find(|r| r.left() > row.left() && r.center().y > row.top() - 4.0 && r.center().y < row.bottom() + 4.0)
+        .unwrap_or_else(|| panic!("no number field beside `{text}`"))
+}
+
+/// Click a number field, select its text and type `text` one key at a time.
+fn type_into(h: &mut Harness<'_, PrismApp>, field: Rect, text: &str) {
+    click(h, field.center());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    for c in text.chars() {
+        h.event(egui::Event::Text(c.to_string()));
+        h.run_steps(2);
+    }
+}
+
+fn past(h: &Harness<'_, PrismApp>) -> usize {
+    h.state().session.active().unwrap().history.past_len()
+}
+
+/// Kinds with a slider row, and a label beside one of its number fields.
+const TYPED_ROWS: [(&str, &str); 10] = [
+    ("brightnessContrast", "Brightness"),
+    ("exposure", "Exposure"),
+    ("vibrance", "Vibrance"),
+    ("hueSaturation", "Hue"),
+    ("colorBalance", "Cyan  ·  Red"),
+    ("blackWhite", "Reds"),
+    ("photoFilter", "Density"),
+    ("channelMixer", "Constant"),
+    ("posterize", "Levels"),
+    ("selectiveColor", "Cyan"),
+];
+
+/// NV-1: typing a number is one history step however many keys it takes, and one Undo takes it back.
+#[test]
+fn typing_in_a_slider_rows_number_is_one_history_step() {
+    for (kind, label) in TYPED_ROWS {
+        let mut h = app_harness(kind, "rgb", 8);
+        let (_, before) = layer(&h);
+        let steps = past(&h);
+        let field = row_field(&h, label);
+        type_into(&mut h, field, "36");
+        assert_ne!(layer(&h).1, before, "{kind}: applied while typing");
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_ne!(layer(&h).1, before, "{kind}: kept");
+        assert_eq!(past(&h), steps + 1, "{kind}: one step: {:?}", h.state().session.active().unwrap().history.entries());
+        assert!(h.state().live_adjust.is_none(), "{kind}");
+        h.state_mut().session.undo();
+        h.run_steps(2);
+        assert_eq!(layer(&h).1, before, "{kind}: one Undo returns to the old value");
+    }
+}
+
+/// NV-1: Esc while typing puts the old value back and leaves nothing in the history: no step, no
+/// redo, and a clean document stays clean.
+#[test]
+fn escape_while_typing_restores_the_value_without_a_step() {
+    for (kind, label) in TYPED_ROWS {
+        let mut h = app_harness(kind, "rgb", 8);
+        let st = h.state_mut().session.active_mut().unwrap();
+        st.saved_revision = st.revision;
+        let (_, before) = layer(&h);
+        let steps = past(&h);
+        let field = row_field(&h, label);
+        type_into(&mut h, field, "36");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        assert_eq!(layer(&h).1, before, "{kind}: the old value");
+        let st = h.state().session.active().unwrap();
+        assert_eq!(st.history.past_len(), steps, "{kind}: no step: {:?}", st.history.entries());
+        assert!(!st.history.can_redo(), "{kind}: nothing to redo");
+        assert!(!st.is_dirty(), "{kind}: still saved");
+    }
+}
+
+#[test]
+fn typing_the_old_value_again_is_no_step() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let steps = past(&h);
+    let field = row_field(&h, "Brightness");
+    type_into(&mut h, field, "125");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    let (_, set) = layer(&h);
+    assert_eq!(past(&h), steps + 1);
+    type_into(&mut h, field, "125");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!((layer(&h).1, past(&h)), (set, steps + 1), "125 over 125 changes nothing");
+}
+
+/// Two typing sessions in one field are two steps; Tab and a click elsewhere end one like Enter.
+#[test]
+fn each_typing_session_is_its_own_step() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let steps = past(&h);
+    let field = row_field(&h, "Brightness");
+    type_into(&mut h, field, "12");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(4);
+    assert_eq!(past(&h), steps + 1, "Tab");
+    type_into(&mut h, field, "34");
+    let away = label_rect(&h, "Brightness").unwrap().center();
+    click(&mut h, away);
+    assert_eq!(past(&h), steps + 2, "click elsewhere: {:?}", h.state().session.active().unwrap().history.entries());
+    // Arrow keys in the focused field belong to its session too.
+    click(&mut h, field.center());
+    for _ in 0..3 {
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
+    }
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(past(&h), steps + 3, "arrow keys");
+    let Adjustment::BrightnessContrast { brightness, .. } = layer(&h).1 else { panic!() };
+    assert!((brightness - 37.0).abs() < 0.01 || (brightness - 37.0 / 150.0).abs() < 0.01, "{brightness}");
+}
+
+/// Esc on held arithmetic drops it too, and Enter applies it as one step.
+#[test]
+fn typed_arithmetic_is_one_step_or_none() {
+    for (key, want) in [(egui::Key::Enter, 1), (egui::Key::Escape, 0)] {
+        let mut h = app_harness("brightnessContrast", "rgb", 8);
+        let (_, before) = layer(&h);
+        let steps = past(&h);
+        let field = row_field(&h, "Brightness");
+        type_into(&mut h, field, "5+20");
+        h.key_press(key);
+        h.run_steps(4);
+        assert_eq!(past(&h), steps + want, "{key:?}");
+        assert_eq!(layer(&h).1 == before, want == 0, "{key:?}");
+    }
+}
+
+/// Another edit made while typing stays; Esc then only puts the typed value back.
+#[test]
+fn escape_after_another_edit_keeps_that_edit() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let (id, before) = layer(&h);
+    let field = row_field(&h, "Brightness");
+    type_into(&mut h, field, "36");
+    h.state_mut().run("layer.setProps", json!({"layer": id.0, "opacity": 0.5})).unwrap();
+    h.run_steps(1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert_eq!(layer(&h).1, before);
+    assert_eq!(h.state().session.active().unwrap().doc.layer(id).unwrap().opacity, 0.5);
+}
+
+/// Levels' and Curves' own number fields follow the same rule.
+#[test]
+fn typing_in_levels_and_curves_fields_is_one_step_or_none() {
+    for kind in ["levels", "curves"] {
+        for (key, want) in [(egui::Key::Enter, 1), (egui::Key::Escape, 0)] {
+            let mut h = app_harness(kind, "rgb", 8);
+            let field = if kind == "levels" {
+                let y = label_rect(&h, "Output Levels:").unwrap().bottom();
+                let mut below: Vec<Rect> = h.query_all_by_role(egui::accesskit::Role::SpinButton).map(|n| n.rect()).filter(|r| r.top() > y).collect();
+                below.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+                *below.first().expect("output black field")
+            } else {
+                let g = curves_graph(&h, layer(&h).0);
+                click(&mut h, g.center());
+                row_field(&h, "Input:")
+            };
+            let (_, before) = layer(&h);
+            let steps = past(&h);
+            type_into(&mut h, field, "36");
+            h.key_press(key);
+            h.run_steps(4);
+            assert_eq!(past(&h), steps + want, "{kind} {key:?}: {:?}", h.state().session.active().unwrap().history.entries());
+            assert_eq!(layer(&h).1 == before, want == 0, "{kind} {key:?}");
+        }
+    }
+}
+
+/// Another layer shown while a field has the focus: Esc doesn't write the first layer's value to it.
+#[test]
+fn a_typing_session_stays_with_its_layer() {
+    let mut h = app_harness("brightnessContrast", "rgb", 8);
+    let (first, _) = layer(&h);
+    h.state_mut().run("layer.newAdjustmentLayer.brightnessContrast", json!({"brightness": 50})).unwrap();
+    h.run_steps(4);
+    let (_, other) = layer(&h);
+    h.state_mut().run("layer.select", json!({"layer": first.0})).unwrap();
+    h.run_steps(4);
+    let field = row_field(&h, "Brightness");
+    type_into(&mut h, field, "36");
+    let second = h.state().session.active().unwrap().doc.layers.iter().map(|l| l.id).find(|id| *id != first && id.0 > first.0).unwrap();
+    h.state_mut().run("layer.select", json!({"layer": second.0})).unwrap();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert_eq!(layer(&h), (second, other));
+}

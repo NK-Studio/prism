@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::PrismApp;
 use crate::canvas::ViewXform;
 use crate::theme::Tokens;
+use crate::widgets::Typed;
 
 /// Screen rects covering the document image minus every artboard (vertical slabs between the
 /// boards' x edges, split around the boards they cross).
@@ -78,6 +79,7 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
     let t = Tokens::get(ui.ctx());
     let key = |k: &str| format!("artboard-{}-{k}", layer.id.0);
     let mut edit: Option<Value> = None;
+    let mut typed = None;
     ui.label(egui::RichText::new(tl!("Artboard")).font(crate::theme::semibold(12.0)).color(t.text));
     ui.add_space(4.0);
     let mut preset = a.preset.clone();
@@ -89,9 +91,12 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             edit = Some(json!({"layer": layer.id.0, "preset": preset}));
         }
     });
-    let num = |ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>| -> bool {
+    let mut num = |ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>| -> bool {
         ui.label(egui::RichText::new(tl!(&label)).color(t.text_dim).size(12.0));
-        crate::widgets::value_field(ui, v, range, "px", 64.0).changed()
+        // Each board has fields of its own: a number typed for one is never written to another.
+        let r = ui.push_id((layer.id.0, label), |ui| crate::widgets::slider_value_field(ui, v, range, "px", 64.0)).inner;
+        typed = typed.or(crate::widgets::typed(&r));
+        r.changed()
     };
     let r = a.rect;
     ui.horizontal(|ui| {
@@ -139,9 +144,17 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             }
         }
     });
-    if let Some(p) = edit
-        && let Err(e) = app.run("layer.artboard.set", p)
-    {
+    let typed_key = |n: u64| crate::typed_edit::key(&key("rect"), n);
+    let done = match (typed, edit) {
+        (Some(Typed::Restored(n)), _) => crate::typed_edit::end(app, ui.ctx(), n, &typed_key(n)),
+        (Some(Typed::Changed(n)), Some(p)) => {
+            let restore = json!({"layer": layer.id.0, "x": r.x0, "y": r.y0, "width": r.width(), "height": r.height()});
+            crate::typed_edit::keep(app, ui.ctx(), n, &typed_key(n), "layer.artboard.set", p, restore).map(|_| ())
+        }
+        (_, Some(p)) => app.run("layer.artboard.set", p).map(|_| ()),
+        (_, None) => Ok(()),
+    };
+    if let Err(e) = done {
         app.ui.status = e;
         app.ui.status_error = true;
     }
@@ -236,6 +249,99 @@ mod tests {
 
     fn boards(app: &PrismApp) -> Vec<prism_geom::Rect> {
         app.session.active().unwrap().doc.artboards().iter().map(|b| b.2.rect).collect()
+    }
+
+    /// The Properties section for the active board, in a panel of its own, with a second board
+    /// (`[id, id]`, the first one active).
+    fn panel() -> (egui_kittest::Harness<'static, PrismApp>, [u64; 2]) {
+        let (mut app, _) = app();
+        let mut board = |x: i32| app.run("layer.new.artboard", json!({"rect": [x, 5, 40, 30]})).unwrap()["layer"].as_u64().unwrap();
+        let ids = [board(10), board(60)];
+        app.run("layer.select", json!({"layer": ids[0]})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(320.0, 400.0)).build_ui_state(
+            |ui, app: &mut PrismApp| {
+                if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                    return;
+                }
+                if let Some(layer) = app.session.active().and_then(|st| st.doc.layer(st.active_layer?).cloned()) {
+                    properties(app, ui, &layer);
+                }
+            },
+            app,
+        );
+        PrismApp::setup_context(&h.ctx, Default::default());
+        h.run_steps(4);
+        (h, ids)
+    }
+
+    /// Type `text` into field `i` (0 = W, 1 = H, 2 = X, 3 = Y), one key at a time.
+    fn type_into(h: &mut egui_kittest::Harness<'_, PrismApp>, i: usize, text: &str) {
+        use egui_kittest::kittest::Queryable;
+        let mut fields: Vec<Rect> = h.query_all_by_role(egui::accesskit::Role::SpinButton).map(|n| n.rect()).collect();
+        fields.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+        let at = fields[i].center();
+        h.hover_at(at);
+        h.run_steps(1);
+        h.drag_at(at);
+        h.run_steps(1);
+        h.drop_at(at);
+        h.run_steps(3);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(1);
+        for c in text.chars() {
+            h.event(egui::Event::Text(c.to_string()));
+            h.run_steps(2);
+        }
+    }
+
+    /// The board's [w, h, x, y], and the history's length.
+    fn board_box(h: &egui_kittest::Harness<'_, PrismApp>, id: u64) -> ([i32; 4], usize) {
+        let st = h.state().session.active().unwrap();
+        let r = st.doc.layer(prism_doc::LayerId(id)).unwrap().artboard().unwrap().rect;
+        ([r.x1 - r.x0, r.y1 - r.y0, r.x0, r.y0], st.history.past_len())
+    }
+
+    #[test]
+    fn each_number_typed_for_an_artboard_is_one_step() {
+        for i in 0..4 {
+            let (mut h, [id, _]) = panel();
+            let (mut want, steps) = board_box(&h, id);
+            for (n, text) in ["36", "48"].into_iter().enumerate() {
+                type_into(&mut h, i, text);
+                h.key_press(egui::Key::Enter);
+                h.run_steps(4);
+                want[i] = text.parse().unwrap();
+                assert_eq!(board_box(&h, id), (want, steps + n + 1), "field {i} `{text}`");
+            }
+        }
+    }
+
+    #[test]
+    fn escape_or_the_old_number_leaves_the_artboard_alone() {
+        for i in 0..4 {
+            for old in [false, true] {
+                let (mut h, [id, _]) = panel();
+                let before = board_box(&h, id);
+                type_into(&mut h, i, &if old { before.0[i].to_string() } else { "36".to_string() });
+                h.key_press(if old { egui::Key::Enter } else { egui::Key::Escape });
+                h.run_steps(4);
+                assert_eq!(board_box(&h, id), before, "field {i}, old number {old}");
+                assert!(!h.state().session.active().unwrap().history.can_redo(), "field {i}: nothing to redo");
+            }
+        }
+    }
+
+    /// Esc after another board is shown doesn't write the first board's number to it.
+    #[test]
+    fn a_number_typed_for_an_artboard_stays_with_it() {
+        let (mut h, [first, second]) = panel();
+        let other = board_box(&h, second).0;
+        type_into(&mut h, 2, "36");
+        h.state_mut().run("layer.select", json!({"layer": second})).unwrap();
+        h.run_steps(2);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        assert_eq!((board_box(&h, first).0[2], board_box(&h, second).0), (36, other));
     }
 
     /// #1531: the Move tool drags a board by an empty spot on it (Auto-Select picks the board, not

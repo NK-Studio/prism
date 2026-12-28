@@ -450,7 +450,14 @@ pub fn inspect_pick(app: &PrismApp) -> Value {
 }
 
 /// Run a Properties edit: live drafts while a slider drags, the final render on release.
-fn run_edit(app: &mut PrismApp, cmd: &str, mut p: Value, r: &egui::Response, key: &str) {
+fn run_edit(app: &mut PrismApp, cmd: &str, mut p: Value, restore: Value, r: &egui::Response, key: &str) {
+    if let Some(typed) = widgets::typed(r) {
+        let _ = match typed {
+            widgets::Typed::Changed(n) => crate::typed_edit::keep(app, &r.ctx, n, &crate::typed_edit::key(key, n), cmd, p, restore).map(|_| ()),
+            widgets::Typed::Restored(n) => crate::typed_edit::end(app, &r.ctx, n, &crate::typed_edit::key(key, n)),
+        };
+        return;
+    }
     if r.dragged() && r.changed() {
         p["draft"] = json!(true);
         p["coalesce"] = json!(key);
@@ -489,13 +496,20 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         let c = scene.camera;
         let mut yaw = c.yaw as f32;
         let r = widgets::slider_row(ui, tl!("Turn"), &mut yaw, 0.0..=360.0, "°", None);
-        run_edit(app, "layer.figure.setCamera", json!({"layer": id, "yaw": yaw}), &r, &format!("figure-yaw-{id}"));
+        run_edit(app, "layer.figure.setCamera", json!({"layer": id, "yaw": yaw}), json!({"layer": id, "yaw": c.yaw}), &r, &format!("figure-yaw-{id}"));
         let mut pitch = c.pitch as f32;
         let r = widgets::slider_row(ui, tl!("Tilt"), &mut pitch, -89.0..=89.0, "°", None);
-        run_edit(app, "layer.figure.setCamera", json!({"layer": id, "pitch": pitch}), &r, &format!("figure-pitch-{id}"));
+        run_edit(
+            app,
+            "layer.figure.setCamera",
+            json!({"layer": id, "pitch": pitch}),
+            json!({"layer": id, "pitch": c.pitch}),
+            &r,
+            &format!("figure-pitch-{id}"),
+        );
         let mut fov = c.fov_deg as f32;
         let r = widgets::slider_row(ui, tl!("Field of view"), &mut fov, 5.0..=120.0, "°", None);
-        run_edit(app, "layer.figure.setCamera", json!({"layer": id, "fov": fov}), &r, &format!("figure-fov-{id}"));
+        run_edit(app, "layer.figure.setCamera", json!({"layer": id, "fov": fov}), json!({"layer": id, "fov": c.fov_deg}), &r, &format!("figure-fov-{id}"));
         ui.label(egui::RichText::new(tl!("Drag on the canvas with the Move tool: orbit; ⇧ move; ⌥ zoom; drag a joint to pose it")).small());
         ui.label(egui::RichText::new(tl!("Zoom in on a hand to pose its fingers")).small());
         ui.add_space(crate::theme::ROW_GAP);
@@ -509,7 +523,14 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         }
         let mut w = l.outline_width as f32;
         let r = widgets::slider_row(ui, tl!("Line width"), &mut w, 0.0..=8.0, "px", None);
-        run_edit(app, "layer.figure.setLook", json!({"layer": id, "outlineWidth": w}), &r, &format!("figure-line-{id}"));
+        run_edit(
+            app,
+            "layer.figure.setLook",
+            json!({"layer": id, "outlineWidth": w}),
+            json!({"layer": id, "outlineWidth": l.outline_width}),
+            &r,
+            &format!("figure-line-{id}"),
+        );
         ui.add_space(crate::theme::ROW_GAP);
     }
 }

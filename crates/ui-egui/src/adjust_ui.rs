@@ -45,6 +45,8 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
     ui.add_space(4.0);
     let mut live = false;
     let mut commit = false;
+    let mut typed = None;
+    let typed_key = |n: u64| crate::typed_edit::key(&format!("adjustment:{}", id.0), n);
     for (k, label) in [tl!("Cyan"), tl!("Magenta"), tl!("Yellow"), tl!("Black")].iter().enumerate() {
         let mut v = values[RANGES[range]][k].as_f64().unwrap_or(0.0) as f32;
         let r = widgets::slider_row(ui, label, &mut v, -100.0..=100.0, "%", None);
@@ -55,6 +57,7 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
         if widgets::slider_commit(&r) {
             commit = true;
         }
+        typed = typed.or(widgets::typed(&r));
     }
     ui.add_space(4.0);
     let mut method = values["method"].as_str().unwrap_or("relative").to_string();
@@ -67,6 +70,13 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
             }
         }
     });
+    if let Some(widgets::Typed::Restored(n)) = typed {
+        app.live_adjust = None;
+        if let Err(err) = crate::typed_edit::end(app, ui.ctx(), n, &typed_key(n)) {
+            app.ui.status = err;
+        }
+        return;
+    }
     if live {
         app.live_adjust = Some((id, values.clone()));
     }
@@ -75,7 +85,16 @@ pub fn selective_color_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId
         if values != committed {
             let mut p = values;
             p["layer"] = json!(id.0);
-            let _ = app.run("layer.setAdjustment", p);
+            let done = if let Some(widgets::Typed::Changed(n)) = typed {
+                let mut restore = committed;
+                restore["layer"] = json!(id.0);
+                crate::typed_edit::keep(app, ui.ctx(), n, &typed_key(n), "layer.setAdjustment", p, restore)
+            } else {
+                app.run("layer.setAdjustment", p)
+            };
+            if let Err(err) = done {
+                app.ui.status = err;
+            }
         }
         app.live_adjust = None;
     }

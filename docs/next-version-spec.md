@@ -3,7 +3,7 @@
 Spec sheet for the release after 1.6.5. Written 2026-12-14 for 1.6.5, after the 1.6.4 bug sweep
 (slider history, workspace clippy on Rust 1.99, the 12 failing `prism-ui-egui` tests). 1.6.5 went
 to Photoshop-parity UI work and 32-bit documents instead, so the items carry over to 1.6.6. They
-were checked against the code on 2026-12-28: none is finished, NV-6 and NV-8 turned out smaller
+were checked against the code on 2026-12-28: none was finished then (NV-1 landed later that day), NV-6 and NV-8 turned out smaller
 than first written, and NV-5's timings were not measured again.
 
 Each item says what is wrong, how it was found, what "fixed" means and how to prove it. Work top
@@ -15,7 +15,7 @@ and an entry to `log/devlog.md`; flip the matching scorecard row where there is 
 
 | Id | Priority | Item | Status |
 |---|---|---|---|
-| NV-1 | P0 | Typing in a slider row's number field is one history step | open |
+| NV-1 | P0 | Typing in a slider row's number field is one history step | done 2026-12-28 |
 | NV-2 | P0 | CI runs on NK-Studio/prism again, on a pinned toolchain | open |
 | NV-3 | P0 | Out of memory is an error, never a crash (REL-212-1, REL-212-3) | open |
 | NV-4 | P1 | Scorecard numbers and rows reflect today's code | open |
@@ -37,9 +37,19 @@ Reproduced 2026-12-14 with a throwaway kittest (click the field, ⌘A, type `1` 
 "typing in a row's number field may still commit per keystroke (not checked)" note of the
 1.6.4 slider-history fix.
 
+**Landed 2026-12-28.** `widgets::slider_value_field` tracks a typing session (focus to Enter, Tab,
+Esc or click-away) and `typed_edit.rs` keeps its history. Keystrokes are still applied to the
+document, so a save while typing has the number, but they coalesce into one step; Esc, or ending
+on the old value, takes the step out again. Also covers the Layers panel's Opacity and Fill, the
+Levels, Curves and Gradient Map fields and the 3D figure camera rows. Properties
+W/H/X/Y (`layer_props_ui::field`) already committed once, but Esc applied the typed number and a
+layer switch while typing applied it to the other layer; both are fixed with it. An artboard's
+W/H/X/Y (`artboard_ui::properties`) take Esc too, and each typing session is its own step.
+
 **Fixed means.**
-- Typing previews live (the canvas follows each keystroke, as today) but adds no history step.
-- Enter, Tab or the field losing focus commits once: one step, the final value.
+- Typing previews live (the canvas follows each keystroke, as today) and never adds more than one
+  history step.
+- Enter, Tab or the field losing focus ends that step with the final value.
 - Esc while typing restores the value from before the field was focused, with no step.
 - A typed value equal to the starting one adds no step.
 - Holds for every caller of `slider_row` / `slider_row_with`: the adjustment editors

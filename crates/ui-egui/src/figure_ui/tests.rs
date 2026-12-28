@@ -279,3 +279,45 @@ fn characters_open_and_show_only_their_humanoid_joints() {
     assert!(names.contains(&"hips_bb_".to_string()), "{names:?}");
     assert!(!names.iter().any(|n| n.starts_with("node:")), "hair bones get no dots: {names:?}");
 }
+
+/// NV-1: a camera angle typed in Properties is one step on Enter and none on Esc.
+#[test]
+fn typing_a_camera_angle_is_one_step_or_none() {
+    use egui_kittest::kittest::Queryable;
+    for (key, added) in [(egui::Key::Enter, 1), (egui::Key::Escape, 0)] {
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(320.0, 1200.0)).build_ui_state(
+            |ui, app: &mut PrismApp| {
+                if !ui.ctx().fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
+                    return;
+                }
+                let layer = app.session.active().and_then(|st| st.doc.layer(st.active_layer?).cloned());
+                if let Some(layer) = layer {
+                    properties(app, ui, &layer);
+                }
+            },
+            app(),
+        );
+        PrismApp::setup_context(&h.ctx, Default::default());
+        h.run_steps(4);
+        let label = h.query_all_by_label("Tilt").next().expect("Tilt").rect();
+        let field = h.query_all_by_role(egui::accesskit::Role::SpinButton).map(|n| n.rect()).find(|r| r.y_range().contains(label.center().y)).expect("field");
+        let (before, pitch) = (steps(h.state()), scene(h.state()).camera.pitch);
+        h.hover_at(field.center());
+        h.run_steps(1);
+        h.drag_at(field.center());
+        h.run_steps(1);
+        h.drop_at(field.center());
+        h.run_steps(3);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(1);
+        for c in ["3", "6"] {
+            h.event(egui::Event::Text(c.into()));
+            h.run_steps(2);
+        }
+        assert!((scene(h.state()).camera.pitch - 36.0).abs() < 1e-3, "live");
+        h.key_press(key);
+        h.run_steps(4);
+        assert_eq!(steps(h.state()), before + added, "{key:?}");
+        assert_eq!(scene(h.state()).camera.pitch == pitch, added == 0, "{key:?}");
+    }
+}

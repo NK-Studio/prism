@@ -291,6 +291,93 @@ fn value_field_in(
     (resp, rect)
 }
 
+/// What typing in a [`slider_value_field`] did this pass (see [`typed`]), with the number of its
+/// session: from the focus to Enter, Tab, Esc or a click elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// The value changed: apply it, as part of the session's one history step.
+    Changed(u64),
+    /// The session ended on the value it began with (Esc, or the same number typed again) after
+    /// changing it: no history step is left.
+    Restored(u64),
+}
+
+/// The typing session of a focused [`slider_value_field`].
+#[derive(Clone, Copy)]
+struct TypingSession {
+    n: u64,
+    /// The last pass that drew the field: a session doesn't outlive its field.
+    pass: u64,
+    start: f32,
+    changed: bool,
+}
+
+/// Whether Esc was pressed this pass, even if something else took the key: egui has already taken
+/// the focus from the field for it.
+fn escape_pressed(ui: &Ui) -> bool {
+    ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Escape, pressed: true, .. })))
+}
+
+/// The number field that goes with a slider (or edits a layer by itself): a [`value_field`] whose typing is one edit. Esc puts
+/// back the value it had when it got the focus. [`typed`] tells the caller about the session.
+pub fn slider_value_field(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str, width: f32) -> Response {
+    slider_value_field_look(ui, value, range, suffix, width, &FieldLook::compact())
+}
+
+/// A [`slider_value_field`] drawn with `look`.
+pub fn slider_value_field_look(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str, width: f32, look: &FieldLook) -> Response {
+    slider_value_field_in(ui, value, range, suffix, width, 0.0, look).0
+}
+
+fn slider_value_field_in(
+    ui: &mut Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    suffix: &str,
+    width: f32,
+    trailing: f32,
+    look: &FieldLook,
+) -> (Response, Rect) {
+    let before = *value;
+    let (mut resp, rect) = value_field_in(ui, value, range, suffix, width, trailing, look);
+    let key = resp.id.with("typing-session");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let running = ui.data(|d| d.get_temp::<TypingSession>(key)).filter(|s| s.pass.saturating_add(1) >= pass);
+    let focused = resp.has_focus();
+    let session = running.or_else(|| focused.then_some(TypingSession { n: pass, pass, start: before, changed: false }));
+    let Some(mut s) = session else { return (resp, rect) };
+    s.pass = pass;
+    s.changed |= resp.changed();
+    let mut did = resp.changed().then_some(Typed::Changed(s.n));
+    if focused {
+        ui.data_mut(|d| d.insert_temp(key, s));
+    } else {
+        ui.data_mut(|d| d.remove::<TypingSession>(key));
+        if *value != s.start && escape_pressed(ui) {
+            *value = s.start;
+            resp.mark_changed();
+        }
+        if s.changed && *value == s.start {
+            did = Some(Typed::Restored(s.n));
+        }
+    }
+    if let Some(did) = did {
+        set_typed(ui, resp.id, did);
+    }
+    (resp, rect)
+}
+
+fn set_typed(ui: &Ui, id: egui::Id, did: Typed) {
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|d| d.insert_temp(id.with("typed-edit"), (pass, did)));
+}
+
+/// What typing in a [`slider_value_field`] or [`slider_row`] did this pass, from its response.
+pub fn typed(r: &Response) -> Option<Typed> {
+    let pass = r.ctx.cumulative_pass_nr();
+    r.ctx.data(|d| d.get_temp::<(u64, Typed)>(r.id.with("typed-edit"))).filter(|(p, _)| *p == pass).map(|(_, t)| t)
+}
+
 /// Width of the ▾ that opens a [`popup_value_field`]'s slider, inside the field's box.
 pub const POPUP_ARROW_W: f32 = 14.0;
 
@@ -306,6 +393,8 @@ pub struct PopupFieldResponse {
     /// for that drag, the same on every frame of it, for the caller to coalesce the drag's edits
     /// into one history step.
     pub drag: Option<u64>,
+    /// What typing in the number did, for the same purpose.
+    pub typed: Option<Typed>,
 }
 
 /// A [`value_field`] with Photoshop's pop-up slider (the Layers panel's Opacity and Fill): a click
@@ -316,7 +405,7 @@ pub struct PopupFieldResponse {
 pub fn popup_value_field(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str, width: f32) -> PopupFieldResponse {
     let t = Tokens::get(ui.ctx());
     let (lo, hi) = (*range.start(), *range.end());
-    let (field, rect) = value_field_in(ui, value, range.clone(), suffix, width, POPUP_ARROW_W, &FieldLook::compact());
+    let (field, rect) = slider_value_field_in(ui, value, range.clone(), suffix, width, POPUP_ARROW_W, &FieldLook::compact());
     let arrow = Rect::from_min_max(pos2(rect.right() - POPUP_ARROW_W - 2.0, rect.top() + 2.0), rect.max - vec2(2.0, 2.0));
     let resp = ui.interact(arrow, field.id.with("popup-slider"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let name = name.trim_end_matches([':', '：']).to_string();
@@ -331,7 +420,7 @@ pub fn popup_value_field(ui: &mut Ui, name: &str, value: &mut f32, range: std::o
         }
         ui.data(|d| d.get_temp::<u64>(drag_key))
     };
-    let mut out = PopupFieldResponse { changed: field.changed(), drag: None };
+    let mut out = PopupFieldResponse { changed: field.changed(), drag: None, typed: typed(&field) };
     let scrub = gesture(ui, field.drag_started());
     if field.changed() && field.dragged() {
         out.drag = scrub;
@@ -465,6 +554,14 @@ fn number_edit(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32
     if !ui.memory(|m| m.has_focus(id)) {
         ui.data_mut(|d| d.remove::<String>(typed));
     }
+    // egui parses the text once more in the pass after the focus is gone: not after Esc.
+    let escaped = id.with("escaped");
+    let was_escaped = ui.data(|d| d.get_temp::<u64>(escaped)).is_some_and(|p| p.saturating_add(2) >= ui.ctx().cumulative_pass_nr());
+    let dropped = !ui.memory(|m| m.has_focus(id)) && (was_escaped || escape_pressed(ui));
+    if dropped && !was_escaped {
+        let pass = ui.ctx().cumulative_pass_nr();
+        ui.data_mut(|d| d.insert_temp(escaped, pass));
+    }
     let before = *value;
     let mut resp = ui.add(
         egui::DragValue::new(value)
@@ -486,6 +583,9 @@ fn number_edit(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32
             .update_while_editing(!math)
             // Focus is read when parsing, not above: Tab hands it on inside `ui.add`.
             .custom_parser(move |s| {
+                if dropped {
+                    return None;
+                }
                 ctx.data_mut(|d| d.insert_temp(typed, s.to_owned()));
                 // A leading "+" (as Exposure writes positive values) is just the number.
                 let s = s.trim_start().strip_prefix('+').unwrap_or(s);
@@ -756,14 +856,19 @@ pub fn slider_row_with(
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(tl!(label)).color(t.text_dim));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            changed_resp = Some(value_field(ui, value, range.clone(), suffix, 74.0));
+            changed_resp = Some(slider_value_field(ui, value, range.clone(), suffix, 74.0));
         });
     });
     let s = slider_with(ui, value, range, gradient, g);
     // One response for the row (the slider's id): the number field's scrub holds the pointer
     // down and ends a drag like the slider does, so [`slider_commit`] sees one gesture.
     let r = match changed_resp {
-        Some(field) => s.union(field),
+        Some(field) => {
+            if let Some(did) = typed(&field) {
+                set_typed(ui, s.id, did);
+            }
+            s.union(field)
+        }
         None => s,
     };
     ui.add_space(4.0);

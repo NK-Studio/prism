@@ -1229,6 +1229,22 @@ fn pct_action(l: &Layer, key: &str, pct: f32, drag: Option<u64>) -> (String, Val
     ("layer.setProps".into(), p)
 }
 
+/// A layer's Opacity or Fill (`key`) typed as `pct` percent, over `current` (0–1): one history step
+/// per typing session, none when it ends where it began.
+fn typed_pct(app: &mut PrismApp, ctx: &egui::Context, layer: LayerId, key: &str, pct: f32, current: f32, typed: widgets::Typed) {
+    let field = |n: u64| crate::typed_edit::key(&format!("{key}:{}", layer.0), n);
+    let done = match typed {
+        widgets::Typed::Changed(n) => {
+            let set = |v: f32| json!({"layer": layer.0, key: v});
+            crate::typed_edit::keep(app, ctx, n, &field(n), "layer.setProps", set(pct / 100.0), set(current)).map(|_| ())
+        }
+        widgets::Typed::Restored(n) => crate::typed_edit::end(app, ctx, n, &field(n)),
+    };
+    if let Err(err) = done {
+        app.ui.status = err;
+    }
+}
+
 fn label(ui: &mut egui::Ui, s: &str) {
     let t = Tokens::get(ui.ctx());
     ui.label(RichText::new(s).color(t.text_dim));
@@ -1781,8 +1797,10 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
                 crate::blend_preview::hover(app, l.id, hovered.filter(|_| !chosen));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut o = l.opacity * 100.0;
-                    let r = widgets::popup_value_field(ui, opacity_label, &mut o, 0.0..=100.0, "%", LAYER_PCT_W);
-                    if r.changed {
+                    let r = ui.push_id(l.id.0, |ui| widgets::popup_value_field(ui, opacity_label, &mut o, 0.0..=100.0, "%", LAYER_PCT_W)).inner;
+                    if let Some(typed) = r.typed {
+                        typed_pct(app, ui.ctx(), l.id, "opacity", o, l.opacity, typed);
+                    } else if r.changed {
                         actions.push(pct_action(l, "opacity", o, r.drag));
                     }
                     if show_label {
@@ -1828,8 +1846,10 @@ fn layers(app: &mut PrismApp, ui: &mut egui::Ui) {
             ui.add_enabled_ui(!look_fixed, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut f = l.fill_opacity * 100.0;
-                    let r = widgets::popup_value_field(ui, fill_label, &mut f, 0.0..=100.0, "%", LAYER_PCT_W);
-                    if r.changed {
+                    let r = ui.push_id(l.id.0, |ui| widgets::popup_value_field(ui, fill_label, &mut f, 0.0..=100.0, "%", LAYER_PCT_W)).inner;
+                    if let Some(typed) = r.typed {
+                        typed_pct(app, ui.ctx(), l.id, "fill", f, l.fill_opacity, typed);
+                    } else if r.changed {
                         actions.push(pct_action(l, "fill", f, r.drag));
                     }
                     label(ui, fill_label);
@@ -2607,7 +2627,8 @@ pub fn properties_window(app: &mut PrismApp, ctx: &egui::Context) {
 }
 
 fn adjustment_controls(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId, adj: &prism_doc::Adjustment) {
-    crate::adjust_editors::layer_editor(app, ui, id, adj);
+    // Fields of their own per layer: typing in one never carries over to the next layer.
+    ui.push_id(id.0, |ui| crate::adjust_editors::layer_editor(app, ui, id, adj));
     ui.add_space(6.0);
     let layer = app.session.active().and_then(|s| s.doc.layer(id).cloned());
     if let Some(l) = layer {
@@ -2647,8 +2668,10 @@ fn layer_controls(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
     }
     let fixed = app.session.active().is_some_and(|st| crate::enable_rules::look_fixed(&st.doc, layer));
     ui.add_enabled_ui(!fixed, |ui| {
-        props_pct_row(app, ui, layer.id, "opacity", tl!("Opacity"), layer.opacity);
-        props_pct_row(app, ui, layer.id, "fill", tl!("Fill"), layer.fill_opacity);
+        ui.push_id(layer.id.0, |ui| {
+            props_pct_row(app, ui, layer.id, "opacity", tl!("Opacity"), layer.opacity);
+            props_pct_row(app, ui, layer.id, "fill", tl!("Fill"), layer.fill_opacity);
+        });
     });
 }
 
@@ -2667,6 +2690,9 @@ fn props_pct_row(app: &mut PrismApp, ui: &mut egui::Ui, layer: LayerId, key: &st
         ui.data_mut(|d| d.remove::<u64>(gesture_key));
         None
     };
+    if let Some(typed) = widgets::typed(&r) {
+        return typed_pct(app, ui.ctx(), layer, key, pct, current, typed);
+    }
     if r.changed() {
         let mut p = json!({"layer": layer.0, key: pct / 100.0});
         if let Some(n) = gesture {

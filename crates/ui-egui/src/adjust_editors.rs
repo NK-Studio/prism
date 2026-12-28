@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, pos2, vec2};
 use prism_doc::adjust::{HueRange, ToneSpace};
-use prism_doc::{Adjustment, LayerId};
+use prism_doc::{Adjustment, LayerContent, LayerId};
 use prism_engine::adjust_params::{self, HUE_RANGES, PHOTO_FILTERS};
 use prism_engine::presets::Group;
 use prism_engine::presets::gradients::GradientPreset;
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use crate::PrismApp;
 use crate::theme::Tokens;
 use crate::tone::{self, HistSource, Histograms};
+use crate::typed_edit;
 use crate::widgets;
 
 /// Kinds edited here (Selective Color and Color Lookup have their own editors; Invert has none).
@@ -56,18 +57,21 @@ pub struct Edit {
     pub changed: bool,
     /// A gesture ended or a discrete control changed (commit them).
     pub commit: bool,
+    /// What typing in a number field did: its commits are one history step.
+    pub typed: Option<widgets::Typed>,
 }
 
 impl Edit {
     fn add(&mut self, o: Edit) {
         self.changed |= o.changed;
         self.commit |= o.commit;
+        self.typed = self.typed.or(o.typed);
     }
     fn discrete(changed: bool) -> Self {
-        Edit { changed, commit: changed }
+        Edit { changed, commit: changed, typed: None }
     }
     fn of(r: &egui::Response) -> Self {
-        Edit { changed: r.changed(), commit: widgets::slider_commit(r) }
+        Edit { changed: r.changed(), commit: widgets::slider_commit(r), typed: widgets::typed(r) }
     }
 }
 
@@ -420,9 +424,9 @@ fn curves(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx) -> Edit {
         let i = st.gesture.selected.filter(|i| *i < pts.len());
         let (mut vi, mut vo) = i.map_or((0.0, 0.0), |i| (pts[i][0], pts[i][1]));
         label(ui, tl!("Input:"));
-        let ri = ui.add_enabled_ui(i.is_some(), |ui| widgets::value_field(ui, &mut vi, 0.0..=255.0, "", 52.0)).inner;
+        let ri = ui.add_enabled_ui(i.is_some(), |ui| widgets::slider_value_field(ui, &mut vi, 0.0..=255.0, "", 52.0)).inner;
         label(ui, tl!("Output:"));
-        let ro = ui.add_enabled_ui(i.is_some(), |ui| widgets::value_field(ui, &mut vo, 0.0..=255.0, "", 52.0)).inner;
+        let ro = ui.add_enabled_ui(i.is_some(), |ui| widgets::slider_value_field(ui, &mut vo, 0.0..=255.0, "", 52.0)).inner;
         if let Some(i) = i
             && (ri.changed() || ro.changed())
             && curve_edit::move_to(&mut pts, i, [vi, vo])
@@ -433,6 +437,7 @@ fn curves(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx) -> Edit {
         if ri.drag_stopped() || ro.drag_stopped() {
             e.commit = true;
         }
+        e.typed = e.typed.or(widgets::typed(&ri)).or(widgets::typed(&ro));
     });
     let t2 = Tokens::get(ui.ctx());
     ui.label(
@@ -709,10 +714,11 @@ pub fn curves_graph(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, ch: usize, 
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add(egui::Label::new(tl!("Output:")).wrap_mode(egui::TextWrapMode::Extend));
         if selected.is_some() {
-            let r = widgets::value_field(ui, &mut out_val, 0.0..=top, unit, field_w);
+            let r = widgets::slider_value_field(ui, &mut out_val, 0.0..=top, unit, field_w);
             fields_changed |= r.changed();
             fields_dragging |= r.dragged();
             e.commit |= r.drag_stopped();
+            e.typed = e.typed.or(widgets::typed(&r));
         } else if let Some(h) = &hover {
             ui.label(&h[1]);
         }
@@ -721,10 +727,11 @@ pub fn curves_graph(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, ch: usize, 
         ui.add_space(CURVES_GUTTER + CURVES_BAR + 2.0);
         ui.label(tl!("Input:"));
         if selected.is_some() {
-            let r = widgets::value_field(ui, &mut in_val, 0.0..=top, unit, field_w);
+            let r = widgets::slider_value_field(ui, &mut in_val, 0.0..=top, unit, field_w);
             fields_changed |= r.changed();
             fields_dragging |= r.dragged();
             e.commit |= r.drag_stopped();
+            e.typed = e.typed.or(widgets::typed(&r));
         } else if let Some(h) = &hover {
             ui.label(&h[0]);
         }
@@ -908,12 +915,12 @@ pub fn levels_ranges(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, ch: usize,
         let fw = ((w - 16.0) / 3.0).min(70.0);
         let (mut nb, mut ng, mut nw) = (l[0], l[1], l[2]);
         let gap = ((w - 3.0 * fw) / 2.0 - 12.0).max(0.0);
-        let r0 = widgets::value_field(ui, &mut nb, 0.0..=253.0, "", fw);
+        let r0 = widgets::slider_value_field(ui, &mut nb, 0.0..=253.0, "", fw);
         ui.add_space(gap);
         // Photoshop shows the gamma with two decimals (1.00).
-        let r1 = widgets::value_field_look(ui, &mut ng, 0.01..=9.99, "", fw, &widgets::FieldLook { fixed2: true, ..widgets::FieldLook::compact() });
+        let r1 = widgets::slider_value_field_look(ui, &mut ng, 0.01..=9.99, "", fw, &widgets::FieldLook { fixed2: true, ..widgets::FieldLook::compact() });
         ui.add_space(gap);
-        let r2 = widgets::value_field(ui, &mut nw, 2.0..=255.0, "", fw);
+        let r2 = widgets::slider_value_field(ui, &mut nw, 2.0..=255.0, "", fw);
         if r0.changed() {
             l[0] = nb.round().min(l[2] - 2.0);
         }
@@ -963,9 +970,9 @@ pub fn levels_ranges(ui: &mut egui::Ui, v: &mut Value, cx: &EditorCx, ch: usize,
     ui.horizontal(|ui| {
         let fw = ((w - 16.0) / 3.0).min(70.0);
         let (mut a, mut c) = (l[3], l[4]);
-        let ra = widgets::value_field(ui, &mut a, 0.0..=255.0, "", fw);
+        let ra = widgets::slider_value_field(ui, &mut a, 0.0..=255.0, "", fw);
         ui.add_space((w - 2.0 * fw - 16.0).max(0.0));
-        let rc = widgets::value_field(ui, &mut c, 0.0..=255.0, "", fw);
+        let rc = widgets::slider_value_field(ui, &mut c, 0.0..=255.0, "", fw);
         if ra.changed() {
             l[3] = a.round();
         }
@@ -1275,7 +1282,7 @@ fn hs_row(ui: &mut egui::Ui, text: &str, x: &mut f32, range: std::ops::RangeIncl
         // Photoshop's own wording in this dialog ("밝기", not the panel's "명도").
         ui.label(format!("{}:", crate::i18n::tr_ctx(crate::i18n::current(), "adjust", text)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = widgets::value_field(ui, x, range.clone(), "", 48.0);
+            let r = widgets::slider_value_field(ui, x, range.clone(), "", 48.0);
             *x = x.round().clamp(*range.start(), *range.end());
             e.add(Edit::of(&r));
         });
@@ -1746,7 +1753,7 @@ pub fn gradient_map_stops(ui: &mut egui::Ui, v: &mut Value) -> Edit {
             changed |= r.changed;
             e.add(r);
             let mut loc = s.0 * 100.0;
-            let rl = widgets::value_field(ui, &mut loc, 0.0..=100.0, "%", 70.0);
+            let rl = widgets::slider_value_field(ui, &mut loc, 0.0..=100.0, "%", 70.0);
             if rl.changed() {
                 s.0 = (loc / 100.0).clamp(0.0, 1.0);
                 changed = true;
@@ -1902,10 +1909,25 @@ pub fn layer_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId, adj: &Ad
         Some((l, v)) if *l == id => v.clone(),
         _ => committed.clone(),
     };
+    let typed_key = |n: u64| if session { properties_coalesce(id) } else { typed_edit::key(&format!("adjustment:{}", id.0), n) };
     let gray = app.session.active().is_some_and(|s| is_gray(s.doc.mode));
     let hist = needs_histogram(kind).then(|| tone::histograms(app, HistSource::BelowLayer(id), space_of(&values)));
     let cx = EditorCx { mem: layer_mem(id), hist, gray, swatches: swatches(app), gradients: gradient_presets(app, kind), dialog: false };
     let e = editor(ui, kind, &mut values, &cx);
+    if let Some(widgets::Typed::Restored(n)) = e.typed {
+        app.live_adjust = None;
+        if let Err(err) = typed_edit::end(app, ui.ctx(), n, &typed_key(n)) {
+            app.ui.status = err;
+        }
+        // Back to what the panel found: Reset has nothing to take back.
+        if session && let Some(st) = app.session.active() {
+            let now = st.doc.layer(id).and_then(|l| if let LayerContent::Adjustment(a) = &l.content { Some(adjust_params::to_params(a)) } else { None });
+            if now.is_some() && now == session_start(ui.ctx(), st.doc.id.0, id) {
+                set_edited(ui.ctx(), id, false);
+            }
+        }
+        return;
+    }
     if e.changed {
         app.live_adjust = Some((id, values.clone()));
     }
@@ -1918,7 +1940,14 @@ pub fn layer_editor(app: &mut PrismApp, ui: &mut egui::Ui, id: LayerId, adj: &Ad
                 p["coalesce"] = json!(properties_coalesce(id));
                 set_edited(ui.ctx(), id, true);
             }
-            if let Err(err) = app.run("layer.setAdjustment", p) {
+            let done = if let Some(widgets::Typed::Changed(n)) = e.typed {
+                let mut restore = committed;
+                restore["layer"] = json!(id.0);
+                typed_edit::keep(app, ui.ctx(), n, &typed_key(n), "layer.setAdjustment", p, restore)
+            } else {
+                app.run("layer.setAdjustment", p)
+            };
+            if let Err(err) = done {
                 app.ui.status = err;
             }
             tone::keep_after_commit(app, id, rev);

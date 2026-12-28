@@ -262,3 +262,114 @@ fn locks_that_hold_a_layer_in_place_grey_its_transform_fields() {
         }
     }
 }
+
+/// The Transform section's number field `name` (W, H, X or Y): two rows of two, in that order.
+fn transform_field(h: &Harness<'_, PrismApp>, name: &str) -> Rect {
+    let hs = headers(h);
+    let top = hs.iter().find(|(n, _)| n == "Transform").expect("Transform").1.bottom();
+    let bottom = hs.iter().find(|(n, _)| n == "Align and Distribute").expect("Align and Distribute").1.top();
+    let mut fields: Vec<Rect> =
+        h.query_all_by_role(egui::accesskit::Role::SpinButton).map(|n| n.rect()).filter(|r| r.top() >= top && r.bottom() <= bottom).collect();
+    fields.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+    assert_eq!(fields.len(), 4, "{fields:?}");
+    fields[["W", "H", "X", "Y"].iter().position(|n| *n == name).unwrap()]
+}
+
+fn click(h: &mut Harness<'_, PrismApp>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(1);
+    h.drag_at(at);
+    h.run_steps(1);
+    h.drop_at(at);
+    h.run_steps(3);
+}
+
+fn type_into(h: &mut Harness<'_, PrismApp>, name: &str, text: &str) {
+    let field = transform_field(h, name);
+    click(h, field.center());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    for c in text.chars() {
+        h.event(egui::Event::Text(c.to_string()));
+        h.run_steps(2);
+    }
+}
+
+/// The layer's content box as (W, H, X, Y), and the history's length.
+fn boxed(h: &Harness<'_, PrismApp>, id: u64) -> ([i32; 4], usize) {
+    let b = layer_of(h.state(), id).surface().unwrap().content_bounds();
+    ([b.x1 - b.x0, b.y1 - b.y0, b.x0, b.y0], h.state().session.active().unwrap().history.past_len())
+}
+
+/// The painted 100 × 60 layer at (10, 10), selected.
+fn painted() -> (Harness<'static, PrismApp>, u64) {
+    let (s, layers) = kinds();
+    let mut h = harness(s, 1.0, 320.0);
+    select(&mut h, layers[0].1);
+    assert_eq!(boxed(&h, layers[0].1).0, [100, 60, 10, 10]);
+    (h, layers[0].1)
+}
+
+/// Every way to finish typing in W, H, X or Y is one history step.
+#[test]
+fn typing_in_a_transform_field_is_one_step() {
+    for (name, text, want) in [("W", "50", [50, 30, 10, 10]), ("H", "30", [50, 30, 10, 10]), ("X", "25", [100, 60, 25, 10]), ("Y", "36", [100, 60, 10, 36])] {
+        for end in ["Enter", "Tab", "click"] {
+            let (mut h, id) = painted();
+            let steps = boxed(&h, id).1;
+            type_into(&mut h, name, text);
+            match end {
+                "Enter" => h.key_press(egui::Key::Enter),
+                "Tab" => h.key_press(egui::Key::Tab),
+                _ => click(&mut h, egui::pos2(600.0, 1590.0)),
+            }
+            h.run_steps(5);
+            assert_eq!(boxed(&h, id), (want, steps + 1), "{name} {end}");
+        }
+    }
+}
+
+#[test]
+fn arrow_keys_in_a_transform_field_are_one_step() {
+    let (mut h, id) = painted();
+    let steps = boxed(&h, id).1;
+    let field = transform_field(&h, "X");
+    click(&mut h, field.center());
+    for _ in 0..3 {
+        h.key_press(egui::Key::ArrowUp);
+        h.run_steps(2);
+    }
+    h.key_press(egui::Key::Enter);
+    h.run_steps(5);
+    assert_eq!(boxed(&h, id), ([100, 60, 13, 10], steps + 1));
+}
+
+/// Esc, held arithmetic then Esc, and the old value typed again leave the layer and history alone.
+#[test]
+fn a_transform_field_left_as_it_was_is_no_step() {
+    for (name, old) in [("W", "100"), ("H", "60"), ("X", "10"), ("Y", "10")] {
+        for (text, end) in [("36", egui::Key::Escape), ("30+6", egui::Key::Escape), (old, egui::Key::Enter)] {
+            let (mut h, id) = painted();
+            let before = boxed(&h, id);
+            type_into(&mut h, name, text);
+            h.key_press(end);
+            h.run_steps(5);
+            assert_eq!(boxed(&h, id), before, "{name} `{text}` {end:?}");
+        }
+    }
+}
+
+/// A number being typed for one layer is never applied to another.
+#[test]
+fn a_typed_transform_stays_with_its_layer() {
+    let (s, layers) = kinds();
+    let (id, shape) = (layers[0].1, layers[1].1);
+    let mut h = harness(s, 1.0, 320.0);
+    select(&mut h, id);
+    let before = (boxed(&h, id), boxed(&h, shape));
+    type_into(&mut h, "X", "36");
+    select(&mut h, shape);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(5);
+    assert_eq!((boxed(&h, id), boxed(&h, shape)), before);
+}

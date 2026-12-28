@@ -127,6 +127,36 @@ fn scrubbing_the_number_is_one_history_step() {
     assert_eq!(steps(&h), before + 1, "a scrub is one history step");
 }
 
+/// NV-1: so is typing it, and Esc leaves no step.
+#[test]
+fn typing_the_number_is_one_history_step_or_none() {
+    for name in ["Opacity", "Fill"] {
+        for (key, want, steps_added) in [(egui::Key::Enter, 0.45, 1), (egui::Key::Escape, 1.0, 0)] {
+            let mut h = harness();
+            let arrow = by_role(&h, name, Role::Button).unwrap();
+            let field = h
+                .query_all_by_role(Role::SpinButton)
+                .map(|n| n.rect())
+                .find(|r| r.y_range().contains(arrow.center().y) && r.right() <= arrow.left() + 1.0 && r.right() >= arrow.left() - 30.0)
+                .expect("the number");
+            let before = steps(&h);
+            click(&mut h, field.center());
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            h.run_steps(1);
+            for c in ["4", "5"] {
+                h.event(egui::Event::Text(c.into()));
+                h.run_steps(2);
+            }
+            h.key_press(key);
+            h.run_steps(4);
+            let l = layer(&h);
+            let v = if name == "Fill" { l.fill_opacity } else { l.opacity };
+            assert!((v - want).abs() < 1e-4, "{name} {key:?}: got {v}");
+            assert_eq!(steps(&h), before + steps_added, "{name} {key:?}");
+        }
+    }
+}
+
 #[test]
 fn the_background_layer_has_no_pop_up_slider() {
     let mut h = harness();

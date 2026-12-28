@@ -66,6 +66,39 @@ fn opacity_and_fill_drags_are_one_step_ending_where_released() {
     }
 }
 
+/// NV-1: typing in the number beside the slider is one step on Enter and none on Esc.
+#[test]
+fn typing_opacity_and_fill_is_one_step_or_none() {
+    for (name, value) in [("Opacity", (|l: &prism_doc::Layer| l.opacity) as fn(&prism_doc::Layer) -> f32), ("Fill", |l| l.fill_opacity)] {
+        for (key, want, steps) in [(egui::Key::Enter, 0.45, 1), (egui::Key::Escape, 1.0, 0)] {
+            let mut h = harness();
+            let label = h.query_all_by_label(name).map(|n| n.rect()).next_back().unwrap_or_else(|| panic!("{name}: no label"));
+            let mut fields = h.query_all_by_role(egui::accesskit::Role::SpinButton).map(|n| n.rect());
+            let field = fields.find(|r| r.y_range().contains(label.center().y)).unwrap_or_else(|| panic!("{name}: no field"));
+            drop(fields);
+            let before = h.state().session.active().unwrap().history.past_len();
+            h.hover_at(field.center());
+            h.run_steps(1);
+            h.drag_at(field.center());
+            h.run_steps(1);
+            h.drop_at(field.center());
+            h.run_steps(3);
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+            h.run_steps(1);
+            for c in ["4", "5"] {
+                h.event(egui::Event::Text(c.into()));
+                h.run_steps(2);
+            }
+            assert!((value(&layer(&h)) - 0.45).abs() < 1e-4, "{name}: live, got {}", value(&layer(&h)));
+            h.key_press(key);
+            h.run_steps(4);
+            assert!((value(&layer(&h)) - want).abs() < 1e-4, "{name} {key:?}: got {}", value(&layer(&h)));
+            let history = &h.state().session.active().unwrap().history;
+            assert_eq!(history.past_len(), before + steps, "{name} {key:?}: {:?}", history.entries());
+        }
+    }
+}
+
 #[test]
 fn a_fully_locked_layers_sliders_do_not_move() {
     for name in ["Opacity", "Fill"] {

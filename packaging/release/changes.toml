@@ -7,6 +7,16 @@
 # language Prism ships (`ko`, `en`): plain text, no Markdown, at most 24 lines of 300 characters.
 # Write the table in the same change as the feature, or at the latest before publishing.
 
+["1.6.6"]
+ko = [
+  "속성의 W/H/X/Y에 입력하다 Esc를 누르면 레이어나 대지가 바뀌지 않아요.",
+  "슬라이더 옆 숫자 칸에 값을 입력하면 작업 내역이 한 단계만 남고, Esc를 누르면 원래 값으로 돌아가요.",
+]
+en = [
+  "Esc while typing W, H, X or Y in Properties leaves the layer or artboard as it was.",
+  "Typing a number beside a slider is one history step, and Esc puts the old value back.",
+]
+
 ["1.6.5"]
 ko = [
   "32비트 문서가 Photoshop처럼 선형 광원으로 동작하고, 8·16비트로 바꿀 때 HDR 토닝을 고를 수 있어요.",
