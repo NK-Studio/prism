@@ -296,7 +296,8 @@ mod tests {
                 for (m, d) in chunk.iter().zip(r["materials"].as_array().unwrap()) {
                     *seen.entry((key, m["status"].to_string(), d["state"].to_string())).or_insert(0) += 1;
                     assert_eq!(m["status"] == "ready", d["state"] == "present", "{m} {d}");
-                    assert!(d["catalogId"].as_str().is_some_and(|id| m["uuid"] != id), "{m} {d}");
+                    // Downloads from ASSETS have none; what can be asked for needs one.
+                    assert!(d["catalogId"].as_str().map_or(m["status"] != "inCloud", |id| m["uuid"] != id), "{m} {d}");
                 }
             }
         }

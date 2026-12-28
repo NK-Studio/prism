@@ -2984,3 +2984,28 @@ Unknown: Windows; offline; closed and signed out at the same time; more than 20 
 with nothing left to download here (brushes among them); other launcher versions (this is not a
 documented interface). An id missing from the catalog was not tried, and must not be sent. `clipstudio://…/materialdownload/` takes
 pairs of values and looks meant for ASSETS content (inference); it was not run.
+
+### Windows check (2026-12-29)
+
+Windows 11 Pro 26200, CLIP STUDIO 5.0.4, signed out. The full table is in
+`docs/superpowers/specs/2026-12-29-csp-material-download-design.md`.
+
+- Observed: bundled materials need no download on Windows. The user folder holds only their catalog files
+  (no `data/`, no `cloud_husk.dat`); the content is installed under
+  `C:\ProgramData\CELSYS\CLIPStudio\Common\Material\Install`, same folder names, for all 394 bundled rows
+  (331 image, 36 frame template, 27 3D). CLIP STUDIO shows no cloud button on the one opened (`レースリボン`).
+  Prism now looks there for `.:Install:` / `.:Install2:` references missing from the user folder; before, it
+  listed the 331 images as needing a download.
+- Observed: all 619 image materials of the library, the 331 installed ones included, decode.
+- Observed: Manage materials opens on `Download`, where searching a bundled name finds nothing;
+  `All materials` must be selected first.
+- Observed: `CatalogUuid` equals the folder name and differs from `MaterialUuid` in all 394 bundled rows.
+- Observed: the `clipstudio:` link opens Manage materials with the launcher closed and with it on Home.
+- Observed: an unregistered link type still reports success (Windows shows its app picker), so Prism
+  cannot tell that CLIP STUDIO is missing.
+- Observed: `.lipcommand` has no file association. One command passed as `CLIPStudio.exe <file>` to the
+  running launcher exited with -1 and nothing arrived within 20 s. The launcher contains the command's
+  strings; how Windows PAINT hands it over is unknown.
+- Observed: with a file growing over 10 s in a copied library, Prism kept waiting until it was complete, then
+  marked it ready and moved to the next name.
+- Unknown: how a real cloud download writes its files on Windows; none was available.

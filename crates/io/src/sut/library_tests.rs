@@ -389,7 +389,7 @@ fn material_references_cannot_leave_the_material_folder() {
         assert!(resolve(&root, bad).is_err(), "{bad:?}");
     }
     assert!(resolve(&root, TIP).is_ok());
-    assert!(material_file(&root, MISSING).is_err());
+    assert!(material_file(&Folders::new(&f.0, None), MISSING).is_err());
 }
 
 #[test]
@@ -494,6 +494,51 @@ fn folders_favourites_own_and_installed_materials_are_listed() {
     let ctl = &prism_raster::Interrupt::NONE;
     assert!(import_layer(&root.0, "uuid-default2", ctl).unwrap_err().contains("invalid or unsupported"));
     assert!(read_layer_file(&root.0.join(MATERIALS).join("Install2/Paint001/uuid-default2"), ctl).unwrap_err().contains("invalid or unsupported"));
+}
+
+/// On Windows the materials installed with PAINT keep their content in a machine-wide folder; the
+/// user's folder has only their catalog files.
+#[test]
+fn installed_materials_are_read_from_the_machine_wide_folder() {
+    let f = folder("shared");
+    let modifiers = "CREATE TABLE MaterialModifier(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MaterialName TEXT DEFAULT NULL, MaterialUuid TEXT DEFAULT NULL, PathType INTEGER DEFAULT NULL, Path TEXT DEFAULT NULL)";
+    let meta = "CREATE TABLE CatalogMetaData(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, ModifierID INTEGER DEFAULT 0, MaterialKind TEXT DEFAULT NULL, Downloaded INTEGER DEFAULT 0, DownloadNotYet INTEGER DEFAULT 0, NewDownloading INTEGER DEFAULT 0, Favorite INTEGER DEFAULT 0)";
+    let m = |name: &str, uuid: &str, path: &str| vec![Value::Null, text(name), text(uuid), int(0), text(path)];
+    let d = |id: i64| vec![Value::Null, int(id), text("image"), int(0), int(0), int(0), int(0)];
+    let rows = vec![m("Lace", "lace", ".:Install:Paint001:lace"), m("Tree", "tree", ".:Install:Paint001:tree"), m("Mine", "mine", ".:07:08:mine")];
+    write(f.0.join(CATALOG), &database(&[("MaterialModifier", modifiers, rows), ("CatalogMetaData", meta, vec![d(1), d(2), d(3)])], false));
+    let shared = f.0.join("ProgramData");
+    let own = f.0.join(MATERIALS);
+    write(own.join("Install/Paint001/lace/cloud_husk.dat"), b"");
+    write(shared.join("Install/Paint001/lace/data/material.layer"), b"shared");
+    // The machine-wide folder answers for installed materials only.
+    write(shared.join("07/08/mine/data/material_0.layer"), b"not the user's");
+    write(shared.join("secret.layer"), b"outside");
+
+    let ready = Status::Ready(CacheSource::MaterialFile);
+    let ids = ["lace", "tree", "mine"].map(String::from);
+    let look = |shared: Option<&Path>| {
+        let snap = Snapshot::read_in(&f.0, shared).unwrap();
+        let states: Vec<_> = download_states_in(&f.0, shared, &ids).unwrap().into_iter().map(|d| d.state).collect();
+        (snap.layer_entries.iter().map(|e| snap.layer_status(e)).collect::<Vec<_>>(), states)
+    };
+    use DownloadState::{Absent, Present};
+    assert_eq!(look(None), (vec![Status::InCloud, Status::InCloud, Status::Missing], vec![Absent; 3]));
+    assert_eq!(look(Some(&shared)), (vec![ready, Status::InCloud, Status::Missing], vec![Present { bytes: 6 }, Absent, Absent]));
+    let folders = Folders::new(&f.0, Some(&shared));
+    assert!(folders.find(".:Install:..:secret.layer").is_err());
+    // A brush tip among the installed materials is packaged from there too.
+    let tip = ".:Install:Paint001:lace:data:material.layer";
+    assert!(material_file(&folders, tip).unwrap().windows(6).any(|w| w == b"shared"));
+    assert!(material_file(&Folders::new(&f.0, None), tip).is_err());
+
+    // The user's own copy comes first.
+    write(own.join("Install/Paint001/tree/data/material_0.layer"), b"own");
+    write(shared.join("Install/Paint001/tree/data/material_0.layer"), b"shared");
+    assert_eq!(look(Some(&shared)).1[1], Present { bytes: 3 });
+    // Without the user's material folder the installed ones are still found.
+    std::fs::remove_dir_all(&own).unwrap();
+    assert_eq!(look(Some(&shared)).0, [ready, ready, Status::Missing]);
 }
 
 /// Every layer material and pose with a local file, imported: prints what fails and why.
