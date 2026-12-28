@@ -868,3 +868,38 @@ fn local_hand_pose_materials() {
     }
     eprintln!("{hands} hand poses of {}", lib.poses.len());
 }
+
+#[test]
+fn download_state_follows_the_files() {
+    let f = folder("download-state");
+    let ids: Vec<String> = ["uuid-image", "uuid-fill", "uuid-pending", "gone"].map(String::from).to_vec();
+    let states = || download_states(&f.0, &ids).unwrap().into_iter().map(|d| d.state).collect::<Vec<_>>();
+    assert_eq!(states(), [DownloadState::Absent, DownloadState::Absent, DownloadState::Absent, DownloadState::Unknown]);
+    assert!(download_states(&f.0, &ids).unwrap().iter().all(|d| d.catalog_id.is_none()), "this catalog has no CatalogUuid: no id to ask for");
+
+    // Arriving: the content is there, but so is CLIP STUDIO's cloud marker.
+    let image = f.0.join(MATERIALS).join("01/02/collection/uuid-image");
+    write(image.join("cloud_husk.dat"), b"");
+    assert_eq!(states()[0], DownloadState::Absent);
+    write(image.join("data/material.layer"), b"12345");
+    assert_eq!(states()[0], DownloadState::Partial);
+    std::fs::remove_file(image.join("cloud_husk.dat")).unwrap();
+    assert_eq!(states()[0], DownloadState::Present { bytes: 5 });
+    // An empty content file has only been created.
+    write(image.join("data/material.layer"), b"");
+    assert_eq!(states()[0], DownloadState::Partial);
+
+    // A material outside a collection, and one the catalog still marks as downloading.
+    write(f.0.join(MATERIALS).join("03/04/fill/data/material_0.tool"), b"tool");
+    write(f.0.join(MATERIALS).join("01/02/collection/uuid-pending/data/material_0.tool"), b"tool");
+    let mut before = Vec::new();
+    files(&f.0, &mut before);
+    assert_eq!(states()[1..3], [DownloadState::Present { bytes: 4 }, DownloadState::Partial]);
+    let mut after = Vec::new();
+    files(&f.0, &mut after);
+    assert_eq!(before, after);
+
+    assert!(download_states(Path::new("/nonexistent/prism-csp-root"), &ids).is_err());
+    write(f.0.join(CATALOG), b"not a database");
+    assert!(download_states(&f.0, &ids).is_err());
+}

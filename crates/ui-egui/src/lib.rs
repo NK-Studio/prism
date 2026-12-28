@@ -53,6 +53,7 @@ pub mod comps_ui;
 pub mod control;
 pub mod credits;
 pub mod crop_ui;
+pub mod csp_download_ui;
 pub mod csp_library_ui;
 pub mod csp_tool_property;
 pub mod csp_tools;
@@ -269,6 +270,15 @@ pub type AutomationWriteFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 pub type AutomationCommandFn = Box<dyn Fn(&str, &Value) -> Result<(), String>>;
 /// Open a URL in the system browser (native) — reliable cross-platform, unlike `ctx.open_url`.
 pub type OpenUrlFn = Box<dyn Fn(&str) -> Result<(), String>>;
+/// Open files with one particular app.
+pub type OpenFilesFn = Box<dyn Fn(&[std::path::PathBuf]) -> Result<(), String>>;
+/// Asks the installed CLIP STUDIO to download materials (macOS; see [`csp_download_ui`]).
+pub struct CspDownloads {
+    /// The data folder that CLIP STUDIO uses: only materials of its own catalog may be asked for.
+    pub root: Box<dyn Fn() -> Option<std::path::PathBuf>>,
+    /// Open command files with CLIP STUDIO, leaving it behind the other windows if it can.
+    pub open: OpenFilesFn,
+}
 pub type EncodePngFn = Box<dyn Fn(u32, u32, &[u8]) -> Result<Vec<u8>, String>>;
 /// Put an RGBA8 image (width, height, pixels) on the OS clipboard.
 pub type ClipboardSetFn = Box<dyn FnMut(u32, u32, &[u8]) -> Result<(), String>>;
@@ -351,6 +361,8 @@ pub struct Services {
     pub encode_png: Option<EncodePngFn>,
     /// Open a URL in the system browser (native). Falls back to `ctx.open_url` when unset.
     pub open_url: Option<OpenUrlFn>,
+    /// Unset where asking CLIP STUDIO directly is untested (Windows): the guide shows instead.
+    pub csp_downloads: Option<CspDownloads>,
     /// OS clipboard images: copies go out, screenshots and images from other apps come in.
     pub clipboard_set_image: Option<ClipboardSetFn>,
     pub clipboard_get_image: Option<ClipboardGetFn>,
@@ -1320,6 +1332,7 @@ impl eframe::App for PrismApp {
         exit_screenshot::tick(self, ctx);
         prefs_ui::tick(self, ctx);
         update_ui::tick(self, ctx);
+        csp_download_ui::tick(self, ctx);
         monitor_status::poll(self, ctx);
         // Control requests and persisted preferences can change the language in this frame.
         i18n::sync_context(ctx, &self.session.prefs().interface.language);

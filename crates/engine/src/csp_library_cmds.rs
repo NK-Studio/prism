@@ -7,6 +7,9 @@ use std::path::PathBuf;
 
 const LIST: &str = "brush.cspLibrary.list";
 const IMPORT: &str = "brush.cspLibrary.import";
+const DOWNLOAD_STATUS: &str = "brush.cspLibrary.downloadStatus";
+/// Materials looked up by one `downloadStatus`.
+pub const MAX_DOWNLOAD_STATUS: usize = 256;
 /// Brushes imported by one command.
 const MAX_IMPORT: usize = 64;
 
@@ -92,16 +95,37 @@ fn list(_s: &mut Session, p: &Value) -> Result<Value> {
     )
 }
 
-fn import(s: &mut Session, p: &Value) -> Result<Value> {
-    let uuids: Vec<String> = p
-        .get("uuids")
+/// The `uuids` param: 1 to `max` material ids.
+fn uuids(cmd: &str, p: &Value, max: usize) -> Result<Vec<String>> {
+    p.get("uuids")
         .and_then(Value::as_array)
-        .filter(|a| !a.is_empty() && a.len() <= MAX_IMPORT)
-        .ok_or_else(|| bad(IMPORT, format!("`uuids` must be an array of 1 to {MAX_IMPORT} brush ids from {LIST}")))?
+        .filter(|a| !a.is_empty() && a.len() <= max)
+        .ok_or_else(|| bad(cmd, format!("`uuids` must be an array of 1 to {max} material ids from {LIST}")))?
         .iter()
         .map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 128).map(str::to_string))
         .collect::<Option<_>>()
-        .ok_or_else(|| bad(IMPORT, "every `uuids` entry must be a non-empty brush id string"))?;
+        .ok_or_else(|| bad(cmd, "every `uuids` entry must be a non-empty material id string"))
+}
+
+fn download_status(_s: &mut Session, p: &Value) -> Result<Value> {
+    let uuids = uuids(DOWNLOAD_STATUS, p, MAX_DOWNLOAD_STATUS)?;
+    let states = library::download_states(&root(DOWNLOAD_STATUS, p)?, &uuids).map_err(EngineError::Other)?;
+    let materials: Vec<Value> = uuids
+        .iter()
+        .zip(states)
+        .map(|(uuid, library::Download { state, catalog_id })| {
+            let bytes = match state {
+                library::DownloadState::Present { bytes } => Value::from(bytes),
+                _ => Value::Null,
+            };
+            json!({ "uuid": uuid, "state": state.id(), "bytes": bytes, "catalogId": catalog_id })
+        })
+        .collect();
+    Ok(json!({ "materials": materials }))
+}
+
+fn import(s: &mut Session, p: &Value) -> Result<Value> {
+    let uuids = uuids(IMPORT, p, MAX_IMPORT)?;
     for k in ["replace", "select"] {
         if p.get(k).is_some_and(|v| !v.is_boolean()) {
             return Err(bad(IMPORT, format!("`{k}` must be a boolean")));
@@ -193,6 +217,16 @@ pub fn specs() -> Vec<CommandSpec> {
             run: import,
             journal: true,
         },
+        CommandSpec {
+            id: DOWNLOAD_STATUS,
+            label: "CLIP STUDIO Material Download Status",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"uuids":[1 to 256 material ids from brush.cspLibrary.list, any kind],"root":string?} → {materials:[{uuid,state:"absent"|"partial"|"present"|"unknown",bytes:number?,catalogId:string?}]} (read-only and cheap to poll; CLIP STUDIO does the downloading; "present" is complete once bytes stops changing)"#,
+            enabled: |_| Ok(()),
+            run: download_status,
+            journal: false,
+        },
     ]
 }
 
@@ -225,6 +259,48 @@ mod tests {
         for p in [json!({"root": 3}), json!({"root": ""}), json!({"root": "/nonexistent/prism-csp-root"})] {
             assert!(s.execute(LIST, p).is_err());
         }
+    }
+
+    #[test]
+    fn download_status_refuses_bad_params() {
+        let mut s = Session::new();
+        let many: Vec<String> = (0..=MAX_DOWNLOAD_STATUS).map(|i| format!("id-{i}")).collect();
+        for p in [
+            json!({}),
+            json!({"uuids": []}),
+            json!({"uuids": [1]}),
+            json!({"uuids": many}),
+            json!({"uuids": ["id"], "root": 3}),
+            json!({"uuids": ["id"], "root": "/nonexistent/prism-csp-root"}),
+        ] {
+            assert!(s.execute(DOWNLOAD_STATUS, p.clone()).is_err(), "{p}");
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the local CLIP STUDIO user data folder (PRISM_TEST_CSP_ROOT or the default)"]
+    fn local_download_status_agrees_with_the_listing() {
+        let mut s = Session::new();
+        let mut p = json!({});
+        if let Some(root) = std::env::var_os("PRISM_TEST_CSP_ROOT") {
+            p["root"] = json!(root.to_string_lossy());
+        }
+        let listed = s.execute(LIST, p.clone()).unwrap();
+        let mut seen = std::collections::BTreeMap::new();
+        for key in ["layers", "poses"] {
+            for chunk in listed[key].as_array().unwrap().chunks(MAX_DOWNLOAD_STATUS) {
+                p["uuids"] = chunk.iter().map(|m| m["uuid"].clone()).collect();
+                let start = std::time::Instant::now();
+                let r = s.execute(DOWNLOAD_STATUS, p.clone()).unwrap();
+                eprintln!("{} {key} in {:?}", chunk.len(), start.elapsed());
+                for (m, d) in chunk.iter().zip(r["materials"].as_array().unwrap()) {
+                    *seen.entry((key, m["status"].to_string(), d["state"].to_string())).or_insert(0) += 1;
+                    assert_eq!(m["status"] == "ready", d["state"] == "present", "{m} {d}");
+                    assert!(d["catalogId"].as_str().is_some_and(|id| m["uuid"] != id), "{m} {d}");
+                }
+            }
+        }
+        eprintln!("{seen:?}");
     }
 
     /// Local, user-owned CLIP STUDIO data; never bundled or committed.

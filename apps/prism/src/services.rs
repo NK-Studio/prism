@@ -295,6 +295,7 @@ pub fn native(automation: Option<prism_automation::AuthorizedWorkspace>) -> Serv
             prism_codecs::encode(&img, prism_codecs::Format::Png, &EncodeOptions::default()).map_err(|e| e.to_string())
         })),
         open_url: Some(Box::new(|url: &str| open::that(url).map_err(|e| e.to_string()))),
+        csp_downloads: csp_downloads(),
         clipboard_set_image: Some({
             let clip = clip.clone();
             Box::new(move |w: u32, h: u32, px: &[u8]| {
@@ -398,6 +399,18 @@ pub fn export_flat(doc: &Document, path: &str) -> Result<Vec<u8>, String> {
         _ => img,
     };
     prism_codecs::encode(&img, format, &EncodeOptions::default()).map_err(|e| e.to_string())
+}
+
+/// CLIP STUDIO takes download requests as command files. Checked on macOS only.
+fn csp_downloads() -> Option<prism_ui_egui::CspDownloads> {
+    cfg!(target_os = "macos").then(|| prism_ui_egui::CspDownloads {
+        root: Box::new(prism_io::sut::library::default_root),
+        open: Box::new(|files| {
+            let out =
+                std::process::Command::new("/usr/bin/open").args(["-g", "-b", "jp.co.celsys.CLIPSTUDIO"]).args(files).output().map_err(|e| e.to_string())?;
+            if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+        }),
+    })
 }
 
 #[cfg(test)]

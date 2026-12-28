@@ -2932,3 +2932,55 @@ decoded beyond the container.
   line, shoulder line, face direction and knuckle line.
 - Not verified: how CLIP STUDIO itself retargets poses onto imported VRM characters; the head's
   pitch on a VRM character looks a little higher than the mannequin's in the same pose.
+
+## Asking CLIP STUDIO to download one material (2026-12-29)
+
+Requested by the maintainer; read-only analysis of the installed CLIP STUDIO 5.0.4 launcher and
+CLIP STUDIO PAINT (macOS, arm64). No server request, login data or CLIP STUDIO file was read or
+changed by Prism's side; the launcher does the download. Prism uses it on macOS
+(`crates/io/src/sut/download_request.rs`, `crates/ui-egui/src/csp_download_ui.rs`), with the guide as
+the fallback.
+
+Evidence (read from the binaries):
+
+- PAINT talks to the launcher by opening a small command file (extension `lipcommand`) with it.
+  The launcher handles it where it handles `clipstudio:` links.
+- The file is a binary dictionary. Integer: one length byte, then that many big-endian bytes.
+  String: integer length, then bytes. Dictionary: attribute count and attributes (may be 0), entry
+  count, then name and value. Value: a type byte (`06` string with an integer length, `49`
+  dictionary with a 4-byte big-endian length), then the data.
+- The outer dictionary has one entry, `lipcommand`, itself a dictionary with `commandtype` =
+  `export` and `outputfilepath` = the command text.
+- The command text is `CloudSyncDownload,<id>,<0|1>`. PAINT sends `1` in the branch read. The
+  implementation reached from it does not use the last value.
+- `<id>` is never the material's `MaterialUuid`: the two differ in all 1573 rows of the catalog
+  checked. A request with the wrong one downloaded nothing and showed nothing; by the reading
+  below it took the not-found path, which was not observed directly.
+- `<id>` is looked up in the local catalog's `CatalogUuid` (the folder name, and `<key>` in
+  `cloud.xml`). When found, the launcher queues it with the function its own material views use.
+  When not found, it takes another path that builds a signed-in web request.
+
+Observed (one command per material, launcher already running and signed in, `open -g`):
+
+- Strawberry ribbon arrived about a second later (04:14:06); undownloaded materials 525 → 524.
+- Two more sent back to back both arrived within 0.5 s of the second command; 524 → 522.
+- No confirmation, no click, and the front app stayed in front. The command file was not deleted.
+
+- One of each other kind that was still undownloaded, six commands together (51 MB): 3D object,
+  room, character, skysphere, 3D primitive and pose all arrived, the last after 18.0 s.
+- 20 image materials, one `open` per command: all arrived in 5.3 s. 20 more in a single `open`:
+  all arrived in 6.2 s. Undownloaded 522 → 476 over the three runs; no other material changed and
+  the front app stayed in front.
+- Launcher closed: one command started the launcher and its material arrived after 6.2 s; its
+  window came to the front afterwards. Twenty commands in a single `open` were not safe: only the
+  first arrived and 19 were dropped without a message (watched for 50 s). Sent again to the
+  running launcher, the 19 arrived in 3.0 s. One command first, then 19 once it had arrived, lost
+  none (5.8 s, then 2.6 s). So a sender must wait for the first arrival, and resend what is missing.
+
+- Launcher running but signed out (its side bar showed the sign-in entry): one image material
+  arrived in 0.4 s, with no sign-in prompt or message. These bundled materials need no account.
+
+Unknown: Windows; offline; closed and signed out at the same time; more than 20 at once; kinds
+with nothing left to download here (brushes among them); other launcher versions (this is not a
+documented interface). An id missing from the catalog was not tried, and must not be sent. `clipstudio://…/materialdownload/` takes
+pairs of values and looks meant for ASSETS content (inference); it was not run.

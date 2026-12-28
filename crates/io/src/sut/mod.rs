@@ -4,6 +4,7 @@
 mod blend;
 pub mod color_set;
 mod display;
+pub mod download_request;
 mod dual;
 mod effector;
 pub mod gradient_material;

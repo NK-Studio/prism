@@ -3233,6 +3233,42 @@ fontWeight	Italic	기울임
 	The CLIP STUDIO data folder was not found. Install CLIP STUDIO and start it once, then refresh, or choose the folder yourself.	CLIP STUDIO 데이터 폴더를 찾지 못했습니다. CLIP STUDIO를 설치하고 한 번 실행한 뒤 새로 고치거나, 폴더를 직접 선택하세요.
 	No CLIP STUDIO PAINT sub-tool cache was found; only self-contained downloaded tool files can be imported	클립 스튜디오 페인트의 보조 도구 데이터를 찾지 못했습니다. 다운로드한 도구 파일 가운데 단독으로 읽을 수 있는 것만 가져올 수 있습니다.
 	Not downloaded	다운로드 필요
+	CLIP STUDIO does the downloading. Its window opens next; do this there:	다운로드는 CLIP STUDIO에서 합니다. 이제 열리는 CLIP STUDIO 창에서 아래 순서대로 하세요.
+	and {n} more, one at a time	외 {n}개 (하나씩 차례로)
+	Paste the name into the search box at the top	위쪽 검색창에 소재 이름을 붙여넣으세요
+	The name is copied for you: press {key}	이름은 자동으로 복사됩니다. {key}를 누르세요
+	Click the green cloud button under the material	소재 아래의 초록색 구름 버튼을 누르세요
+	That starts the download	누르면 다운로드가 시작됩니다
+	Come back to Prism and choose Import	프리즘으로 돌아와 가져오기를 누르세요
+	The material is checked here by itself once it has arrived	다운로드가 끝나면 소재가 자동으로 체크됩니다
+	Open CLIP STUDIO directly from now on	다음부터 안내 없이 바로 CLIP STUDIO 열기
+	Open CLIP STUDIO	CLIP STUDIO 열기
+	Next in CLIP STUDIO: {name}	CLIP STUDIO에서 받을 소재: {name}
+	Search for the name, then click its green cloud button	이름을 검색한 뒤 초록색 구름 버튼을 누르세요
+	Copy Name and Open CLIP STUDIO	이름 복사하고 CLIP STUDIO 열기
+	Show Steps	방법 보기
+	Stop Waiting	대기 취소
+	CLIP STUDIO is downloading: {n} left	CLIP STUDIO에서 다운로드 중: {n}개 남음
+	Each one is checked here once it has arrived; CLIP STUDIO may open	도착하면 자동으로 체크됩니다. CLIP STUDIO가 열릴 수 있습니다
+	CLIP STUDIO is downloading it; it is checked here once it has arrived	CLIP STUDIO에서 다운로드하고 있습니다. 도착하면 여기에서 자동으로 체크됩니다
+	CLIP STUDIO downloads them; it opens if it is closed	CLIP STUDIO가 바로 다운로드합니다. 꺼져 있으면 열립니다
+	CLIP STUDIO did not download {n} materials by itself; follow the steps to get them	소재 {n}개를 자동으로 받지 못했습니다. 안내에 따라 직접 받으세요
+	Download {n}	{n}개 다운로드
+	Waiting for CLIP STUDIO	다운로드 대기 중
+	Shows what to do in CLIP STUDIO, then opens it	CLIP STUDIO에서 할 일을 보여 준 뒤 CLIP STUDIO를 엽니다
+	Copied “{name}”: paste it into CLIP STUDIO's search box, then click the material's cloud button	“{name}” 이름을 복사했습니다. CLIP STUDIO 검색창에 붙여넣은 뒤 소재의 구름 버튼을 누르세요
+	Copy name for CLIP STUDIO's search box	CLIP STUDIO에서 검색할 이름 복사
+	Stop waiting for this material	이 소재 대기 취소
+	No material to download is selected	다운로드할 소재를 선택하지 않았습니다
+	At most {n} materials can wait for CLIP STUDIO at once	한 번에 {n}개까지만 다운로드를 기다릴 수 있습니다
+	CLIP STUDIO could not be opened	CLIP STUDIO를 열지 못했습니다
+	Stopped waiting for CLIP STUDIO	CLIP STUDIO 다운로드 대기를 중단했습니다
+	{n} materials did not arrive from CLIP STUDIO; select them to try again	소재 {n}개가 도착하지 않았습니다. 다시 받으려면 선택하세요
+	{n} CLIP STUDIO materials are ready to import	CLIP STUDIO 소재 {n}개를 가져올 수 있습니다
+	Search for its name in CLIP STUDIO's Manage materials and click its cloud button; it is checked here once it arrives	CLIP STUDIO의 소재 관리에서 이름을 검색해 구름 버튼을 누르세요. 도착하면 여기에서 자동으로 체크됩니다
+	Comes with CLIP STUDIO PAINT but is not downloaded yet; check it, then choose Download to get it through CLIP STUDIO	CLIP STUDIO PAINT의 기본 제공 소재지만 아직 다운로드하지 않았습니다. 체크한 뒤 다운로드를 누르면 CLIP STUDIO로 받을 수 있습니다
+	Download with CLIP STUDIO	CLIP STUDIO로 다운로드
+	Stop Waiting for CLIP STUDIO Downloads	CLIP STUDIO 다운로드 대기 취소
 	This material comes with CLIP STUDIO PAINT but is not downloaded yet; download it in CLIP STUDIO's Manage materials, then refresh	CLIP STUDIO PAINT의 기본 제공 소재지만 아직 다운로드하지 않았습니다. CLIP STUDIO의 소재 관리에서 다운로드한 뒤 새로 고치세요.
 	The chosen folder does not exist: {path}	선택한 폴더가 없습니다: {path}
 	This folder has no CLIP STUDIO material catalog: {path}. Start CLIP STUDIO once and download a material, then refresh.	이 폴더에 CLIP STUDIO 소재 목록이 없습니다: {path}. CLIP STUDIO를 한 번 실행해 소재를 다운로드한 뒤 새로 고치세요.

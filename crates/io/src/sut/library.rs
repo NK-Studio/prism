@@ -403,6 +403,75 @@ pub fn list(root: &Path) -> Result<Library> {
     Ok(Library { root: root.to_path_buf(), brushes, layers, actions, gradients, color_sets, poses, catalogs, notices: snap.notices })
 }
 
+/// Left by CLIP STUDIO in a material's folder while its content is only in the cloud.
+const CLOUD_MARKER: &str = "cloud_husk.dat";
+
+/// How far CLIP STUDIO's download of a material has got, judged by its files: the catalog's own
+/// flags read the same before and after the download of a material that comes with PAINT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadState {
+    /// The catalog has no such material that Prism lists.
+    Unknown,
+    /// No content file yet.
+    Absent,
+    /// A content file beside CLIP STUDIO's cloud marker: still arriving.
+    Partial,
+    /// The content file is there. It can still be growing: compare `bytes` between two reads.
+    Present { bytes: u64 },
+}
+
+impl DownloadState {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Absent => "absent",
+            Self::Partial => "partial",
+            Self::Present { .. } => "present",
+        }
+    }
+}
+
+/// One material's answer from [`download_states`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Download {
+    pub state: DownloadState,
+    /// What to ask CLIP STUDIO for ([`super::download_request`]): the catalog's `CatalogUuid`, when
+    /// the material's folder is named after it too. Never the material's own id, which CLIP STUDIO
+    /// does not know.
+    pub catalog_id: Option<String>,
+}
+
+/// The [`Download`] of each material in `uuids`, in order. Reads the catalog and file
+/// metadata only, so it is cheap enough to poll; nothing is opened for writing.
+pub fn download_states(root: &Path, uuids: &[String]) -> Result<Vec<Download>> {
+    let bytes = read_limited(&root.join(CATALOG), DB_LIMIT)?;
+    let catalog = |e| format!("CLIP STUDIO material catalog: {e}");
+    let db = Database::new(&bytes).map_err(catalog)?;
+    let (modifiers, meta) = (db.table("MaterialModifier").map_err(catalog)?, db.table("CatalogMetaData").map_err(catalog)?);
+    let kinds: Vec<&str> = [&TOOL_KINDS[..], &LAYER_KINDS, &ACTION_KINDS, &GRADIENT_KINDS, &COLOR_SET_KINDS, &POSE_KINDS].concat();
+    let entries = catalog_entries(&modifiers, &meta, &Tags::default(), &Tags::default(), &kinds);
+    let by_id: std::collections::HashMap<&str, &Entry> = entries.iter().map(|e| (e.uuid.as_str(), e)).collect();
+    // No material folder: nothing has arrived.
+    let materials = std::fs::canonicalize(root.join(MATERIALS)).ok();
+    let state = |uuid: &String| {
+        let Some(e) = by_id.get(uuid.as_str()) else { return DownloadState::Unknown };
+        let (Some(root), Some(extension)) = (materials.as_deref(), content_extension(&e.kind)) else { return DownloadState::Absent };
+        let Some(size) = content_file(root, e, extension).and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()) else {
+            return DownloadState::Absent;
+        };
+        if size == 0 || e.pending || resolve(root, &format!("{}:{CLOUD_MARKER}", e.folder())).is_ok() {
+            DownloadState::Partial
+        } else {
+            DownloadState::Present { bytes: size }
+        }
+    };
+    let catalog_id = |uuid: &String| {
+        let e = by_id.get(uuid.as_str())?;
+        (!e.catalog_id.is_empty() && e.folder().rsplit(':').next() == Some(e.catalog_id.as_str())).then(|| e.catalog_id.clone())
+    };
+    Ok(uuids.iter().map(|uuid| Download { state: state(uuid), catalog_id: catalog_id(uuid) }).collect())
+}
+
 /// Largest preview image read by [`thumbnail_bytes`].
 pub const THUMBNAIL_LIMIT: u64 = 4 << 20;
 
@@ -574,7 +643,10 @@ pub fn read_layer_file(path: &Path, ctl: &prism_raster::Interrupt) -> Result<(La
 
 /// A downloaded catalog brush or layer material.
 struct Entry {
+    /// `MaterialUuid`.
     uuid: String,
+    /// `CatalogUuid`: a different id, which CLIP STUDIO finds the material by.
+    catalog_id: String,
     name: String,
     kind: String,
     catalog: String,
@@ -806,8 +878,7 @@ impl Snapshot {
 
     /// The material's content below `data/`, under either of [`DATA_NAMES`].
     fn data_file(&self, e: &Entry, extension: &str) -> Option<PathBuf> {
-        let root = self.canonical.as_deref()?;
-        DATA_NAMES.iter().find_map(|name| resolve(root, &format!("{}:data:{name}.{extension}", e.folder())).ok())
+        content_file(self.canonical.as_deref()?, e, extension)
     }
 
     /// `MaterialFile`-shaped rows for every tip and texture the variant references. Missing
@@ -835,6 +906,23 @@ impl Snapshot {
             }
         }
         Ok(rows)
+    }
+}
+
+/// An entry's content below `data/` in the canonical material `root`.
+fn content_file(root: &Path, e: &Entry, extension: &str) -> Option<PathBuf> {
+    DATA_NAMES.iter().find_map(|name| resolve(root, &format!("{}:data:{name}.{extension}", e.folder())).ok())
+}
+
+/// The content file extension of a listed material kind.
+fn content_extension(kind: &str) -> Option<&'static str> {
+    match kind {
+        "brush" | "other_tool" | "gradation" => Some("tool"),
+        "gradation_set" | "color_set" => Some("colorset"),
+        "image" => Some("layer"),
+        "auto_action" => Some("laf"),
+        "pose" => Some("pose"),
+        _ => None,
     }
 }
 
@@ -897,6 +985,7 @@ fn catalog_entries(modifiers: &[Row], meta: &[Row], tags: &Tags, folders: &Tags,
         let (catalog, catalog_tags) = collections.get(path).cloned().unwrap_or_default();
         out.push(Entry {
             uuid: uuid.to_string(),
+            catalog_id: text(m, "CatalogUuid").to_string(),
             name: text(m, "MaterialName").to_string(),
             kind: kind.to_string(),
             catalog,

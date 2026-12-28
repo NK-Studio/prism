@@ -279,7 +279,7 @@ fn command_uses_ambient_path(id: &str, params: &Value) -> bool {
         "plugin.reload" => true,
         // Always read the installed CLIP STUDIO's user data folder (default or `root`), or a
         // material file at `path`.
-        "brush.cspLibrary.list" | "brush.cspLibrary.import" | "layer.cspMaterial.import" => true,
+        "brush.cspLibrary.list" | "brush.cspLibrary.downloadStatus" | "brush.cspLibrary.import" | "layer.cspMaterial.import" => true,
         _ => false,
     }
 }
@@ -616,6 +616,7 @@ mod tests {
             ("layer.figure.importModel", serde_json::json!({"path": "/outside/girl.vrm"})),
             ("actions.importAtn", serde_json::json!({"path": "/outside/set.atn"})),
             ("brush.cspLibrary.list", serde_json::json!({})),
+            ("brush.cspLibrary.downloadStatus", serde_json::json!({"uuids": ["id"]})),
             ("brush.cspLibrary.import", serde_json::json!({"uuids": ["id"]})),
             ("layer.cspMaterial.import", serde_json::json!({"uuid": "id"})),
             ("layer.cspMaterial.import", serde_json::json!({"path": "/outside/material_0.layer"})),

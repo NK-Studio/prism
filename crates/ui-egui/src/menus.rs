@@ -68,6 +68,9 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("window.panel.colorSlider", "Color Slider", &["Window"], None),
     // Window › Extensions: Prism's own extension panels (Photoshop lists its add-on panels here).
     ("window.extensions.clipStudio", "CLIP STUDIO Materials", &["Window", "Extensions"], None),
+    // The CLIP STUDIO Materials panel's downloads, done by CLIP STUDIO itself.
+    (crate::csp_download_ui::DOWNLOAD, "Download with CLIP STUDIO", &[], None),
+    (crate::csp_download_ui::CANCEL, "Stop Waiting for CLIP STUDIO Downloads", &[], None),
     // CLIP STUDIO's Snap to Special Ruler (no default shortcut: its ⌘2 is Photoshop's).
     ("view.snapTo.specialRuler", "Special Ruler", &["View", "Snap To"], None),
     // Photoshop's Tab and ⇧Tab: all panels (Tools, options bar and the dock), or only the dock.
@@ -159,6 +162,9 @@ pub(crate) fn invoke_unguarded(app: &mut PrismApp, ctx: &egui::Context, id: &str
     // Help › Prism website, GitHub, Report an Issue.
     if let Some(url) = crate::links::url_for(id) {
         return Ok(crate::links::open(app, ctx, url));
+    }
+    if let Some(r) = crate::csp_download_ui::menu(app, ctx, id, &params) {
+        return r;
     }
     if id == "view.proofSetup.custom" {
         return Ok(json!({"dialog": crate::filter_dialog::open(app, "view.proofSetup")}));
@@ -568,6 +574,8 @@ pub fn is_enabled(app: &PrismApp, id: &str) -> bool {
         }
         i if i.starts_with("file.openRecent.") => true,
         i if crate::links::url_for(i).is_some() => true,
+        crate::csp_download_ui::DOWNLOAD => true,
+        crate::csp_download_ui::CANCEL => !app.ui.csp_library.waiting.is_empty(),
         i if i.starts_with("window.theme.") => true,
         "file.save" | "file.saveAs" | "file.export.exportAs" | "file.export.quickExportAsPng" => {
             app.session.active().is_some() && app.services.export.is_some()

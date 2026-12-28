@@ -480,6 +480,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 DialogKind::Command if crate::fill_ui::owns(&fields) => crate::fill_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::rasterize_prompt::owns(&fields) => crate::rasterize_prompt::body(ui, &fields),
                 DialogKind::Command if crate::alert_ui::owns(&fields) => crate::alert_ui::body(ui, &mut fields),
+                DialogKind::Command if crate::csp_download_ui::owns(&fields) => crate::csp_download_ui::guide_body(ui, &mut fields),
                 DialogKind::Command if crate::variables_ui::owns(&fields) => crate::variables_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::file_ui::owns(&fields) => crate::file_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::save_ui::owns(&fields) => crate::save_ui::body(app, ui, &mut fields),
@@ -549,8 +550,9 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                         if dialog_buttons(ui, &[DialogButton::new(ButtonRole::Default, tl!("OK"), 84.0)]).is_some() {
                             outcome = Some(false);
                         }
-                    } else if crate::alert_ui::owns(&fields) {
-                        let (ok, cancel) = crate::alert_ui::buttons(&fields);
+                    } else if crate::alert_ui::owns(&fields) || crate::csp_download_ui::owns(&fields) {
+                        let (ok, cancel) =
+                            if crate::alert_ui::owns(&fields) { crate::alert_ui::buttons(&fields) } else { crate::csp_download_ui::guide_buttons() };
                         let mut row = vec![DialogButton::new(ButtonRole::Default, ok, 84.0)];
                         row.extend(cancel.map(|label| DialogButton::new(ButtonRole::Cancel, label, 84.0)));
                         let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -809,6 +811,7 @@ fn confirm_inner(app: &mut PrismApp, id: u64) -> Result<Value, String> {
         DialogKind::Command if crate::fill_ui::owns(&d.fields) => crate::fill_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::rasterize_prompt::owns(&d.fields) => crate::rasterize_prompt::confirm(app, &d.fields),
         DialogKind::Command if crate::alert_ui::owns(&d.fields) => crate::alert_ui::confirm(app, &d.fields),
+        DialogKind::Command if crate::csp_download_ui::owns(&d.fields) => crate::csp_download_ui::guide_confirm(app, &d.fields),
         DialogKind::Command if crate::variables_ui::owns(&d.fields) => crate::variables_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::file_ui::owns(&d.fields) => crate::file_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::save_ui::owns(&d.fields) => crate::save_ui::confirm(app, &d.fields),

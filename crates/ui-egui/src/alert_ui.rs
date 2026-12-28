@@ -222,19 +222,22 @@ pub(crate) fn after_command(app: &mut PrismApp, id: &str) {
     match st.doc.selection.as_ref().map(strongest) {
         Some(k) if k > 0.5 => {}
         Some(k) if k > 0.0 => open(app, Kind::Warning, FAINT),
-        _ if any_silenced(app) => {}
+        _ if app.session.prefs().dialogs.contains_key(NO_PIXELS_PREF) => {}
         _ => open(app, Kind::Warning, NO_PIXELS),
     }
 }
 
-/// Was an alert told not to show again?
+/// The preferences of the dialogs that can be told not to show again.
+const SILENCED: [&str; 2] = [NO_PIXELS_PREF, crate::csp_download_ui::GUIDE_PREF];
+
+/// Was a dialog told not to show again?
 pub(crate) fn any_silenced(app: &PrismApp) -> bool {
-    app.session.prefs().dialogs.contains_key(NO_PIXELS_PREF)
+    SILENCED.iter().any(|key| app.session.prefs().dialogs.contains_key(*key))
 }
 
 /// Preferences › General › Reset All Warning Dialogs: show them all again.
 pub(crate) fn reset_silenced(app: &mut PrismApp) {
-    app.session.prefs.edit(|p| p.dialogs.remove(NO_PIXELS_PREF));
+    app.session.prefs.edit(|p| p.dialogs.retain(|key, _| !SILENCED.contains(&key.as_str())));
 }
 
 /// How selected the most selected pixel is; stops at the first one past 50%.

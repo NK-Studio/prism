@@ -13,7 +13,7 @@
 //! list or a two-column grid of larger previews.
 //! Exported files (`.sut`, `.tool`, `.laf`) come in through Open Files…. Materials that are not
 //! ready say why; the licence caveat stays visible. Nothing in CLIP STUDIO is changed.
-use crate::{PrismApp, dock_model::PanelId, icons, notices, theme::Tokens, widgets};
+use crate::{PrismApp, csp_download_ui::BUTTONS_W, dock_model::PanelId, icons, notices, theme::Tokens, widgets};
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -80,6 +80,15 @@ pub struct CspLibraryState {
     pub tree_width: f32,
     /// The licence notice is expanded.
     pub license_open: bool,
+    /// Materials handed to CLIP STUDIO to download ([`crate::csp_download_ui`]).
+    pub waiting: Vec<crate::csp_download_ui::Waiting>,
+    #[serde(skip)]
+    pub poll: crate::csp_download_ui::Poll,
+    #[serde(skip)]
+    pub asking: Option<crate::csp_download_ui::Asking>,
+    /// Materials to open CLIP STUDIO for in the next frame.
+    #[serde(skip)]
+    pub go: Option<Vec<String>>,
 }
 
 /// Show the panel (Window › Extensions › CLIP STUDIO Materials) with a fresh listing.
@@ -104,8 +113,8 @@ pub fn refresh(app: &mut PrismApp) {
     let state = &mut app.ui.csp_library;
     match result {
         Ok(listing) => {
-            let ready: Vec<&str> = materials(&listing).filter(|b| is_ready(b)).filter_map(|b| b["uuid"].as_str()).collect();
-            state.selected.retain(|id| ready.contains(&id.as_str()));
+            let pickable: Vec<&str> = materials(&listing).filter(|b| is_ready(b) || is_downloadable(b)).filter_map(|b| b["uuid"].as_str()).collect();
+            state.selected.retain(|id| pickable.contains(&id.as_str()));
             state.listing = Some(listing);
             state.error = None;
         }
@@ -122,6 +131,7 @@ fn choose_folder(app: &mut PrismApp) {
     let r = app.pick_folder(|app, dir| {
         app.ui.csp_library.root = Some(dir);
         app.ui.csp_library.selected.clear();
+        crate::csp_download_ui::stop(app, |_| true);
         refresh(app);
         Ok(Value::Null)
     });
@@ -156,12 +166,17 @@ struct MaterialDrag {
     pose: bool,
 }
 
-fn materials(listing: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn materials(listing: &Value) -> impl Iterator<Item = &Value> {
     ["brushes", "layers", "actions", "gradients", "colorSets", "poses"].into_iter().flat_map(|k| listing[k].as_array().into_iter().flatten())
 }
 
-fn is_ready(b: &Value) -> bool {
+pub(crate) fn is_ready(b: &Value) -> bool {
     b["status"] == "ready"
+}
+
+/// Comes with PAINT and is still in the cloud: CLIP STUDIO can download it.
+pub(crate) fn is_downloadable(b: &Value) -> bool {
+    b["status"] == "inCloud"
 }
 
 fn is_sub_tool(b: &Value) -> bool {
@@ -309,11 +324,13 @@ pub fn imported(app: &mut PrismApp, v: &Value) {
         warnings.push(format!("{}: {}", tl!("Not imported"), f["error"].as_str().unwrap_or_default()));
     }
     notices::io_warnings(app, tl!("Imported from CLIP STUDIO"), &warnings);
-    app.ui.csp_library.selected.clear();
+    // Materials checked for download stay checked.
+    let downloads = crate::csp_download_ui::checked(app);
+    app.ui.csp_library.selected = downloads;
 }
 
 /// The listed materials `keep` accepts, by id.
-fn ids_of(app: &PrismApp, keep: fn(&Value) -> bool) -> Vec<String> {
+pub(crate) fn ids_of(app: &PrismApp, keep: fn(&Value) -> bool) -> Vec<String> {
     app.ui
         .csp_library
         .listing
@@ -322,8 +339,14 @@ fn ids_of(app: &PrismApp, keep: fn(&Value) -> bool) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The checked materials that can be imported now.
+fn checked_ready(app: &PrismApp) -> Vec<String> {
+    let ready = ids_of(app, is_ready);
+    app.ui.csp_library.selected.iter().filter(|id| ready.contains(id)).cloned().collect()
+}
+
 fn import_selected(app: &mut PrismApp) {
-    let selected = app.ui.csp_library.selected.clone();
+    let selected = checked_ready(app);
     if selected.is_empty() {
         return;
     }
@@ -739,7 +762,7 @@ const DECODES_PER_FRAME: usize = 4;
 /// Largest preview decoded (pixels); CLIP STUDIO's are a few hundred pixels square.
 const MAX_THUMB_PIXELS: usize = 1 << 22;
 
-fn thumbnail(ui: &egui::Ui, path: Option<&str>, budget: &mut usize) -> Option<egui::TextureHandle> {
+pub(crate) fn thumbnail(ui: &egui::Ui, path: Option<&str>, budget: &mut usize) -> Option<egui::TextureHandle> {
     let path = path?;
     let id = egui::Id::new("csp-library-thumbs");
     let ctx = ui.ctx();
@@ -769,7 +792,7 @@ fn decode(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
 }
 
 /// A preview in `rect`, letterboxed on a checkerboard; a kind glyph while there is none.
-fn paint_thumb(ui: &egui::Ui, rect: Rect, texture: Option<&egui::TextureHandle>, glyph: &str, t: &Tokens) {
+pub(crate) fn paint_thumb(ui: &egui::Ui, rect: Rect, texture: Option<&egui::TextureHandle>, glyph: &str, t: &Tokens) {
     let p = ui.painter();
     p.rect_filled(rect, t.radius_sm, t.field);
     match texture {
@@ -808,7 +831,8 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui) {
     header(app, ui, &t, &mut action);
 
     let full = ui.available_rect_before_wrap();
-    let list_h = (full.height() - FOOTER_H).max(60.0);
+    let strip_h = if app.ui.csp_library.waiting.is_empty() { 0.0 } else { crate::csp_download_ui::STRIP_H };
+    let list_h = (full.height() - FOOTER_H - strip_h).max(60.0);
     let list_rect = Rect::from_min_size(full.min, vec2(full.width(), list_h));
     let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect).layout(egui::Layout::top_down(egui::Align::Min)));
     match (app.ui.csp_library.listing.clone(), app.ui.csp_library.error.clone()) {
@@ -825,6 +849,10 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui) {
     }
     let footer_rect = Rect::from_min_max(egui::pos2(full.left(), full.bottom() - FOOTER_H), full.max);
     ui.allocate_rect(full, Sense::hover());
+    if strip_h > 0.0 {
+        let top = footer_rect.top() - strip_h;
+        crate::csp_download_ui::strip(app, ui, Rect::from_min_max(egui::pos2(full.left(), top), egui::pos2(full.right(), footer_rect.top() - 6.0)));
+    }
     let mut footer_ui = ui.new_child(egui::UiBuilder::new().max_rect(footer_rect).layout(egui::Layout::top_down(egui::Align::Min)));
     footer(app, &mut footer_ui, &t, &mut action);
 
@@ -836,6 +864,11 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui) {
         Action::ChooseFolder => choose_folder(app),
         Action::OpenFiles => open_files(app),
         Action::Import => import_selected(app),
+        Action::Download => {
+            let ids = crate::csp_download_ui::checked(app);
+            crate::csp_download_ui::request(app, ids);
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -845,6 +878,7 @@ enum Action {
     ChooseFolder,
     OpenFiles,
     Import,
+    Download,
 }
 
 fn header(app: &mut PrismApp, ui: &mut egui::Ui, t: &Tokens, action: &mut Action) {
@@ -1270,15 +1304,27 @@ fn paint_line(p: &egui::Painter, text: String, font: egui::FontId, color: Color3
 fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listing: &Value, t: &Tokens, budget: &mut usize, grid: bool) {
     let (Some(uuid), Some(name)) = (b["uuid"].as_str(), b["name"].as_str()) else { return };
     let ready = is_ready(b);
+    let waiting = crate::csp_download_ui::is_waiting(app, uuid);
+    let pickable = !waiting && (ready || is_downloadable(b));
     let owned = in_library(app, b);
     let tags = tags_of(listing, b);
-    let resp = ui.interact(rect, ui.id().with(("csp-material", uuid)), if ready { Sense::click_and_drag() } else { Sense::hover() });
+    let resp = ui.interact(
+        rect,
+        ui.id().with(("csp-material", uuid)),
+        if pickable && ready {
+            Sense::click_and_drag()
+        } else if pickable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let state = &mut app.ui.csp_library;
     let on = state.selected.iter().any(|s| s == uuid);
     let p = ui.painter();
     if on {
         p.rect_filled(rect, t.radius_sm, t.accent_soft);
-    } else if resp.hovered() && ready {
+    } else if resp.hovered() && pickable {
         p.rect_filled(rect, t.radius_sm, t.hover.gamma_multiply(0.6));
     }
     let (glyph, kind) = if is_ruler(b) {
@@ -1302,9 +1348,16 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
     } else {
         ("brush", tl!("Brush"))
     };
-    let detail = format!("{}  ·  {kind}", status_label(b["status"].as_str().unwrap_or_default()));
+    let status = if waiting { tl!("Waiting for CLIP STUDIO") } else { status_label(b["status"].as_str().unwrap_or_default()) };
+    let detail = format!("{status}  ·  {kind}");
     let name_color = if ready { t.text } else { t.text_dim };
-    let dot_color = if ready { Color32::from_rgb(0x4c, 0xaf, 0x50) } else { t.warning };
+    let dot_color = if waiting {
+        t.accent
+    } else if ready {
+        Color32::from_rgb(0x4c, 0xaf, 0x50)
+    } else {
+        t.warning
+    };
     if grid {
         // Card: the preview with the check box over its corner, then the name and status.
         let thumb_h = ((rect.width() - 12.0) * CARD_ASPECT).min(rect.height() - 12.0 - CARD_TEXT_H).clamp(20.0, CARD_THUMB_MAX);
@@ -1316,7 +1369,7 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
         }
         let check = Rect::from_min_size(thumb_rect.left_top() + vec2(5.0, 5.0), vec2(14.0, 14.0));
         p.rect_filled(check.expand(2.0), 3.0, t.dock.gamma_multiply(0.7));
-        paint_check(p, check, on, ready, t);
+        paint_check(p, check, on, pickable, t);
         if owned {
             paint_badge(p, thumb_rect.right() - 5.0, thumb_rect.top() + 14.0, Some(t.dock.gamma_multiply(0.85)), t);
         }
@@ -1325,9 +1378,14 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
         let dot = egui::pos2(left + 3.0, top + 27.0);
         p.circle_filled(dot, 3.0, dot_color);
         paint_line(p, detail, egui::FontId::proportional(11.0), t.text_faint, left + 10.0, dot.y, width - 10.0);
+        if waiting {
+            let plate = Rect::from_min_size(egui::pos2(thumb_rect.right() - 5.0 - BUTTONS_W, thumb_rect.top() + 4.0), vec2(BUTTONS_W, 22.0));
+            p.rect_filled(plate, t.radius_sm, t.dock.gamma_multiply(0.85));
+            crate::csp_download_ui::buttons(app, ui, uuid, name, plate.right(), plate.center().y);
+        }
     } else {
         // Row: check box, preview, the name over status · kind · own tags, "In library" on the right.
-        paint_check(p, Rect::from_center_size(rect.left_center() + vec2(12.0, 0.0), vec2(14.0, 14.0)), on, ready, t);
+        paint_check(p, Rect::from_center_size(rect.left_center() + vec2(12.0, 0.0), vec2(14.0, 14.0)), on, pickable, t);
         let thumb_rect = Rect::from_min_size(rect.left_top() + vec2(26.0, 4.0), vec2(ROW_H - 8.0, ROW_H - 8.0));
         paint_thumb(ui, thumb_rect, thumbnail(ui, b["thumbnail"].as_str(), budget).as_ref(), glyph, t);
         let p = ui.painter();
@@ -1335,6 +1393,7 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
             p.rect_filled(thumb_rect, t.radius_sm, t.dock.gamma_multiply(0.55));
         }
         let text_right = if owned { paint_badge(p, rect.right() - 6.0, rect.center().y, None, t).left() - 6.0 } else { rect.right() - 6.0 };
+        let text_right = if waiting { text_right - BUTTONS_W - 4.0 } else { text_right };
         let text_left = thumb_rect.right() + 10.0;
         let width = (text_right - text_left).max(10.0);
         paint_line(p, name.to_string(), crate::theme::medium(13.0), name_color, text_left, rect.center().y - 9.0, width);
@@ -1343,11 +1402,20 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
         let own: Vec<&str> = b["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let detail = if own.is_empty() { detail } else { format!("{detail}  ·  {}", own.join(", ")) };
         paint_line(p, detail, egui::FontId::proportional(11.0), t.text_faint, text_left + 10.0, dot.y, width - 10.0);
+        if waiting {
+            crate::csp_download_ui::buttons(app, ui, uuid, name, text_right + BUTTONS_W + 4.0, rect.center().y);
+        }
     }
 
     let resp = resp.on_hover_ui(|ui| {
         ui.label(egui::RichText::new(name).strong());
-        if let Some(guidance) = b["guidance"].as_str() {
+        if waiting && crate::csp_download_ui::is_asking(app) {
+            ui.label(tl!("CLIP STUDIO is downloading it; it is checked here once it has arrived"));
+        } else if waiting {
+            ui.label(tl!("Search for its name in CLIP STUDIO's Manage materials and click its cloud button; it is checked here once it arrives"));
+        } else if is_downloadable(b) {
+            ui.label(tl!("Comes with CLIP STUDIO PAINT but is not downloaded yet; check it, then choose Download to get it through CLIP STUDIO"));
+        } else if let Some(guidance) = b["guidance"].as_str() {
             ui.label(tl_dyn(guidance));
         } else if b["source"] == "toolLibrary" {
             ui.label(tl!("Read from CLIP STUDIO PAINT's current sub-tool library; edits made there are included"));
@@ -1378,9 +1446,10 @@ fn material(app: &mut PrismApp, ui: &mut egui::Ui, rect: Rect, b: &Value, listin
             ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Tags: {tags}"), &[("tags", &tags.join(", "))])).small());
         }
     });
-    if ready {
+    if pickable {
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
     }
+    let state = &mut app.ui.csp_library;
     if resp.clicked() {
         state.selected.retain(|s| s != uuid);
         if !on {
@@ -1428,12 +1497,23 @@ fn footer(app: &mut PrismApp, ui: &mut egui::Ui, t: &Tokens, action: &mut Action
         let label = if n == 0 { tl!("Nothing selected").to_string() } else { crate::i18n::fmt(tl!("{n} selected"), &[("n", &n.to_string())]) };
         ui.label(egui::RichText::new(label).color(t.text_faint));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // The primary button only once there is something to import.
-            if n > 0 {
-                if widgets::primary_button(ui, &crate::i18n::fmt(tl!("Import {n}"), &[("n", &n.to_string())]), 72.0).clicked() {
-                    *action = Action::Import;
-                }
-            } else {
+            // The primary button only once there is something to import or download.
+            let (imports, downloads) = (checked_ready(app).len(), crate::csp_download_ui::checked(app).len());
+            if imports > 0 && widgets::primary_button(ui, &crate::i18n::fmt(tl!("Import {n}"), &[("n", &imports.to_string())]), 72.0).clicked() {
+                *action = Action::Import;
+            }
+            if downloads > 0
+                && widgets::primary_button(ui, &crate::i18n::fmt(tl!("Download {n}"), &[("n", &downloads.to_string())]), 72.0)
+                    .on_hover_text(if crate::csp_download_ui::can_ask(app) {
+                        tl!("CLIP STUDIO downloads them; it opens if it is closed")
+                    } else {
+                        tl!("Shows what to do in CLIP STUDIO, then opens it")
+                    })
+                    .clicked()
+            {
+                *action = Action::Download;
+            }
+            if imports + downloads == 0 {
                 ui.add_enabled_ui(false, |ui| widgets::secondary_button(ui, tl!("Import"), 72.0));
             }
             if widgets::secondary_button(ui, tl!("Open Files…"), 0.0).on_hover_text(tl!("Import exported CLIP STUDIO files (.sut, .tool, .laf)")).clicked() {

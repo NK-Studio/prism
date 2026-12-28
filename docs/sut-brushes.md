@@ -54,7 +54,22 @@ listed. Each row says whether it is ready:
 - **Not prepared**: neither a local `.tool` file nor a sub-tool cache was found. Finish the
   download in CLIP STUDIO, then Refresh.
 - **Not downloaded**: a material that comes with CLIP STUDIO PAINT and is still in the cloud.
-  Download it in CLIP STUDIO's Manage materials, then Refresh.
+  Check it and choose Download n. On macOS Prism asks CLIP STUDIO for the checked materials itself: one
+  first, then 20 at a time once it has arrived. CLIP STUDIO opens if it is closed, and no click is
+  needed there. This is not a documented interface (`docs/sut-analysis.md`) and can stop working:
+  when nothing arrives after two tries (about a minute), the guide below takes over. Only the
+  default CLIP STUDIO folder is asked for this way.
+  Otherwise, and on Windows, a guide shows the steps (it can be turned off; Preferences ›
+  General › Reset All Warning Dialogs brings it back), then Prism opens CLIP STUDIO's Manage materials
+  (`clipstudio://www.clip-studio.com/showstart/materiallist`, checked on macOS with CLIP STUDIO
+  5.0.4) and copies the first name for its search box; you click the cloud button there.
+- **Waiting for CLIP STUDIO**: handed over and not here yet. While Prism does the asking, a strip
+  above the footer counts what is left and can stop it; otherwise the strip names the next
+  material and goes back to CLIP STUDIO for it. The row's buttons copy its name and
+  stop waiting. Prism looks at the material's files every 2 seconds for up to 30 minutes; once the
+  content file is there, CLIP STUDIO's `cloud_husk.dat` is gone and the size has settled, the
+  material becomes Ready and checked. Importing it stays your click. If CLIP STUDIO keeps showing
+  the cloud button after you click it, its download did not start: restart CLIP STUDIO and click again.
 - **Unavailable**: the material is not in the local material folder.
 
 Everything is read from the local CLIP STUDIO user data folder (`%APPDATA%\CELSYSUserData\CELSYS`
@@ -70,8 +85,12 @@ Agents use the same commands:
 
 ```json
 {"command":"brush.cspLibrary.list","params":{}}
+{"command":"brush.cspLibrary.downloadStatus","params":{"uuids":["<uuid from the list>"]}}
 {"command":"brush.cspLibrary.import","params":{"uuids":["<uuid from the list>"],"select":true}}
 ```
+
+`downloadStatus` returns `materials` (`uuid`, `state`, `bytes`, `catalogId`: the id CLIP STUDIO knows
+the material by, which is not its `uuid`; null when it cannot be told).
 
 `list` returns `root`, `brushes` (`uuid`, `name`, `kind`, `catalog`, `status`, `source`, `guidance`,
 `thumbnail`, `tags`), `catalogs` (`name`, `thumbnail`, `tags`), `ready` and `notices`. `import` takes up to 64 `uuids`, optional `root`, `group` (default: the
