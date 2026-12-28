@@ -3232,6 +3232,8 @@ fontWeight	Italic	기울임
 	CLIP STUDIO was not found	CLIP STUDIO를 찾지 못했습니다
 	The CLIP STUDIO data folder was not found. Install CLIP STUDIO and start it once, then refresh, or choose the folder yourself.	CLIP STUDIO 데이터 폴더를 찾지 못했습니다. CLIP STUDIO를 설치하고 한 번 실행한 뒤 새로 고치거나, 폴더를 직접 선택하세요.
 	No CLIP STUDIO PAINT sub-tool cache was found; only self-contained downloaded tool files can be imported	클립 스튜디오 페인트의 보조 도구 데이터를 찾지 못했습니다. 다운로드한 도구 파일 가운데 단독으로 읽을 수 있는 것만 가져올 수 있습니다.
+	Not downloaded	다운로드 필요
+	This material comes with CLIP STUDIO PAINT but is not downloaded yet; download it in CLIP STUDIO's Manage materials, then refresh	CLIP STUDIO PAINT의 기본 제공 소재지만 아직 다운로드하지 않았습니다. CLIP STUDIO의 소재 관리에서 다운로드한 뒤 새로 고치세요.
 	The chosen folder does not exist: {path}	선택한 폴더가 없습니다: {path}
 	This folder has no CLIP STUDIO material catalog: {path}. Start CLIP STUDIO once and download a material, then refresh.	이 폴더에 CLIP STUDIO 소재 목록이 없습니다: {path}. CLIP STUDIO를 한 번 실행해 소재를 다운로드한 뒤 새로 고치세요.
 	The CLIP STUDIO material catalog could not be read: {error}	CLIP STUDIO 소재 목록을 읽지 못했습니다: {error}

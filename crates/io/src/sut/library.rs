@@ -26,6 +26,10 @@ const MAX_FOLDER_CHARS: usize = 256;
 
 const CATALOG: &str = "CLIPStudioCommon/MaterialDB/CatalogMaterial.cmdb";
 const MATERIALS: &str = "CLIPStudioCommon/Material";
+/// File stems of a material's content: downloads, then most materials installed with PAINT.
+const DATA_NAMES: [&str; 2] = ["material_0", "material"];
+/// Catalog path prefixes of the materials installed with PAINT.
+const INSTALLED: [&str; 2] = [".:Install:", ".:Install2:"];
 const DOWNLOAD_CACHE: &str = "Tool/EditImageToolDownloadTool.dtdb";
 const TOOL_LIBRARY: &str = "Tool/EditImageTool.todb";
 
@@ -65,6 +69,8 @@ pub enum Status {
     UnsupportedLocation,
     /// A layer material or auto action whose file is not on disk.
     Missing,
+    /// A material that comes with CLIP STUDIO PAINT, listed with its preview but not fetched yet.
+    InCloud,
 }
 
 impl Status {
@@ -75,6 +81,7 @@ impl Status {
             Self::NoCache => "noCache",
             Self::UnsupportedLocation => "unsupportedLocation",
             Self::Missing => "missing",
+            Self::InCloud => "inCloud",
         }
     }
     /// What the user can do about a brush that is not ready.
@@ -86,6 +93,9 @@ impl Status {
                 Some("CLIP STUDIO PAINT has not prepared this material yet; add it as a sub-tool in CLIP STUDIO PAINT once (or restart PAINT), then refresh")
             }
             Self::UnsupportedLocation => Some("This material is not stored in the local CLIP STUDIO material folder and cannot be read"),
+            Self::InCloud => {
+                Some("This material comes with CLIP STUDIO PAINT but is not downloaded yet; download it in CLIP STUDIO's Manage materials, then refresh")
+            }
             Self::Missing => Some("The material's file is missing; download it again in CLIP STUDIO, then refresh"),
         }
     }
@@ -273,8 +283,8 @@ fn root_below(base: &Path, windows: bool) -> Option<PathBuf> {
 /// List the downloaded brushes below `root` (a CLIP STUDIO user data folder).
 pub fn list(root: &Path) -> Result<Library> {
     let snap = Snapshot::read(root)?;
-    let materials = std::fs::canonicalize(&snap.materials).ok();
-    let image = |reference: String| materials.as_deref().and_then(|m| resolve(m, &reference).ok());
+    let materials = snap.canonical.as_deref();
+    let image = |reference: String| materials.and_then(|m| resolve(m, &reference).ok());
     let brushes = snap
         .entries
         .iter()
@@ -296,7 +306,6 @@ pub fn list(root: &Path) -> Result<Library> {
         .map(|e| {
             let reference = |file: &str| format!("{}:{file}", e.folder());
             let info = materials
-                .as_deref()
                 .and_then(|m| resolve(m, &reference("icedata:layerData.xml")).ok())
                 .and_then(|p| read_limited(&p, INFO_LIMIT).ok())
                 .map(|b| parse_info(&String::from_utf8_lossy(&b)))
@@ -541,10 +550,15 @@ pub fn import_pose_any(root: &Path, uuid: &str, ctl: &prism_raster::Interrupt) -
     Ok((entry.catalog.clone(), pose))
 }
 
-/// Read a layer material file (`data/material_0.layer`), or the material folder holding one.
+/// Read a layer material file (`data/material_0.layer` or `data/material.layer`), or the material folder holding one.
 /// The material's `icedata/layerData.xml` beside `data/` is read when present.
 pub fn read_layer_file(path: &Path, ctl: &prism_raster::Interrupt) -> Result<(LayerMaterial, MaterialInfo)> {
-    let file = if path.is_dir() { path.join("data").join("material_0.layer") } else { path.to_path_buf() };
+    let file = if path.is_dir() {
+        let [first, second] = DATA_NAMES.map(|name| path.join("data").join(format!("{name}.layer")));
+        if second.is_file() && !first.is_file() { second } else { first }
+    } else {
+        path.to_path_buf()
+    };
     let bytes = read_limited(&file, MATERIAL_LIMIT)?;
     let material = super::layer_material::read(&bytes, ctl).map_err(|e| format!("{}: {e}", file.display()))?;
     let info = file
@@ -566,6 +580,8 @@ struct Entry {
     catalog: String,
     path: String,
     local: bool,
+    /// Comes with PAINT rather than from a download or the user.
+    installed: bool,
     pending: bool,
     tags: Vec<String>,
     catalog_tags: Vec<String>,
@@ -574,6 +590,10 @@ struct Entry {
 }
 
 impl Entry {
+    /// The status when the content file is not on disk.
+    fn absent(&self) -> Status {
+        if self.installed { Status::InCloud } else { Status::Missing }
+    }
     /// The material's own folder reference: inside a collection it sits below the collection.
     fn folder(&self) -> String {
         if self.catalog.is_empty() { self.path.clone() } else { format!("{}:{}", self.path, self.uuid) }
@@ -583,6 +603,8 @@ impl Entry {
 /// One consistent in-memory read of the catalog and both sub-tool caches.
 struct Snapshot {
     materials: PathBuf,
+    /// `materials` resolved once, for [`resolve`] (`None`: no such folder).
+    canonical: Option<PathBuf>,
     entries: Vec<Entry>,
     layer_entries: Vec<Entry>,
     action_entries: Vec<Entry>,
@@ -683,7 +705,9 @@ impl Snapshot {
         if stale {
             notices.push("CLIP STUDIO appears to be running or has unsaved database changes; the newest downloads may be missing until it is closed".into());
         }
-        Ok(Self { materials: root.join(MATERIALS), entries, layer_entries, action_entries, gradient_entries, color_set_entries, pose_entries, caches, notices })
+        let materials = root.join(MATERIALS);
+        let canonical = std::fs::canonicalize(&materials).ok();
+        Ok(Self { materials, canonical, entries, layer_entries, action_entries, gradient_entries, color_set_entries, pose_entries, caches, notices })
     }
 
     fn tool(&self, source: CacheSource, uuid: &str) -> Option<(&Row, &Row)> {
@@ -713,7 +737,7 @@ impl Snapshot {
         if e.pending {
             return Status::Downloading;
         }
-        self.layer_file(e).map_or(Status::Missing, |_| Status::Ready(CacheSource::MaterialFile))
+        self.layer_file(e).map_or(e.absent(), |_| Status::Ready(CacheSource::MaterialFile))
     }
 
     fn action_status(&self, e: &Entry) -> Status {
@@ -723,7 +747,7 @@ impl Snapshot {
         if e.pending {
             return Status::Downloading;
         }
-        self.action_file(e).map_or(Status::Missing, |_| Status::Ready(CacheSource::MaterialFile))
+        self.action_file(e).map_or(e.absent(), |_| Status::Ready(CacheSource::MaterialFile))
     }
 
     fn gradient_status(&self, e: &Entry) -> Status {
@@ -733,7 +757,7 @@ impl Snapshot {
         if e.pending {
             return Status::Downloading;
         }
-        self.gradient_file(e).map_or(Status::Missing, |_| Status::Ready(CacheSource::MaterialFile))
+        self.gradient_file(e).map_or(e.absent(), |_| Status::Ready(CacheSource::MaterialFile))
     }
 
     fn pose_status(&self, e: &Entry) -> Status {
@@ -743,12 +767,11 @@ impl Snapshot {
         if e.pending {
             return Status::Downloading;
         }
-        self.pose_file(e).map_or(Status::Missing, |_| Status::Ready(CacheSource::MaterialFile))
+        self.pose_file(e).map_or(e.absent(), |_| Status::Ready(CacheSource::MaterialFile))
     }
 
     fn pose_file(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        resolve(&root, &format!("{}:data:material_0.pose", e.folder())).ok()
+        self.data_file(e, "pose")
     }
 
     fn color_set_status(&self, e: &Entry) -> Status {
@@ -758,34 +781,33 @@ impl Snapshot {
         if e.pending {
             return Status::Downloading;
         }
-        self.color_set_file(e).map_or(Status::Missing, |_| Status::Ready(CacheSource::MaterialFile))
+        self.color_set_file(e).map_or(e.absent(), |_| Status::Ready(CacheSource::MaterialFile))
     }
 
     fn color_set_file(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        resolve(&root, &format!("{}:data:material_0.colorset", e.folder())).ok()
+        self.data_file(e, "colorset")
     }
 
     fn gradient_file(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        let file = if e.kind == "gradation_set" { "material_0.colorset" } else { "material_0.tool" };
-        resolve(&root, &format!("{}:data:{file}", e.folder())).ok()
+        self.data_file(e, if e.kind == "gradation_set" { "colorset" } else { "tool" })
     }
 
     fn action_file(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        resolve(&root, &format!("{}:data:material_0.laf", e.folder())).ok()
+        self.data_file(e, "laf")
     }
 
     fn layer_file(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        resolve(&root, &format!("{}:data:material_0.layer", e.folder())).ok()
+        self.data_file(e, "layer")
     }
 
     fn raw_tool(&self, e: &Entry) -> Option<PathBuf> {
-        let root = std::fs::canonicalize(&self.materials).ok()?;
-        let reference = format!("{}:data:material_0.tool", e.folder());
-        resolve(&root, &reference).ok()
+        self.data_file(e, "tool")
+    }
+
+    /// The material's content below `data/`, under either of [`DATA_NAMES`].
+    fn data_file(&self, e: &Entry, extension: &str) -> Option<PathBuf> {
+        let root = self.canonical.as_deref()?;
+        DATA_NAMES.iter().find_map(|name| resolve(root, &format!("{}:data:{name}.{extension}", e.folder())).ok())
     }
 
     /// `MaterialFile`-shaped rows for every tip and texture the variant references. Missing
@@ -843,34 +865,36 @@ impl Tags {
     }
 }
 
-/// Downloaded materials and the user's own, joined to their collection names, in catalog order.
-/// CLIP STUDIO's installed defaults (`.:Install:…`, `.:Install2:…`) are left out: most keep only a
-/// preview or a differently named file locally.
+/// Downloaded materials, the user's own and those installed with PAINT, joined to their
+/// collection names, in catalog order.
 fn catalog_entries(modifiers: &[Row], meta: &[Row], tags: &Tags, folders: &Tags, kinds: &[&str]) -> Vec<Entry> {
-    let meta_of = |id: i64| meta.iter().find(|m| int(m, "ModifierID") == id);
-    let collection = |path: &str| {
-        modifiers
-            .iter()
-            .find(|m| {
-                text(m, "Path") == path && text(m, "MaterialUuid").is_empty() && meta_of(int(m, "_PW_ID")).is_some_and(|d| text(d, "MaterialKind") == "catalog")
-            })
-            .map(|m| (text(m, "MaterialName").to_string(), tags.of(int(m, "_PW_ID"))))
-            .unwrap_or_default()
-    };
+    // Indexed, first row winning: PAINT installs over a thousand materials.
+    let mut meta_by_id = std::collections::HashMap::new();
+    for m in meta {
+        meta_by_id.entry(int(m, "ModifierID")).or_insert(m);
+    }
+    let mut collections = std::collections::HashMap::new();
+    for m in modifiers.iter().filter(|m| text(m, "MaterialUuid").is_empty()) {
+        let id = int(m, "_PW_ID");
+        if meta_by_id.get(&id).is_some_and(|d| text(d, "MaterialKind") == "catalog") {
+            collections.entry(text(m, "Path")).or_insert_with(|| (text(m, "MaterialName").to_string(), tags.of(id)));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
     let mut ordered: Vec<&Row> = modifiers.iter().collect();
     ordered.sort_by_key(|m| int(m, "_PW_ID"));
     let mut out: Vec<Entry> = Vec::new();
     for m in ordered {
-        let Some(d) = meta_of(int(m, "_PW_ID")) else { continue };
+        let Some(d) = meta_by_id.get(&int(m, "_PW_ID")) else { continue };
         let uuid = text(m, "MaterialUuid");
         let kind = text(d, "MaterialKind");
         let path = text(m, "Path");
         let local = int(m, "PathType") == 0 && path.starts_with(".:");
-        let own = local && ![".:Install:", ".:Install2:"].iter().any(|p| path.starts_with(p));
-        if !kinds.contains(&kind) || (int(d, "Downloaded") == 0 && !own) || uuid.is_empty() || out.iter().any(|e| e.uuid == uuid) {
+        let installed = INSTALLED.iter().any(|p| path.starts_with(p));
+        if !kinds.contains(&kind) || (int(d, "Downloaded") == 0 && !local) || uuid.is_empty() || !seen.insert(uuid) {
             continue;
         }
-        let (catalog, catalog_tags) = collection(path);
+        let (catalog, catalog_tags) = collections.get(path).cloned().unwrap_or_default();
         out.push(Entry {
             uuid: uuid.to_string(),
             name: text(m, "MaterialName").to_string(),
@@ -882,6 +906,7 @@ fn catalog_entries(modifiers: &[Row], meta: &[Row], tags: &Tags, folders: &Tags,
             favorite: int(d, "Favorite") != 0,
             path: path.to_string(),
             local,
+            installed,
             pending: int(d, "DownloadNotYet") != 0 || int(d, "NewDownloading") != 0,
         });
     }

@@ -437,15 +437,38 @@ fn render_the_material_palette() {
     app.ui.csp_library.root = std::env::var_os("PRISM_TEST_CSP_ROOT").map(|r| r.to_string_lossy().into_owned());
     refresh(&mut app);
     app.ui.csp_library.view = View::Grid;
-    app.ui.csp_library.folder = Some("ダウンロード:Isometric ruler and grid-1758445".into());
     app.ui.csp_library.expanded = vec!["ダウンロード".into()];
+    let _lang = crate::i18n::language_scope(crate::i18n::Lang::from_code("ko").unwrap());
+    // The first ready image and whole-figure pose go into a document.
+    let mut doc = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+    doc.session.execute("file.new", json!({"width": 1280, "height": 720})).unwrap();
+    doc.ui.csp_library = app.ui.csp_library.clone();
+    let listing = app.ui.csp_library.listing.clone().unwrap();
+    let first = |pick: &dyn Fn(&Value) -> bool| materials(&listing).find(|b| is_ready(b) && pick(b)).map(|b| b["uuid"].as_str().unwrap().to_string());
+    doc.ui.csp_library.selected = [first(&is_layer), first(&|b| is_pose(b) && !is_hand_pose(b))].into_iter().flatten().collect();
+    let picked = doc.ui.csp_library.selected.len();
+    import_selected(&mut doc);
+    assert!(!doc.ui.status_error, "{}", doc.ui.status);
+    println!("{picked} materials added, {} layers", doc.session.active().unwrap().doc.layers.len());
+    // Everything, wide and at the docked width, then one downloaded folder.
+    let mut narrow = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
+    narrow.ui.csp_library = app.ui.csp_library.clone();
+    narrow.ui.csp_library.view = View::List;
+    let mut h = harness(narrow);
+    h.run_steps(30);
+    h.render().unwrap().save(out.join("palette-docked.png")).unwrap();
     let mut h = wide(app);
     h.set_size(egui::vec2(760.0, 620.0));
     h.run_steps(30);
     h.render().unwrap().save(out.join("palette-wide.png")).unwrap();
+    let t = std::time::Instant::now();
+    h.run_steps(50);
+    println!("{} materials: {:?} a frame", materials(h.state().ui.csp_library.listing.as_ref().unwrap()).count(), t.elapsed() / 50);
+    h.state_mut().ui.csp_library.folder = Some("ダウンロード:Isometric ruler and grid-1758445".into());
+    h.run_steps(30);
+    h.render().unwrap().save(out.join("palette-folder.png")).unwrap();
 
-    // Without CLIP STUDIO, in Korean.
-    let _lang = crate::i18n::language_scope(crate::i18n::Lang::from_code("ko").unwrap());
+    // Without CLIP STUDIO.
     let mut app = PrismApp::new(prism_engine::Session::new(), crate::Services::default());
     app.ui.csp_library.error = Some("CLIP STUDIO user data folder not found; is CLIP STUDIO installed? Pass `root` to choose the folder".into());
     let mut h = harness(app);

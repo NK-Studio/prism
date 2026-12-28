@@ -431,7 +431,7 @@ fn local_library_lists_and_imports_every_ready_brush() {
 }
 
 #[test]
-fn folders_favourites_and_own_materials_are_listed_but_installed_defaults_are_not() {
+fn folders_favourites_own_and_installed_materials_are_listed() {
     let root = folder("folders");
     let modifiers = "CREATE TABLE MaterialModifier(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, MaterialName TEXT DEFAULT NULL, MaterialUuid TEXT DEFAULT NULL, PathType INTEGER DEFAULT NULL, Path TEXT DEFAULT NULL)";
     let meta = "CREATE TABLE CatalogMetaData(_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT, ModifierID INTEGER DEFAULT 0, MaterialKind TEXT DEFAULT NULL, Downloaded INTEGER DEFAULT 0, DownloadNotYet INTEGER DEFAULT 0, NewDownloading INTEGER DEFAULT 0, Favorite INTEGER DEFAULT 0)";
@@ -478,12 +478,61 @@ fn folders_favourites_and_own_materials_are_listed_but_installed_defaults_are_no
     );
     let lib = list(&root.0).unwrap();
     let names: Vec<&str> = lib.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["Ruler", "Mine"], "installed defaults are left out");
+    assert_eq!(names, ["Ruler", "Mine", "Default", "Default 2"]);
     assert_eq!(lib.layers[0].folders, ["ダウンロード:Isometric ruler and grid-1758445:Isometric ruler and grid"]);
     assert!(!lib.layers[0].favorite && lib.layers[1].favorite);
     assert_eq!(lib.layers[1].folders[0], "自作ブラシ:茂み");
     assert_eq!(lib.layers[1].folders[1].chars().count(), MAX_FOLDER_CHARS);
-    assert!(lib.layers.iter().all(|l| l.status == Status::Missing), "no files were written");
+    let status = |lib: &Library| lib.layers.iter().map(|l| l.status).collect::<Vec<_>>();
+    assert_eq!(status(&lib), [Status::Missing, Status::Missing, Status::InCloud, Status::InCloud], "no files were written");
+    // Installed materials hold their content under either name.
+    write(root.0.join(MATERIALS).join("Install/Paint001/uuid-default/data/material_0.layer"), b"x");
+    write(root.0.join(MATERIALS).join("Install2/Paint001/uuid-default2/data/material.layer"), b"x");
+    let ready = Status::Ready(CacheSource::MaterialFile);
+    assert_eq!(status(&list(&root.0).unwrap())[2..], [ready, ready]);
+    // Both are found by id and by folder: the error is about the content, not a missing file.
+    let ctl = &prism_raster::Interrupt::NONE;
+    assert!(import_layer(&root.0, "uuid-default2", ctl).unwrap_err().contains("invalid or unsupported"));
+    assert!(read_layer_file(&root.0.join(MATERIALS).join("Install2/Paint001/uuid-default2"), ctl).unwrap_err().contains("invalid or unsupported"));
+}
+
+/// Every layer material and pose with a local file, imported: prints what fails and why.
+#[test]
+#[ignore = "reads the local CLIP STUDIO user data folder (PRISM_TEST_CSP_ROOT or the default)"]
+fn local_layers_and_poses_import() {
+    let root = std::env::var_os("PRISM_TEST_CSP_ROOT").map(PathBuf::from).or_else(default_root).expect("no CLIP STUDIO user data folder");
+    let t = std::time::Instant::now();
+    let lib = list(&root).unwrap();
+    println!("list: {} layers, {} poses in {:?}", lib.layers.len(), lib.poses.len(), t.elapsed());
+    let t = std::time::Instant::now();
+    let snap = Snapshot::read(&root).unwrap();
+    println!("catalog alone: {:?}", t.elapsed());
+    let t = std::time::Instant::now();
+    let hands = snap.pose_entries.iter().filter_map(|e| hand_side(&read_limited(&snap.pose_file(e)?, GRADIENT_LIMIT).ok()?)).count();
+    println!("hand peek alone: {:?} ({hands} hands)", t.elapsed());
+    let ctl = &prism_raster::Interrupt::NONE;
+    let run = |entries: &[Entry], f: &dyn Fn(&Entry) -> Option<Result<usize>>| {
+        let results: Vec<(String, Result<usize>)> = entries.iter().filter_map(|e| f(e).map(|r| (e.name.clone(), r))).collect();
+        let mut reasons = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for (name, r) in &results {
+            let key = match r {
+                Ok(0) => "ok, but empty".to_string(),
+                Ok(_) => "ok".to_string(),
+                Err(e) => e.rsplit(": ").next().unwrap_or(e).to_string(),
+            };
+            reasons.entry(key).or_default().push(name.clone());
+        }
+        for (reason, names) in reasons {
+            println!("{:5} {reason}  e.g. {:?}", names.len(), names.iter().take(4).collect::<Vec<_>>());
+        }
+    };
+    println!("layers");
+    run(&snap.layer_entries, &|e| snap.layer_file(e).map(|p| read_layer_file(&p, ctl).map(|(m, _)| m.layers.len())));
+    println!("poses");
+    run(&snap.pose_entries, &|e| {
+        snap.pose_file(e)
+            .map(|p| read_limited(&p, GRADIENT_LIMIT).and_then(|b| crate::sut::pose::read_any(&b, &e.name, ctl).map(|_| 1).map_err(|e| e.to_string())))
+    });
 }
 
 #[test]

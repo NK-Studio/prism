@@ -269,9 +269,10 @@ As built (phase 2):
   when no document is open). Since 2026-10-22 it works like PAINT's Material palette: the folder
   tree comes from the catalog's `FolderTag` / `TableFolderTagElementMap` (colon paths, Japanese
   system roots translated, a download pack's `-<content id>` hidden), favourites from
-  `CatalogMetaData.Favorite`, the user's own materials (`Downloaded = 0`, not `.:Install:` or `.:Install2:`) are
-  listed, and a material dragged onto a canvas is used there (`layer.cspMaterial.import` takes
-  `at`). Installed defaults keep only metadata and previews locally and are not listed.
+  `CatalogMetaData.Favorite`, the user's own materials (`Downloaded = 0`) are listed, and a material dragged onto a canvas is used there (`layer.cspMaterial.import` takes
+  `at`). Since 2026-12-29 the materials installed with PAINT (`.:Install:`, `.:Install2:`) are
+  listed too: most hold their content as `data/material.layer` or `data/material.pose` instead of
+  `material_0.*`, and those not fetched yet (preview only) are `inCloud`.
 
 The original design follows.
 

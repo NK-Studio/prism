@@ -698,6 +698,7 @@ fn status_label(status: &str) -> &'static str {
         "ready" => tl!("Ready"),
         "downloading" => tl!("Downloading"),
         "noCache" => tl!("Not prepared"),
+        "inCloud" => tl!("Not downloaded"),
         _ => tl!("Unavailable"),
     }
 }

@@ -53,6 +53,8 @@ listed. Each row says whether it is ready:
 - **Downloading**: the catalog still marks the download as pending.
 - **Not prepared**: neither a local `.tool` file nor a sub-tool cache was found. Finish the
   download in CLIP STUDIO, then Refresh.
+- **Not downloaded**: a material that comes with CLIP STUDIO PAINT and is still in the cloud.
+  Download it in CLIP STUDIO's Manage materials, then Refresh.
 - **Unavailable**: the material is not in the local material folder.
 
 Everything is read from the local CLIP STUDIO user data folder (`%APPDATA%\CELSYSUserData\CELSYS`
