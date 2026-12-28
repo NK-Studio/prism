@@ -148,6 +148,21 @@ fn coverage(img: &Image, ppp: f32, a: Pos2, b: Pos2, test: impl Fn(u8) -> bool) 
     hits as f32 / n.max(1) as f32
 }
 
+/// The most each measurement of `measure` reaches over a full march of the ants, the button held
+/// still. In one frame the share of contrasting pixels depends on where the dashes stand, which
+/// follows the clock: a short arc went from 0.4 down to 0.08.
+fn marching<const N: usize>(h: &mut Harness, measure: impl Fn(&Image) -> [f32; N]) -> [f32; N] {
+    let mut most = [0.0f32; N];
+    for _ in 0..8 {
+        h.step();
+        let img = render(h);
+        for (m, v) in most.iter_mut().zip(measure(&img)) {
+            *m = m.max(v);
+        }
+    }
+    most
+}
+
 /// Ink that contrasts with `background`: dark on white, light on black.
 fn ink(background: &str) -> impl Fn(u8) -> bool {
     let white = background == "white";
@@ -172,8 +187,8 @@ fn marquee_previews_show_while_dragging_on_white_and_black_at_1x_and_2x() {
                 let (a, b) = ([100.0, 80.0], [300.0, 220.0]);
                 let before = render(&mut h);
                 drag_to(&mut h, a, b);
-                let img = render(&mut h);
                 if tool == "rectMarquee" {
+                    let img = render(&mut h);
                     for (i, (p, q)) in edges(&h, a, b).into_iter().enumerate() {
                         let was = coverage(&before, ppp, p, q, ink(bg));
                         let now = coverage(&img, ppp, p, q, ink(bg));
@@ -184,10 +199,12 @@ fn marquee_previews_show_while_dragging_on_white_and_black_at_1x_and_2x() {
                     // The ellipse touches its box at the edge midpoints: check short arcs there.
                     let c = screen(&h, 200.0, 150.0);
                     let (rx, ry) = (100.0, 70.0);
-                    for (dx, dy) in [(0.0, -ry), (rx, 0.0), (0.0, ry), (-rx, 0.0)] {
-                        let m = c + egui::vec2(dx, dy);
+                    let arcs = [(0.0, -ry), (rx, 0.0), (0.0, ry), (-rx, 0.0)].map(|(dx, dy)| {
                         let along = if dx == 0.0 { egui::vec2(14.0, 0.0) } else { egui::vec2(0.0, 14.0) };
-                        let now = coverage(&img, ppp, m - along, m + along, ink(bg));
+                        (c + egui::vec2(dx, dy), along)
+                    });
+                    let shown = marching(&mut h, |img| arcs.map(|(m, along)| coverage(img, ppp, m - along, m + along, ink(bg))));
+                    for ((m, _), now) in arcs.into_iter().zip(shown) {
                         assert!(now > 0.3, "{tool} on {bg} @{ppp}x at {m:?}: {now:.2} contrasting");
                     }
                 }
