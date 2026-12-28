@@ -559,7 +559,8 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// Only the Unix stand-in test writes PNGs.
+#[cfg(all(test, unix))]
 mod png_like {
     /// A minimal 8-bit RGBA PNG writer for the stand-in's result (stored deflate blocks).
     pub fn encode(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {

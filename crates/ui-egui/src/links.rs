@@ -54,6 +54,7 @@ mod tests {
     #[test]
     fn home_screen_names_prism_without_community_promotions() {
         use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable;
         fn collect(shape: &egui::Shape, text: &mut Vec<String>) {
             match shape {
                 egui::Shape::Text(s) => text.push(s.galley.text().to_string()),
@@ -79,7 +80,8 @@ mod tests {
         h.output().shapes.iter().for_each(|s| collect(&s.shape, &mut text));
         // The studio is credited in About (dialogs.rs); Home dropped its "NK Studio" line when it
         // took Photoshop's layout.
-        assert!(text.iter().any(|s| s == "Prism"));
+        // The bar names the app: its name in text, or the labelled logo on Windows.
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::Label, "Prism").is_some());
         for retired in ["Discord", "ArtCraft", "PhotoCraft", "open source", "Prism website", "GitHub"] {
             assert!(!text.iter().any(|s| s.contains(retired)), "{retired}: {text:?}");
         }

@@ -659,11 +659,16 @@ fn a_dragged_window_follows_the_os_pointer() {
         ctx.data_mut(|d| d.insert_temp(drag_key(), drag(automated)));
         let mut raw = egui::RawInput { viewport_id: viewport(Some(1)), ..Default::default() };
         raw.viewports.insert(raw.viewport_id, Default::default());
-        let mut out = ctx.run_ui(raw, |ui| move_window(ui.ctx(), 1, screen));
+        // Read inside the frame: outside it the context answers for the main window.
+        let mut scale = 0.0;
+        let mut out = ctx.run_ui(raw, |ui| {
+            move_window(ui.ctx(), 1, screen);
+            scale = desktop_scale(ui.ctx());
+        });
         out.textures_delta.clear();
         out.viewport_output
             .get(&viewport(Some(1)))
-            .and_then(|v| v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p * desktop_scale(&ctx)) } else { None }))
+            .and_then(|v| v.commands.iter().find_map(|c| if let egui::ViewportCommand::OuterPosition(p) = c { Some(*p * scale) } else { None }))
     };
     // The OS pointer 60 right and 30 down of the grab: the window moves by exactly that.
     assert_eq!(moved_to(false, Some(egui::pos2(160.0, 50.0))), Some(egui::pos2(460.0, 330.0)));
