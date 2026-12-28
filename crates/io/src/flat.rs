@@ -105,12 +105,12 @@ pub(crate) fn image_to_document(name: &str, img: &Image) -> Result<ImportResult,
         }
     }
     s.prune();
-    let mut bg = Layer::new("Background", LayerContent::Raster(s));
-    if !img.layout().has_alpha() {
-        bg.locks.transparency = true;
-        bg.locks.position = true;
-    }
-    doc.layers.push(bg);
+    // Photoshop's Background is opaque: an image with transparency opens as an ordinary layer.
+    let opaque = !img.layout().has_alpha();
+    let mut layer = Layer::new(if opaque { "Background" } else { "Layer 1" }, LayerContent::Raster(s));
+    layer.locks.transparency = opaque;
+    layer.locks.position = opaque;
+    doc.layers.push(layer);
     doc.icc_profile = img.icc.clone().map(Arc::new);
     doc.metadata.exif = img.meta.exif.clone().map(Arc::new);
     doc.metadata.xmp = img.meta.xmp.clone();
@@ -587,5 +587,19 @@ mod cmyk_band_tests {
         let first = out.data().get(..4).unwrap().to_vec();
         assert!(out.data().chunks(4).all(|p| p == first.as_slice()), "{:?}", out.data());
         assert_eq!(first[3], 255);
+    }
+
+    /// Only an opaque image opens as the locked Background: one with transparency is "Layer 1", as in
+    /// Photoshop 2026, not an unlocked layer that is called Background.
+    #[test]
+    fn an_image_with_alpha_opens_as_an_ordinary_layer() {
+        for (layout, name, locked) in
+            [(ChannelLayout::Rgba, "Layer 1", false), (ChannelLayout::GrayA, "Layer 1", false), (ChannelLayout::Rgb, "Background", true)]
+        {
+            let img = Image::from_raw(2, 2, layout, CSample::U8, vec![128; 4 * layout.channels()]).unwrap();
+            let doc = image_to_document("a", &img).unwrap().document;
+            let l = doc.layers.first().unwrap();
+            assert_eq!((l.name.as_str(), l.locks.transparency, l.locks.position), (name, locked, locked), "{layout:?}");
+        }
     }
 }
