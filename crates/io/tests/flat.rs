@@ -294,6 +294,30 @@ fn transparency_is_composited_over_white_for_formats_without_alpha() {
     assert!(!r.warnings.iter().any(|w| w.contains("composited")), "{:?}", r.warnings);
 }
 
+/// A chosen matte is what transparency is flattened over, in the document's own colours, and the
+/// white-matte warning goes away. Hostile numbers fall back to a valid colour.
+#[test]
+fn a_chosen_matte_replaces_white() {
+    let red = Some([1.0, 0.0, 0.0]);
+    let export_with = |d: &prism_doc::Document, matte| {
+        let r = export(d, "a.jpg", &ExportOptions { matte, ..Default::default() }).unwrap();
+        assert!(!r.warnings.iter().any(|w| w.contains("composited")), "{:?}", r.warnings);
+        column_pixels(&import("a.jpg", &r.bytes).unwrap().document, 2)
+    };
+    for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
+        let d = columns(ColorMode::Rgb, depth, &[&[0.0, 0.0, 0.0, 0.0], &[0.0, 0.0, 1.0, 1.0]]);
+        assert_colors(&export_with(&d, red), &[vec![1.0, 0.0, 0.0], vec![0.0, 0.0, 1.0]], 0.04, &format!("{depth:?}"));
+    }
+    let gray = columns(ColorMode::Grayscale, SampleType::U8, &[&[1.0, 0.0], &[1.0, 1.0]]);
+    assert_colors(&export_with(&gray, Some([0.0; 3])), &[vec![0.0], vec![1.0]], 0.04, "gray over black");
+    let cmyk = columns(ColorMode::Cmyk, SampleType::U8, &[&[0.0, 0.0, 0.0, 0.0, 0.0], &[0.0, 0.0, 0.0, 0.0, 1.0]]);
+    let got = export_with(&cmyk, red);
+    assert!(got[0][0] < 0.3 && got[0][1] > 0.7 && got[0][2] > 0.6, "red ink: {:?}", got[0]);
+    assert!(got[1].iter().take(4).all(|v| *v < 0.04), "paper stays: {:?}", got[1]);
+    let d = columns(ColorMode::Rgb, SampleType::U8, &[&[0.0, 0.0, 0.0, 0.0], &[0.0, 0.0, 0.0, 1.0]]);
+    assert_colors(&export_with(&d, Some([f32::NAN, 9.0, -4.0]))[..1], &[vec![1.0, 1.0, 0.0]], 0.04, "hostile");
+}
+
 /// Formats that can't embed a profile get sRGB values (what an untagged file means), converted
 /// through the colour engine, instead of values that only mean something under the dropped profile.
 #[test]

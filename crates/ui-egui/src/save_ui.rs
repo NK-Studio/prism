@@ -255,6 +255,7 @@ fn settings(f: &Map<String, Value>) -> crate::ExportSettings {
         },
         jpeg_chroma_444: format == "jpg" && chroma,
         embed_icc: b(f, "icc", true),
+        ..Default::default()
     }
 }
 
@@ -393,17 +394,17 @@ fn warning(app: &PrismApp, f: &Map<String, Value>) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join(" "))
 }
 
-/// Estimated file size from a small proxy encode, cached until the document or options change.
-fn estimate(app: &PrismApp, ui: &egui::Ui, f: &Map<String, Value>) -> Option<u64> {
+/// "Estimated size …" from a small proxy encode, cached until the document or options change.
+pub(crate) fn estimated_size(app: &PrismApp, ui: &egui::Ui, format: &str, settings: &crate::ExportSettings) -> Option<String> {
     use std::hash::{Hash, Hasher};
     let st = app.session.active()?;
     let export = app.services.export.as_ref()?;
-    let format = s(f, "format", "psd");
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (st.doc.id.0, st.revision, format, serde_json::to_string(&settings_key(f)).unwrap_or_default()).hash(&mut h);
+    (st.doc.id.0, st.revision, format, format!("{settings:?}")).hash(&mut h);
     let key = egui::Id::new(("save-estimate", h.finish()));
+    let text = |bytes: u64| crate::i18n::fmt(tl!("Estimated size {size}"), &[("size", &size_text(bytes))]);
     if let Some(v) = ui.data(|d| d.get_temp::<Option<u64>>(key)) {
-        return v;
+        return v.map(text);
     }
     let doc = &st.doc;
     let long = doc.size.width.max(doc.size.height).max(1) as f64;
@@ -416,13 +417,19 @@ fn estimate(app: &PrismApp, ui: &egui::Ui, f: &Map<String, Value>) -> Option<u64
         s.execute("image.imageSize", json!({"width": w, "height": h, "resample": "bilinear"})).ok()?;
         proxy = (*s.active()?.doc).clone();
     }
-    let value = export(&proxy, &format!("estimate.{format}"), &settings(f)).ok().map(|(bytes, _)| {
+    let value = export(&proxy, &format!("estimate.{format}"), settings).ok().map(|(bytes, _)| {
         let full = doc.size.width as f64 * doc.size.height as f64;
         let small = (proxy.size.width as f64 * proxy.size.height as f64).max(1.0);
         (bytes.len() as f64 * full / small) as u64
     });
     ui.data_mut(|d| d.insert_temp(key, value));
-    value
+    value.map(text)
+}
+
+/// Whether this save goes on to JPEG Options, which has the JPEG's settings: one JPEG of the
+/// whole document (per layer, the window's own choices apply to every file).
+fn asks_jpeg_options(f: &Map<String, Value>) -> bool {
+    s(f, "format", "psd") == "jpg" && !b(f, "perLayer", false)
 }
 
 fn settings_key(f: &Map<String, Value>) -> Map<String, Value> {
@@ -809,12 +816,8 @@ pub fn body(app: &mut PrismApp, ui: &mut egui::Ui, f: &mut Map<String, Value>) {
     let mut advanced = b(f, "advanced", app.ui.save.advanced);
     let was = advanced;
     // The size of the file this saves goes in the button row (`footer`); per layer, the warning
-    // line counts the files instead.
-    let size = if b(f, "perLayer", false) {
-        None
-    } else {
-        estimate(app, ui, f).map(|bytes| crate::i18n::fmt(tl!("Estimated size {size}"), &[("size", &size_text(bytes))]))
-    };
+    // line counts the files instead, and JPEG Options shows a JPEG's.
+    let size = if b(f, "perLayer", false) || asks_jpeg_options(f) { None } else { estimated_size(app, ui, s(f, "format", "psd"), &settings(f)) };
     ui.data_mut(|d| d.insert_temp(footer_key(), size));
     fold(ui, &t, &mut advanced, tl!("Advanced"));
     if advanced != was {
@@ -846,6 +849,7 @@ fn advanced_body(app: &PrismApp, ui: &mut egui::Ui, t: &Tokens, f: &mut Map<Stri
                 });
                 note(ui, t, tl!("PNG is lossless: the image looks the same. Only the size and saving time change."));
             }
+            "jpg" if asks_jpeg_options(f) => note(ui, t, tl!("JPEG Options asks for the quality next.")),
             "jpg" | "webp" => {
                 ui.horizontal(|ui| {
                     label(ui, t, tl!("Quality"));
@@ -895,7 +899,7 @@ fn advanced_body(app: &PrismApp, ui: &mut egui::Ui, t: &Tokens, f: &mut Map<Stri
             crate::widgets::hairline(ui);
             per_layer_options(app, ui, t, f);
         }
-        if matches!(format.as_str(), "png" | "jpg" | "webp") {
+        if matches!(format.as_str(), "png" | "jpg" | "webp") && !asks_jpeg_options(f) {
             ui.horizontal(|ui| {
                 ui.add_space(column(ui));
                 fold(ui, t, &mut direct, tl!("Direct settings"));
@@ -1040,6 +1044,9 @@ pub fn confirm(app: &mut PrismApp, f: &Map<String, Value>) -> Result<Value, Stri
     validate(f)?;
     remember(app, f);
     let format = s(f, "format", "psd").to_string();
+    if asks_jpeg_options(f) {
+        return crate::jpeg_options_ui::open(app, &target(f), b(f, "icc", true), b(f, "metadata", true));
+    }
     let result = if b(f, "perLayer", false) {
         let quality = QUALITY.iter().find(|q| q.0 == s(f, "quality", "high"));
         let mut p = json!({

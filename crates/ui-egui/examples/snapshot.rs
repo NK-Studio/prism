@@ -112,6 +112,9 @@ fn main() {
             if let Some(q) = settings.jpeg_quality {
                 opts.encode.jpeg_quality = q;
             }
+            opts.encode.jpeg_chroma_subsampling = !settings.jpeg_chroma_444;
+            opts.encode.jpeg_format = settings.jpeg_format;
+            opts.matte = settings.matte;
             opts.encode.webp_lossless = settings.webp_lossless;
             if let Some(q) = settings.webp_quality {
                 opts.encode.webp_quality = q;

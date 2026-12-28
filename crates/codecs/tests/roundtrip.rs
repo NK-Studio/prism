@@ -225,6 +225,36 @@ fn jpeg_444_beats_420_on_chroma_detail() {
     assert!(psnr(&img, &decode(&a).unwrap()) > psnr(&img, &decode(&b).unwrap()));
 }
 
+/// Every JPEG format option, with and without subsampled colour, in every layout JPEG holds: the
+/// frame marker says what was written, and the pixels are those of the plain baseline file
+/// (jpeg-encoder 0.6 corrupts optimized 4:2:0 baseline, so that pair must not reach it).
+#[test]
+fn jpeg_format_options_keep_the_pixels() {
+    for layout in [ChannelLayout::Rgb, ChannelLayout::Gray, ChannelLayout::Cmyk] {
+        let img = synth(67, 45, layout, SampleType::U8, 3, 0.5);
+        for subsampled in [true, false] {
+            let write = |jpeg_format| {
+                let opts = EncodeOptions { jpeg_format, jpeg_chroma_subsampling: subsampled, jpeg_quality: 80, ..Default::default() };
+                encode(&img, Format::Jpeg, &opts).unwrap()
+            };
+            let plain = write(JpegFormat::Baseline);
+            let progressive = |b: &[u8]| b.windows(2).any(|w| w == [0xff, 0xc2]);
+            assert!(!progressive(&plain));
+            let want = decode(&plain).unwrap();
+            for format in
+                [JpegFormat::Optimized, JpegFormat::Progressive(0), JpegFormat::Progressive(3), JpegFormat::Progressive(5), JpegFormat::Progressive(255)]
+            {
+                let bytes = write(format);
+                let what = format!("{layout:?} subsampled={subsampled} {format:?}");
+                assert_eq!(progressive(&bytes), matches!(format, JpegFormat::Progressive(_)), "{what}");
+                let back = decode(&bytes).unwrap();
+                let worst = back.data().iter().zip(want.data()).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+                assert!(worst <= 1, "{what}: off by {worst}");
+            }
+        }
+    }
+}
+
 #[test]
 fn webp_lossy_request_is_a_lossy_file() {
     let img = test_image(ChannelLayout::Rgb, SampleType::U8);

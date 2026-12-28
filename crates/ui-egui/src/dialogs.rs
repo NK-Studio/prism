@@ -483,6 +483,7 @@ fn show_one(app: &mut PrismApp, ctx: &egui::Context, d: &Dialog, own_window: boo
                 DialogKind::Command if crate::variables_ui::owns(&fields) => crate::variables_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::file_ui::owns(&fields) => crate::file_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::save_ui::owns(&fields) => crate::save_ui::body(app, ui, &mut fields),
+                DialogKind::Command if crate::jpeg_options_ui::owns(&fields) => crate::jpeg_options_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::first_run_ui::owns(&fields) => crate::first_run_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::update_ui::owns(&fields) => crate::update_ui::body(app, ui, &mut fields),
                 DialogKind::Command if crate::color_picker_ui::owns(&fields) => {
@@ -811,6 +812,7 @@ fn confirm_inner(app: &mut PrismApp, id: u64) -> Result<Value, String> {
         DialogKind::Command if crate::variables_ui::owns(&d.fields) => crate::variables_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::file_ui::owns(&d.fields) => crate::file_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::save_ui::owns(&d.fields) => crate::save_ui::confirm(app, &d.fields),
+        DialogKind::Command if crate::jpeg_options_ui::owns(&d.fields) => crate::jpeg_options_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::first_run_ui::owns(&d.fields) => crate::first_run_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::update_ui::owns(&d.fields) => crate::update_ui::confirm(app, &d.fields),
         DialogKind::Command if crate::color_picker_ui::owns(&d.fields) => crate::color_picker_ui::confirm(app, &d.fields),

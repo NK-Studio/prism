@@ -188,13 +188,19 @@ pub(crate) struct SaveOpts {
     pub png_compression: Option<prism_codecs::PngCompression>,
     /// JPEG 4:4:4 (full-resolution colour) instead of 4:2:0.
     pub chroma444: bool,
+    /// JPEG Format Options.
+    pub jpeg_format: prism_codecs::JpegFormat,
+    /// What transparency is flattened over in a format without it (sRGB; white by default).
+    pub matte: Option<[f32; 3]>,
     /// TIFF: keep the layers. Off unless a command's params ask (`"tiffLayers": true`).
     pub tiff_layers: bool,
 }
 
 impl SaveOpts {
     /// `quality`, `jpegQuality`, `webpQuality`, `pngCompression`, `chroma444` and `tiffLayers`
-    /// from a command's params (out-of-range numbers are clamped, unknown names ignored).
+    /// from a command's params (out-of-range numbers are clamped, unknown names ignored), and
+    /// the rest of JPEG Options: `matte`, `formatOption` and `scans`. As in that dialog, a
+    /// `quality` of 7 or more keeps full-resolution colour unless `chroma444` says otherwise.
     pub(crate) fn from_params(p: &Value) -> Self {
         let percent = |k: &str| f64_param(p, k).map(|q| q.clamp(1.0, 100.0).round() as u8);
         let png_compression = match p.get("pngCompression").and_then(Value::as_str) {
@@ -203,12 +209,20 @@ impl SaveOpts {
             Some("best") => Some(prism_codecs::PngCompression::Best),
             _ => None,
         };
+        let jpeg_format = match p.get("formatOption").and_then(Value::as_str) {
+            Some("optimized") => prism_codecs::JpegFormat::Optimized,
+            Some("progressive") => prism_codecs::JpegFormat::Progressive(f64_param(p, "scans").unwrap_or(3.0).clamp(3.0, 5.0).round() as u8),
+            _ => prism_codecs::JpegFormat::Baseline,
+        };
+        let full_color = p.get("jpegQuality").is_none() && f64_param(p, "quality").is_some_and(jpeg_full_color);
         SaveOpts {
             quality: f64_param(p, "quality"),
             jpeg_quality: percent("jpegQuality"),
             webp_quality: percent("webpQuality"),
             png_compression,
-            chroma444: p.get("chroma444").and_then(Value::as_bool).unwrap_or(false),
+            chroma444: p.get("chroma444").and_then(Value::as_bool).unwrap_or(full_color),
+            jpeg_format,
+            matte: p.get("matte").and_then(Value::as_str).and_then(matte_color),
             tiff_layers: p.get("tiffLayers").and_then(Value::as_bool).unwrap_or(false),
         }
     }
@@ -225,12 +239,37 @@ impl From<Option<f64>> for SaveOpts {
     }
 }
 
+/// Photoshop's 0–12 JPEG quality as the encoder's 1–100.
+pub fn jpeg_encoder_quality(quality: f64) -> u8 {
+    let q = if quality.is_finite() { quality.clamp(0.0, 12.0) } else { 12.0 };
+    (q / 12.0 * 99.0 + 1.0).round() as u8
+}
+
+/// Whether a 0–12 JPEG quality keeps the colour at full resolution (4:4:4), as Photoshop's
+/// upper half of the scale does.
+pub fn jpeg_full_color(quality: f64) -> bool {
+    quality >= 7.0
+}
+
+/// JPEG Options' matte colours by name, or `#rrggbb`.
+pub fn matte_color(name: &str) -> Option<[f32; 3]> {
+    let hex = match name {
+        "white" => "#ffffff",
+        "black" => "#000000",
+        "gray" => "#808080",
+        "netscape" => "#c0c0c0",
+        other => other,
+    };
+    crate::prefs::parse_hex(hex).map(|c| c.map(|v| f32::from(v) / 255.0))
+}
+
 /// Encodes `doc` for `path`'s extension.
 pub(crate) fn encode(doc: &Document, path: &str, save: impl Into<SaveOpts>) -> Result<(Vec<u8>, Vec<String>)> {
     let save = save.into();
-    let mut opts = prism_io::ExportOptions { tiff_layers: save.tiff_layers, ..Default::default() };
+    let mut opts = prism_io::ExportOptions { tiff_layers: save.tiff_layers, matte: save.matte, ..Default::default() };
+    opts.encode.jpeg_format = save.jpeg_format;
     if let Some(q) = save.quality {
-        let q = (q.clamp(0.0, 12.0) / 12.0 * 99.0 + 1.0).round() as u8;
+        let q = jpeg_encoder_quality(q);
         opts.encode.jpeg_quality = q;
         // A quality on a WebP save asks for the lossy encoder; the default WebP stays lossless.
         opts.encode.webp_quality = q;
@@ -1256,7 +1295,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save a Copy…",
             &["File"],
             Some("Cmd+Alt+S"),
-            r##"{"path":str (format from the extension),"quality":0..12? (JPEG),"layers":bool=true,"tiffLayers":bool=false (TIFF: keep the layers; flat by default)}"##,
+            r##"{"path":str (format from the extension),"quality":0..12? (JPEG; 7 and up keep full-resolution colour),"chroma444":bool?,"formatOption":"baseline|optimized|progressive"="baseline","scans":3..5=3 (progressive),"matte":"white|black|gray|netscape|#rrggbb"="white" (JPEG: under transparency),"layers":bool=true,"tiffLayers":bool=false (TIFF: keep the layers; flat by default)}"##,
             native_doc,
             save_a_copy
         ),

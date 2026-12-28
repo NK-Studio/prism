@@ -11,7 +11,7 @@ use crate::Format;
 use crate::error::CodecError;
 use crate::fidelity::Plan;
 use crate::image::{ChannelLayout, DecodeWarning, Image, Metadata, SampleType};
-use crate::options::{EncodeOptions, Limits};
+use crate::options::{EncodeOptions, JpegFormat, Limits};
 use crate::orientation::{upright_exif, upright_xmp};
 
 const F: Format = Format::Jpeg;
@@ -240,6 +240,16 @@ pub(crate) fn encode(src: &Image, plan: Plan, opts: &EncodeOptions) -> Result<Ve
         jpeg_encoder::SamplingFactor::R_4_4_4
     };
     enc.set_sampling_factor(sampling);
+    match opts.jpeg_format {
+        JpegFormat::Baseline => {}
+        // jpeg-encoder 0.6 writes corrupt baseline scans when optimised Huffman tables meet 4:2:0
+        // (see `web::encode_jpeg_rgb8`); progressive output is fine.
+        JpegFormat::Optimized => enc.set_optimized_huffman_tables(matches!(sampling, jpeg_encoder::SamplingFactor::R_4_4_4)),
+        JpegFormat::Progressive(scans) => {
+            enc.set_progressive_scans(scans.clamp(3, 5));
+            enc.set_optimized_huffman_tables(true);
+        }
+    }
     let e = |e: jpeg_encoder::EncodingError| CodecError::encode(F, e);
     if opts.embed_metadata {
         if let Some((x, y)) = img.meta.dpi

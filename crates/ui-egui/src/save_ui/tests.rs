@@ -68,11 +68,11 @@ fn an_image_is_written_beside_the_document_without_rebinding_it() {
     let ctx = egui::Context::default();
     crate::menus::invoke(&mut app, &ctx, "file.saveAs", json!({})).unwrap();
     let (id, _) = save_dialog(&app);
-    set(&mut app, id, json!({"dir": "/work", "name": "logo", "format": "jpg", "quality": "web"}));
+    set(&mut app, id, json!({"dir": "/work", "name": "logo", "format": "webp", "quality": "web"}));
     crate::dialogs::confirm(&mut app, id).unwrap();
     let (path, settings) = saves(&written).last().cloned().unwrap();
-    assert_eq!(path, "/work/logo.jpg");
-    assert_eq!((settings.jpeg_quality, settings.jpeg_chroma_444), (Some(75), false));
+    assert_eq!(path, "/work/logo.webp");
+    assert_eq!(settings.webp_quality, Some(QUALITY.iter().find(|q| q.0 == "web").unwrap().3));
     let st = app.session.active().unwrap();
     assert!(st.path.is_none(), "the next ⌘S still asks for the original");
     assert_ne!(st.saved_revision, st.revision, "still unsaved");
@@ -80,7 +80,7 @@ fn an_image_is_written_beside_the_document_without_rebinding_it() {
     assert_eq!(app.ui.save.recent_dirs.first().map(String::as_str), Some("/work"));
     crate::menus::invoke(&mut app, &ctx, "file.saveACopy", json!({})).unwrap();
     let (_, f) = save_dialog(&app);
-    assert_eq!((s(&f, "format", ""), s(&f, "quality", ""), s(&f, "dir", "")), ("jpg", "web", "/work"));
+    assert_eq!((s(&f, "format", ""), s(&f, "quality", ""), s(&f, "dir", "")), ("webp", "web", "/work"));
 }
 
 #[test]
@@ -312,7 +312,10 @@ fn other_location_saves_over_the_picked_file() {
     );
     let (_, f) = save_dialog(&app);
     assert_eq!((s(&f, "dir", ""), s(&f, "name", ""), s(&f, "format", "")), ("/work/old", "photo", "jpg"));
-    crate::dialogs::confirm(&mut app, id).unwrap();
+    // A JPEG asks for its options first.
+    let options = crate::dialogs::confirm(&mut app, id).unwrap()["dialog"].as_u64().unwrap();
+    assert!(saves(&written).is_empty());
+    crate::dialogs::confirm(&mut app, options).unwrap();
     assert_eq!(saves(&written).last().unwrap().0, "/work/old/photo.jpeg");
 }
 

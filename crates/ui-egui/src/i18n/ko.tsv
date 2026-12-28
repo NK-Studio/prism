@@ -2943,6 +2943,14 @@ fontWeight	Italic	기울임
 	Folder	폴더
 	Full color resolution (4:4:4)	색 해상도 유지 (4:4:4)
 	Groups	그룹
+	Image Options	이미지 옵션
+	JPEG Options	JPEG 옵션
+	Format Options	형식 옵션
+	Netscape Gray	Netscape 회색
+	Baseline ("Standard")	기본("표준")
+	Baseline Optimized	최적화된 기본
+	Scans	스캔
+	JPEG Options asks for the quality next.	품질은 다음에 나오는 JPEG 옵션 창에서 정합니다.
 	Hard to tell from the original	원본과 구분 어려움
 	Icon	아이콘
 	Image (merged into one)	이미지 (한 장으로 합쳐짐)

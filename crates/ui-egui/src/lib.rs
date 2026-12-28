@@ -97,6 +97,7 @@ mod icon_data;
 pub mod icons;
 mod invert_overlay;
 pub mod jobs_ui;
+pub mod jpeg_options_ui;
 pub mod lasso_ui;
 pub mod layer_menu_ui;
 pub mod layer_pick_ui;
@@ -232,6 +233,10 @@ pub struct ExportSettings {
     pub png_compression: Option<prism_codecs::PngCompression>,
     /// JPEG 4:4:4 (full-resolution colour) instead of 4:2:0.
     pub jpeg_chroma_444: bool,
+    /// JPEG: baseline, optimized or progressive.
+    pub jpeg_format: prism_codecs::JpegFormat,
+    /// The sRGB colour transparency is flattened over in a format without it (None = white).
+    pub matte: Option<[f32; 3]>,
     /// Embed the ICC profile where the format holds one.
     pub embed_icc: bool,
 }
@@ -246,6 +251,8 @@ impl Default for ExportSettings {
             xmp_all: true,
             png_compression: None,
             jpeg_chroma_444: false,
+            jpeg_format: Default::default(),
+            matte: None,
             embed_icc: true,
         }
     }

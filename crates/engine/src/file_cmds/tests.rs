@@ -364,6 +364,32 @@ fn exact_quality_and_png_effort_reach_the_encoder() {
     assert_eq!(SaveOpts::from_params(&json!({"pngCompression": "weird"})).png_compression, None);
 }
 
+/// JPEG Options as params: the file has the matte, the scan format and the colour resolution asked
+/// for, and wrong types and unknown names fall back instead of failing.
+#[test]
+fn jpeg_options_reach_the_file() {
+    let dir = tmp("jpeg-options");
+    let mut s = session(32, 32, 8);
+    s.execute("file.new", json!({"width": 32, "height": 32, "background": "transparent"})).unwrap();
+    let path = join(&dir, "a.jpg");
+    s.execute("file.saveACopy", json!({"path": path, "quality": 12, "matte": "#ff0000", "formatOption": "progressive", "scans": 4})).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.windows(2).any(|w| w == [0xff, 0xc2]), "a progressive frame");
+    let img = prism_codecs::decode(&bytes).unwrap();
+    assert!(matches!(img.data(), [r, g, b, ..] if *r > 245 && *g < 10 && *b < 10), "{:?}", img.data().get(..3));
+
+    let of = |p: Value| SaveOpts::from_params(&p);
+    assert!(of(json!({"quality": 7})).chroma444 && !of(json!({"quality": 6})).chroma444);
+    assert!(!of(json!({"quality": 12, "chroma444": false})).chroma444, "said so");
+    assert!(!of(json!({"quality": 12, "jpegQuality": 50})).chroma444, "the exact quality wins");
+    assert_eq!(of(json!({"formatOption": "progressive", "scans": 1e300})).jpeg_format, prism_codecs::JpegFormat::Progressive(5));
+    for odd in [json!({"matte": "plaid", "formatOption": 7}), json!({"matte": [], "scans": "x"}), json!({"matte": "#é1234"})] {
+        let o = of(odd.clone());
+        assert_eq!((o.matte, o.jpeg_format), (None, prism_codecs::JpegFormat::Baseline), "{odd}");
+    }
+    assert_eq!((jpeg_encoder_quality(0.0), jpeg_encoder_quality(12.0), jpeg_encoder_quality(f64::NAN)), (1, 100, 100));
+}
+
 #[test]
 fn load_files_into_stack_and_image_processor_and_batch() {
     let dir = tmp("batch");

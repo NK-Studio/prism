@@ -155,11 +155,14 @@ pub struct ExportOptions {
     /// PSD/PSB always keep XMP; `.prism` keeps both. Everything by default, as Save As does;
     /// Export As offers None.
     pub xmp: XmpEmbed,
+    /// The colour (sRGB, 0..1) transparency is flattened over for formats without it. `None`:
+    /// white, with a warning that it happened.
+    pub matte: Option<[f32; 3]>,
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        ExportOptions { encode: EncodeOptions::default(), force_psb: false, tiff_layers: false, xmp: XmpEmbed::All }
+        ExportOptions { encode: EncodeOptions::default(), force_psb: false, tiff_layers: false, xmp: XmpEmbed::All, matte: None }
     }
 }
 

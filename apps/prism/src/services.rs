@@ -278,6 +278,8 @@ pub fn native(automation: Option<prism_automation::AuthorizedWorkspace>) -> Serv
             if settings.jpeg_chroma_444 {
                 opts.encode.jpeg_chroma_subsampling = false;
             }
+            opts.encode.jpeg_format = settings.jpeg_format;
+            opts.matte = settings.matte;
             opts.encode.embed_icc = settings.embed_icc;
             opts.xmp = if settings.xmp_all { prism_io::XmpEmbed::All } else { prism_io::XmpEmbed::None };
             crate::crash_guard::guard("Export", || prism_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))

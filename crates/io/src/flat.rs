@@ -295,9 +295,12 @@ pub fn export_flat(doc: &Document, format: Format, opts: &ExportOptions) -> Resu
         img.meta.text.clear();
     }
     if img.layout().has_alpha() && !format.caps().alpha {
-        // Flattened over white, as saving a transparent document without transparency does.
-        img = matte_over_white(&img)?;
-        warnings.push(format!("transparency composited over white for {format:?}"));
+        // Flattened over white, as saving a transparent document without transparency does,
+        // unless the caller chose the matte.
+        img = matte_over(&img, opts.matte)?;
+        if opts.matte.is_none() {
+            warnings.push(format!("transparency composited over white for {format:?}"));
+        }
     }
     if img.layout().is_cmyk() && !format.caps().layouts.iter().any(|l| l.is_cmyk()) {
         img = cmyk_image_to_srgb(&img)?;
@@ -354,20 +357,50 @@ fn map_bands(img: &Image, layout: ChannelLayout, sample: CSample, f: impl Fn(Vec
     Ok(Image::from_raw(w, h, layout, sample, data)?.with_icc(img.icc.clone()).with_meta(img.meta.clone()))
 }
 
-/// Straight-alpha pixels composited over white (no ink for CMYK), without the alpha channel.
-fn matte_over_white(img: &Image) -> Result<Image, IoError> {
+/// Straight-alpha pixels composited over `matte` (sRGB; white, or no ink for CMYK, by default),
+/// without the alpha channel.
+fn matte_over(img: &Image, matte: Option<[f32; 3]>) -> Result<Image, IoError> {
     let layout = img.layout();
     let white = if layout.is_cmyk() { 0.0 } else { 1.0 };
+    let under = match matte {
+        Some(rgb) => matte_color(img, rgb)?,
+        None => vec![white; layout.color_channels()],
+    };
     map_bands(img, layout.without_alpha(), img.sample_type(), |vals| {
         let mut out = Vec::with_capacity(vals.len() / layout.channels() * layout.color_channels());
         for px in vals.chunks_exact(layout.channels()) {
             if let Some((&a, color)) = px.split_last() {
                 let a = a.clamp(0.0, 1.0);
-                out.extend(color.iter().map(|&c| c * a + white * (1.0 - a)));
+                out.extend(color.iter().zip(&under).map(|(&c, &m)| c * a + m * (1.0 - a)));
             }
         }
         out
     })
+}
+
+/// An sRGB colour in the image's own colour space (its profile, or the built-in one for its
+/// layout). Codec CMYK is ink coverage, as the transform writes it.
+fn matte_color(img: &Image, rgb: [f32; 3]) -> Result<Vec<f32>, IoError> {
+    use prism_cms::{Builtin, ColorSpace, Intent, Profile, Transform};
+    let rgb = rgb.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 });
+    let layout = img.layout();
+    let (space, fallback) = if layout.is_cmyk() {
+        (ColorSpace::Cmyk, Some(Builtin::CoatedCmyk))
+    } else if layout.is_rgb() {
+        (ColorSpace::Rgb, None)
+    } else {
+        (ColorSpace::Gray, None)
+    };
+    let own = img.icc.as_ref().and_then(|b| Profile::parse(b).ok()).filter(|p| p.color_space == space);
+    let Some(dst) = own.or_else(|| fallback.map(|b| b.profile().clone())) else {
+        // Untagged: RGB numbers are sRGB, grey is its luma.
+        let [r, g, b] = rgb;
+        return Ok(if layout.is_rgb() { rgb.to_vec() } else { vec![0.299 * r + 0.587 * g + 0.114 * b] });
+    };
+    let t = Transform::new(Builtin::Srgb.profile(), &dst, Intent::RelativeColorimetric, true).map_err(|e| IoError::Unsupported(e.to_string()))?;
+    let mut out = vec![0.0; layout.color_channels()];
+    t.convert_f32(&rgb, 3, &mut out, layout.color_channels(), false);
+    Ok(out)
 }
 
 /// Does the image carry a profile with linear tone curves (a 32-bit linear document)?

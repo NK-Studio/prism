@@ -134,9 +134,9 @@ note = "file_ui.rs:188 last_web in-session only; export_dialog.rs:16 fixed defau
 [[item]]
 id = "FILE-215-19"
 target = "Save As JPEG opens a JPEG Options dialog (quality 0-12, format options)"
-status = "missing"
+status = "done"
 issue = 215
-note = "ExportSettings has jpeg_quality 1-100 only (lib.rs:118)"
+note = "ui-egui/jpeg_options_ui.rs: matte, quality 0-12, format, scans, size; test saving_a_jpeg_asks_for_its_options"
 
 [[item]]
 id = "FILE-215-20"

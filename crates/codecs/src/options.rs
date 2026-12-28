@@ -106,6 +106,20 @@ pub enum ExrCompression {
     Piz,
 }
 
+/// How a JPEG stores its scan: Photoshop's Format Options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum JpegFormat {
+    /// Baseline ("Standard"): opens everywhere.
+    #[default]
+    Baseline,
+    /// Baseline with Huffman tables made for the image: slightly smaller. Written as plain
+    /// baseline when the colour is subsampled, which the encoder can't combine with it.
+    Optimized,
+    /// Progressive in this many scans, clamped to the 3–5 Photoshop offers (the encoder takes up
+    /// to 64, but writes corrupt files when there are that many).
+    Progressive(u8),
+}
+
 /// Options for [`crate::encode`].
 #[derive(Debug, Clone)]
 pub struct EncodeOptions {
@@ -113,6 +127,7 @@ pub struct EncodeOptions {
     pub jpeg_quality: u8,
     /// JPEG 4:2:0 chroma subsampling (`false` = 4:4:4).
     pub jpeg_chroma_subsampling: bool,
+    pub jpeg_format: JpegFormat,
     pub png_compression: PngCompression,
     /// Write Adam7-interlaced PNG.
     pub png_interlaced: bool,
@@ -137,6 +152,7 @@ impl Default for EncodeOptions {
         EncodeOptions {
             jpeg_quality: 90,
             jpeg_chroma_subsampling: true,
+            jpeg_format: JpegFormat::Baseline,
             png_compression: PngCompression::Default,
             png_interlaced: false,
             webp_lossless: true,
