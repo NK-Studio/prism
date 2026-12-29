@@ -132,11 +132,12 @@ struct Gpu {
 }
 
 fn gpu() -> Option<Gpu> {
-    let instance = wgpu::Instance::default();
+    // `WGPU_BACKEND` picks the backend, as in the app, so backends can be compared.
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter =
         block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
             .ok()?;
-    eprintln!("adapter: {:?}", adapter.get_info().name);
+    eprintln!("adapter: {:?} ({:?})", adapter.get_info().name, adapter.get_info().backend);
     // The limits the app requests (see `gpu_canvas::use_adapter_limits`).
     let limits = prism_ui_egui::gpu_canvas::device_limits(&adapter);
     let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() })).ok()?;
