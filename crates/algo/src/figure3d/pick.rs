@@ -132,7 +132,7 @@ pub fn showing(scene: &FigureScene, models: &Models, figure: usize, joints: &[St
         x1 = x1.max(p[0]);
         y1 = y1.max(p[1]);
     }
-    if !(x0 < x1 && y0 < y1) || ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
+    if !(x0 < x1 && y0 < y1 && [x0, y0, x1, y1].iter().all(|v| v.is_finite())) {
         return Vec::new();
     }
     // The nearest surface over the part's box, on a coarse grid.

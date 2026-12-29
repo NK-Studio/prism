@@ -574,7 +574,7 @@ fn can_caf(s: &Session) -> std::result::Result<(), String> {
 fn content_aware_fill(s: &mut Session, p: &Value, cmd: &'static str, label: &'static str) -> Result<Value> {
     let id = pixel_layer(s).map_err(EngineError::Other)?;
     let doc = s.active().ok_or(EngineError::NoDocument)?.doc.clone();
-    if doc.selection.is_none() && !p.get("fillOps").is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+    if doc.selection.is_none() && p.get("fillOps").is_none_or(|v| v.as_array().is_none_or(|a| a.is_empty())) {
         return Err(bad(cmd, "no selection"));
     }
     let params = Params::parse(&doc, p, cmd)?;
