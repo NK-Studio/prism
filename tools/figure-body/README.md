@@ -31,6 +31,11 @@ cargo run --release -p prism-algo --example figure_preview -- SHOTS_DIR
 ## What the script does
 
 1. Finds the joints on the mesh from its sculpt face sets (elbow, wrist, knee, finger loops).
+   The thumb's first joint sits a quarter of the way (`THUMB_BASE`) from its root at the wrist
+   to its first knuckle, so its first bone is about a quarter of the hand, as on CLIP STUDIO's
+   drawing figure: hand poses made there then lay the thumb over the fingers here too.
+   A finger's first joint sits half a bone (`KNUCKLE_BACK`) behind the web where the finger
+   leaves the palm, at the knuckle: the palm is then about half the hand, as on that figure.
 2. Builds an armature of Prism's joints and takes Blender's automatic (bone heat) weights, at
    most four per vertex.
 3. Bakes the mesh from its A pose into Prism's standing rest pose (legs straight, arms hanging,

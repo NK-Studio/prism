@@ -1,5 +1,5 @@
 use super::*;
-use crate::figure3d::math::axis_angle;
+use crate::figure3d::math::cross;
 use crate::figure3d::{RenderOptions, bounds, frame, render};
 use prism_color::PixelFormat;
 use prism_doc::figure::FigureScene;
@@ -146,4 +146,41 @@ fn a_model_and_a_mannequin_share_one_depth_order() {
     let chest = crate::figure3d::joint_points(&s).into_iter().find(|j| j.figure == 1 && j.name == "b").unwrap().doc;
     let px = pixel(&out, chest[0].round() as i32 - 1, chest[1].round() as i32);
     assert!(px[3] > 0.99 && px[1] < 0.05 && px[0] + px[2] > 0.4, "the strip's colours show in front of the gray body: {px:?}");
+}
+
+/// A thumb turned hard about its own bone (CLIP STUDIO's grips turn it 140°) wrings the ball of
+/// the thumb to a crease when the whole turn sits at the joint. The turn spreads along the first
+/// bone instead: none where the thumb leaves the palm, all of it at the next joint.
+#[test]
+fn a_thumbs_twist_spreads_along_its_first_bone() {
+    let axis = normalize_or([1.0, -2.0, 0.5], [0.0; 3]);
+    let d = Delta { rot: axis_angle(axis, 2.4), axis, twist: 2.4, reach: 5.0, ..Delta::NONE };
+    let same = |a: Q, b: Q| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
+    assert!(same(d.rot_at([0.0; 3]), IDENTITY), "no twist at the joint: {:?}", d.rot_at([0.0; 3]));
+    assert!(same(d.rot_at(scale(axis, -3.0)), IDENTITY), "nor behind it");
+    assert!(same(d.rot_at(scale(axis, 5.0)), d.rot) && same(d.rot_at(scale(axis, 9.0)), d.rot), "all of it from the bone's end on");
+    assert!((twist_about(d.rot_at(scale(axis, 2.5)), axis) - 1.2).abs() < 1e-9, "half of it half way");
+    assert!((twist_about(axis_angle(axis, -3.0), axis) + 3.0).abs() < 1e-9);
+    assert_eq!(Delta { twist: 0.0, ..d }.rot_at([0.0; 3]), d.rot);
+
+    // On the body: the triangles round the thumb's root keep their size.
+    let body = crate::figure3d::body::builtin().unwrap();
+    let rest = Figure { root: body.rest.clone(), ..Default::default() };
+    let mut posed = rest.clone();
+    let name = "lefthandthumb1_bb_";
+    let bone = normalize_or(posed.root.find(name).unwrap().children[0].offset, [0.0; 3]);
+    crate::figure3d::ik::rotate_joint(&mut posed, name, axis_angle(bone, 2.4)).unwrap();
+    let (from, to) = (skin(&body, &rest).0, skin(&body, &posed).0);
+    let thumb = body.joints.iter().position(|j| j == name).unwrap() as u16;
+    let area = |p: &[V3], t: &[u32; 3]| len(cross(sub(p[t[1] as usize], p[t[0] as usize]), sub(p[t[2] as usize], p[t[0] as usize])));
+    let mut worst = f64::INFINITY;
+    let mut seen = 0;
+    for t in &body.triangles {
+        if t.iter().any(|&i| body.influences[i as usize].iter().any(|(j, w)| *j == thumb && *w > 0.05)) && area(&from, t) > 1e-4 {
+            worst = worst.min(area(&to, t) / area(&from, t));
+            seen += 1;
+        }
+    }
+    assert!(seen > 50 && worst > 0.3, "no triangle is wrung thin: {worst} of {seen}");
+    assert!(posed.root.find(name).is_some() && to.len() == from.len());
 }

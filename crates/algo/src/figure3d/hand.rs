@@ -73,24 +73,24 @@ struct Shape {
 }
 
 const FLAT: Shape =
-    Shape { fingers: [[-2.0, 4.0, 5.0, 3.0], [0.0, 4.0, 5.0, 3.0], [2.0, 5.0, 5.0, 3.0], [4.0, 6.0, 6.0, 4.0]], thumb: [22.0, 8.0, 25.0, 6.0, 8.0] };
+    Shape { fingers: [[-2.0, 4.0, 5.0, 3.0], [0.0, 4.0, 5.0, 3.0], [2.0, 5.0, 5.0, 3.0], [4.0, 6.0, 6.0, 4.0]], thumb: [22.0, 4.0, 55.0, 8.0, 12.0] };
 const SPREAD: Shape =
-    Shape { fingers: [[-13.0, 2.0, 4.0, 3.0], [0.0, 2.0, 4.0, 3.0], [11.0, 3.0, 4.0, 3.0], [25.0, 4.0, 4.0, 3.0]], thumb: [52.0, 4.0, 15.0, 2.0, 6.0] };
+    Shape { fingers: [[-13.0, 2.0, 4.0, 3.0], [0.0, 2.0, 4.0, 3.0], [11.0, 3.0, 4.0, 3.0], [25.0, 4.0, 4.0, 3.0]], thumb: [45.0, 2.0, 50.0, 3.0, 0.0] };
 const FIST: Shape = Shape {
     fingers: [[3.0, 84.0, 98.0, 58.0], [0.0, 87.0, 100.0, 58.0], [-3.0, 89.0, 100.0, 56.0], [-7.0, 91.0, 96.0, 54.0]],
-    thumb: [8.0, 48.0, 72.0, 32.0, 42.0],
+    thumb: [0.0, 43.0, 98.0, 59.0, 59.0],
 };
 const CAT_PAW: Shape = Shape {
     fingers: [[1.0, 32.0, 82.0, 52.0], [0.0, 35.0, 86.0, 54.0], [-1.0, 38.0, 86.0, 54.0], [-3.0, 42.0, 84.0, 52.0]],
-    thumb: [14.0, 34.0, 62.0, 22.0, 30.0],
+    thumb: [10.0, 30.0, 80.0, 35.0, 40.0],
 };
 const TUBE: Shape = Shape {
     fingers: [[2.0, 48.0, 62.0, 44.0], [0.0, 52.0, 66.0, 44.0], [-2.0, 56.0, 66.0, 44.0], [-5.0, 60.0, 66.0, 42.0]],
-    thumb: [28.0, 42.0, 70.0, 18.0, 24.0],
+    thumb: [32.0, 34.0, 68.0, 20.0, 36.0],
 };
 const GRIP: Shape = Shape {
     fingers: [[2.0, 74.0, 102.0, 72.0], [0.0, 86.0, 106.0, 72.0], [-3.0, 92.0, 106.0, 70.0], [-7.0, 96.0, 100.0, 66.0]],
-    thumb: [4.0, 56.0, 82.0, 30.0, 44.0],
+    thumb: [15.0, 48.0, 100.0, 30.0, 53.0],
 };
 
 fn closed_shape(c: Closed) -> Shape {
@@ -188,7 +188,11 @@ fn palm(root: &Joint, side: Side) -> Option<Palm> {
     let index = base("index").or_else(|| base("middle"))?;
     let little = base("pinky").or_else(|| base("ring"))?;
     let long = base("middle").or_else(|| base("index")).or_else(|| base("ring"))?;
-    let along = normalize_or(long, [0.0, 0.0, 0.0]);
+    // Along the hand: the way the middle finger's first bone lies at rest, which is the axis the
+    // fingers' own frames are laid along (in a CLIP STUDIO 5.0 hand the knuckles sit a little off
+    // the wrist's axis, so the line from the wrist to a knuckle is some degrees out).
+    let finger = ["middle", "index", "ring"].into_iter().find_map(|d| name(d, 1).and_then(|n| bone(hand, &n)));
+    let along = finger.unwrap_or_else(|| normalize_or(long, [0.0, 0.0, 0.0]));
     let raw = sub(little, index);
     let across = normalize_or(sub(raw, scale(along, dot(raw, along))), [0.0, 0.0, 0.0]);
     let n = cross(across, along);

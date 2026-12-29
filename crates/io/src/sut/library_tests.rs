@@ -792,30 +792,40 @@ fn hand_shapes_render() {
     }
 }
 
-/// One hand of `f` (`side` "left" or "right"), fingers up, from three sides, as a PNG strip.
+/// One hand of `f` (`side` "left" or "right") on the whole figure, its arm held out sideways (palm
+/// down, thumb forward), close up: the palm from below, the thumb side, the back from above, the
+/// fingertips end on and three-quarters from below, as a PNG strip.
 fn hand_strip(f: &prism_doc::figure::Figure, side: &str, path: &std::path::Path) {
-    use prism_algo::figure3d::{RenderOptions, frame, orbit, render};
-    use prism_doc::figure::{Figure, FigureScene, Joint};
+    use prism_algo::figure3d::{RenderOptions, frame, render, skeleton};
+    use prism_doc::figure::FigureScene;
     let (w, h) = (300u32, 300u32);
-    // The hand under a short forearm and a root that turns it fingers up (the mannequin draws no
-    // bone off the tree root).
-    let mut hand = f.root.find(&format!("{side}hand_bb_")).unwrap().clone();
-    hand.offset = [0.0, -4.0, 0.0];
-    let arm = Joint { name: format!("{side}forearm_bb_"), rotation: [1.0, 0.0, 0.0, 0.0], offset: [0.0; 3], children: vec![hand] };
-    let root = Joint { name: "root_group_".into(), rotation: [0.0, 0.0, 0.0, 1.0], offset: [0.0; 3], children: vec![arm] };
-    let figure = Figure { name: String::new(), source: None, root, model: None, pins: Vec::new(), shape: Default::default() };
-    let mut strip = vec![0u8; (w * 3 * h * 4) as usize];
-    for (k, yaw) in [0.0f64, 90.0, 45.0].into_iter().enumerate() {
-        let mut scene = FigureScene { figures: vec![figure.clone()], ..Default::default() };
+    let views = [(0.0f64, -80.0f64), (0.0, 0.0), (0.0, 80.0), (90.0, 0.0), (40.0, -30.0)];
+    let out_side = if side == "left" { 1.0 } else { -1.0 };
+    let mut f = f.clone();
+    let turn = std::f64::consts::FRAC_PI_4 * out_side;
+    prism_algo::figure3d::ik::rotate_joint(&mut f, &format!("{side}arm_bb_"), [turn.cos(), 0.0, 0.0, turn.sin()]).unwrap();
+    let f = &f;
+    let posed = skeleton::pose(f);
+    let at = |n: &str| posed.iter().find(|p| p.name == format!("{side}{n}")).map(|p| p.pos).unwrap();
+    let (wrist, knuckle) = (at("hand_bb_"), at("handmiddle1_bb_"));
+    let centre = [0, 1, 2].map(|k| wrist[k] + (knuckle[k] - wrist[k]) * 1.3);
+    let n = views.len() as u32;
+    let mut strip = vec![0u8; (w * n * h * 4) as usize];
+    for (k, (yaw, pitch)) in views.into_iter().enumerate() {
+        let mut scene = FigureScene { figures: vec![f.clone()], ..Default::default() };
+        scene.look.shadow = false;
         frame(&mut scene, &[], [150.0, 150.0], 260.0, false).unwrap();
-        orbit(&mut scene, yaw, 0.0);
-        frame(&mut scene, &[], [150.0, 150.0], 260.0, false).unwrap();
+        // The camera goes in on the hand: about 11 px per centimetre.
+        scene.camera.distance *= 0.14;
+        scene.camera.target = centre;
+        scene.camera.yaw = yaw * out_side;
+        scene.camera.pitch = pitch;
         let r = prism_geom::Rect::new(0, 0, w as i32, h as i32);
         let s = render(&scene, &[], prism_color::PixelFormat::RGBA8, r, RenderOptions::default(), &prism_raster::Interrupt::NONE).unwrap();
         let px: Vec<u8> = s.read_region(r).iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
         for y in 0..h as usize {
             for x in 0..w as usize {
-                let (src, dst) = ((y * w as usize + x) * 4, (y * 3 * w as usize + k * w as usize + x) * 4);
+                let (src, dst) = ((y * w as usize + x) * 4, (y * n as usize * w as usize + k * w as usize + x) * 4);
                 // On white, so the outline reads like CLIP STUDIO's canvas.
                 let a = f32::from(px[src + 3]) / 255.0;
                 for c in 0..3 {
@@ -825,7 +835,7 @@ fn hand_strip(f: &prism_doc::figure::Figure, side: &str, path: &std::path::Path)
             }
         }
     }
-    let im = prism_codecs::Image::from_raw(w * 3, h, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, strip).unwrap();
+    let im = prism_codecs::Image::from_raw(w * n, h, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, strip).unwrap();
     std::fs::write(path, prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
 }
 
@@ -901,12 +911,35 @@ fn local_hand_pose_materials() {
                     }
                 }
                 assert_eq!(p.hand, Some(h.left), "{}: the listing tells hand poses apart", p.name);
+                if let Some(bytes) = p.thumbnail.as_deref().and_then(|t| thumbnail_bytes(t).ok()) {
+                    std::fs::write(out.join(format!("thumb{i:02}.png")), bytes).unwrap();
+                }
                 let from = if h.left { Side::Left } else { Side::Right };
                 let mut f = standing_figure();
                 for side in [Side::Left, Side::Right] {
                     apply_hand_pose(&mut f, side, &h.hand, from, [false; 5]).unwrap();
                 }
                 let side = if h.left { "left" } else { "right" };
+                if std::env::var_os("PRISM_DUMP_HANDS").is_some() {
+                    // Bone directions in each hand's own frame (source: X along, -Y palm, -Z little finger).
+                    let dirs = |root: &prism_doc::figure::Joint, hand: &str| {
+                        let fig = prism_doc::figure::Figure { root: root.clone(), ..Default::default() };
+                        let posed = prism_algo::figure3d::skeleton::pose(&fig);
+                        let hr = posed.iter().find(|p| p.name == hand).unwrap().rot;
+                        let inv = [hr[0], -hr[1], -hr[2], -hr[3]];
+                        for p in &posed {
+                            if let Some(pp) = p.parent.map(|k| &posed[k]) && p.name.contains("thumb") | p.name.contains("index") {
+                                let d = [0, 1, 2].map(|k| p.pos[k] - pp.pos[k]);
+                                let l = prism_algo::figure3d::math::rotate(inv, d);
+                                eprintln!("      {} from {} {:?}", p.name, pp.name, l.map(|v| (v * 100.0).round() / 100.0));
+                            }
+                        }
+                    };
+                    eprintln!("    source:");
+                    dirs(&h.hand, &h.hand.name);
+                    eprintln!("    target:");
+                    dirs(&f.root, &format!("{side}hand_bb_"));
+                }
                 hand_strip(&f, side, &out.join(format!("hand{i:02}.png")));
             }
         }

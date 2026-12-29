@@ -26,6 +26,8 @@ ARM_OUT = math.radians(13.0)  # how far the resting arms hang away from the body
 HEAD_ROUNDS = int(os.environ.get("HEAD_ROUNDS", "6"))   # smoothing passes where the head meets the neck
 BODY_ROUNDS = int(os.environ.get("BODY_ROUNDS", "2"))    # and over the muscles
 THUMB_TWIST = math.radians(float(os.environ.get("THUMB_TWIST", "0")))
+KNUCKLE_BACK = float(os.environ.get("KNUCKLE_BACK", "0.5"))  # how far behind the web a finger's knuckle lies
+THUMB_BASE = float(os.environ.get("THUMB_BASE", "0.25"))  # where along its first bone the thumb turns
 YAW_AT_HIP = 0.6              # share of the feet's turn-out undone at the hip (the rest at the ankle)
 
 def to_prism(v, cx):
@@ -88,8 +90,19 @@ for name, s0 in (("pinky", 64), ("ring", 68), ("middle", 72), ("index", 76)):
     L[f"hand{name}2"] = ring(s0, s0 + 1)
     L[f"hand{name}3"] = ring(s0 + 1, s0 + 2)
     L[f"hand{name}4"] = cap(s0 + 3)
-L["handthumb1"] = L["hand"] + (ring(9, 80) - L["hand"]) * 0.3
+    # The loop where a finger leaves the palm is the web between the fingers, half a bone past
+    # the knuckle the finger turns about: the joint goes back into the palm by KNUCKLE_BACK of the
+    # visible bone. (The palm is then about half the hand, as on CLIP STUDIO's drawing figure, and
+    # a fist folds at the knuckles instead of at the webs.)
+    _first = L[f"hand{name}2"] - L[f"hand{name}1"]
+    L[f"hand{name}1"] = L[f"hand{name}1"] - _first * KNUCKLE_BACK
 L["handthumb2"] = ring(80, 81)
+# The thumb turns about a point a quarter of the way from its root at the wrist to its first
+# knuckle. From the root itself the first bone is half as long again as a drawing figure's
+# (CLIP STUDIO's is about a quarter of the hand), and a pose made for one then swings the thumb
+# out past the fingers instead of laying it over them.
+_thumb_root = L["hand"] + (ring(9, 80) - L["hand"]) * 0.3
+L["handthumb1"] = _thumb_root + (L["handthumb2"] - _thumb_root) * THUMB_BASE
 L["handthumb3"] = ring(81, 82)
 L["handthumb4"] = cap(83)
 L["upleg"] = Vector((9.5, 90.0, 0.5))

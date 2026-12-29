@@ -312,3 +312,73 @@ fn palm_bones_fold_into_the_knuckles() {
     }
     assert_ne!(a.root.find("righthandindex1_bb_").unwrap().rotation, id);
 }
+
+/// A CLIP STUDIO 5.0 hand keeps its knuckles a little off the wrist's axis, while its fingers'
+/// frames lie along local X. The palm is laid by the fingers' own axis, so a turn about a bone
+/// stays a turn about that bone on Prism's hand: a thumb twisted about itself does not swing, and a
+/// finger curled a quarter turn ends square to where it lay.
+#[test]
+fn turns_carry_about_the_fingers_own_axis() {
+    let j = |name: &str, offset: V3, rotation: Q, children: Vec<Joint>| Joint { name: name.into(), rotation, offset, children };
+    let id = [1.0, 0.0, 0.0, 0.0];
+    let twist = axis_angle([1.0, 0.0, 0.0], 1.7);
+    let curl = axis_angle([0.0, 0.0, -1.0], std::f64::consts::FRAC_PI_2);
+    let chain = |d: &str, base: V3, first: Q| {
+        j(&format!("lefthand{d}1_bb_"), base, first, vec![j(&format!("lefthand{d}2_bb_"), [4.0, 0.0, 0.0], id, vec![j(&format!("lefthand{d}3_bb_"), [2.5, 0.0, 0.0], id, vec![])])])
+    };
+    let source = j(
+        "lefthand_bb_",
+        [0.0; 3],
+        id,
+        vec![
+            chain("thumb", [1.5, -0.7, 2.3], twist),
+            chain("index", [8.0, 0.8, 2.6], curl),
+            chain("middle", [7.9, 0.9, 0.4], id),
+            chain("ring", [7.6, 0.9, -1.1], id),
+            chain("pinky", [6.7, 0.6, -2.5], id),
+        ],
+    );
+    let rest = standing_figure();
+    let mut f = rest.clone();
+    apply_hand_pose(&mut f, Side::Left, &source, Side::Left, [false; 5]).unwrap();
+    for k in 2..=4 {
+        let n = format!("lefthandthumb{k}_bb_");
+        // (Prism's thumb lies within half a degree of its fingers' axis: a millimetre's leeway.)
+        assert!(len(sub(at(&f, &n), at(&rest, &n))) < 0.15, "{n} stays where it was: the thumb only twists");
+    }
+    let bone = |f: &Figure| normalize_or(sub(at(f, "lefthandindex2_bb_"), at(f, "lefthandindex1_bb_")), [0.0; 3]);
+    assert!(dot(bone(&f), bone(&rest)).abs() < 1e-3, "a quarter turn: {:?} {:?}", bone(&f), bone(&rest));
+    assert!(len(sub(at(&f, "lefthandmiddle3_bb_"), at(&rest, "lefthandmiddle3_bb_"))) < 1e-9);
+}
+
+/// The thumb turns about a point inside the palm, not at the wrist: its first bone is about a
+/// quarter of the hand, as on a drawing figure, so a pose that lays the thumb over a fist does.
+#[test]
+fn the_thumbs_first_bone_is_a_quarter_of_the_hand() {
+    let f = standing_figure();
+    let hand = len(sub(at(&f, "lefthandmiddle4_bb_"), at(&f, "lefthand_bb_")));
+    let first = len(sub(at(&f, "lefthandthumb2_bb_"), at(&f, "lefthandthumb1_bb_")));
+    assert!((0.2..0.3).contains(&(first / hand)), "{first} of {hand}");
+    // A fist lays the thumb's tip in front of the curled fingers, not out past them.
+    let mut fist = f.clone();
+    set_hand(&mut fist, Side::Left, &setup([0.0, 0.0, 1.0], Closed::Fist)).unwrap();
+    let (tip, knuckle) = (in_hand(&fist, Side::Left, "lefthandthumb4_bb_"), in_hand(&fist, Side::Left, "lefthandmiddle2_bb_"));
+    assert!(len(sub(tip, knuckle)) < 5.0, "the thumb's tip lies by the middle finger: {tip:?} {knuckle:?}");
+}
+
+/// A finger turns about its knuckle inside the palm, not about the web where it leaves the palm:
+/// the palm is about half the hand (as on CLIP STUDIO's drawing figure) and a finger's first bone
+/// is its longest, so a fist is as deep as it is long.
+#[test]
+fn the_knuckles_lie_half_way_along_the_hand() {
+    let f = standing_figure();
+    let d = |a: &str, b: &str| len(sub(at(&f, a), at(&f, b)));
+    for digit in ["index", "middle", "ring", "pinky"] {
+        let j = |k: usize| format!("lefthand{digit}{k}_bb_");
+        let palm = d(&j(1), "lefthand_bb_");
+        let bones = [d(&j(2), &j(1)), d(&j(3), &j(2)), d(&j(4), &j(3))];
+        let share = palm / (palm + bones.iter().sum::<f64>());
+        assert!((0.44..0.54).contains(&share), "{digit}: the palm is {share} of the hand");
+        assert!(bones[0] > bones[1] && bones[1] > bones[2], "{digit}: {bones:?}");
+    }
+}

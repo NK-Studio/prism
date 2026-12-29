@@ -455,8 +455,8 @@ pub fn pointer(app: &mut PrismApp, ev: ToolEvent, mods: egui::Modifiers) -> bool
             };
             let ring = slide.or(ring);
             let free = button.is_none() && ring.is_none();
-            // A controller disc (a plain press; with a modifier the dot under it keeps its own
-            // gestures).
+            // A controller disc (a plain press off any finger dot: a zoomed-in hand's dots lie under
+            // its disc and keep their own gestures).
             // The manipulator's middle lies between the feet, whose discs reach over it: it wins.
             let middle = free
                 && controls::selected(app, layer).is_none()
@@ -466,13 +466,14 @@ pub fn pointer(app: &mut PrismApp, ev: ToolEvent, mods: egui::Modifiers) -> bool
                         .and_then(|s| controls::base(s, figure))
                         .is_some_and(|b| controls::base_at(&b, [x, y], zoom) == Some(controls::BaseHit::Middle))
                 });
-            let disc = if free && !middle && !(mods.command || mods.shift || mods.alt) {
+            let disc = if free && !middle && under.is_none() && !(mods.command || mods.shift || mods.alt) {
                 app.session.active().and_then(|st| controls::controller_at(&controls::controllers(&st.doc, layer, figure), [x, y], zoom))
             } else {
                 None
             };
-            // The root manipulator, shown while no part is selected.
-            let base = if free && disc.is_none() && controls::selected(app, layer).is_none() {
+            // The root manipulator, shown while no part is selected (a finger dot over it keeps its own
+            // gestures too).
+            let base = if free && disc.is_none() && under.is_none() && controls::selected(app, layer).is_none() {
                 app.session.active().and_then(|st| {
                     let scene = figure_layer(&st.doc, layer)?.figure.as_ref()?;
                     let b = controls::base(scene, figure)?;

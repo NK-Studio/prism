@@ -145,6 +145,21 @@ fn dragging_a_finger_joint_bends_that_finger_only() {
     let reached = find(&app, "lefthandmiddle4_bb_");
     assert!((reached.x - goal[0]).hypot(reached.y - goal[1]) < 0.2, "{reached:?} vs {goal:?}");
     assert!((find(&app, "lefthandmiddle2_bb_").x - base.x).abs() < 1e-6, "the finger's base stays");
+    // A finger dot under the hand's controller disc is still the finger's: the disc takes only
+    // presses off the dots. (Seen from well above, the hanging hand's knuckles lie under its disc.)
+    app.run("layer.figure.setCamera", json!({"pitch": 60.0})).unwrap();
+    let layer = app.session.active().unwrap().active_layer.unwrap();
+    let disc = controls::controllers(&app.session.active().unwrap().doc, layer, 0).into_iter().find(|c| c.joint == "lefthand_bb_").unwrap();
+    let dot = current(&app)
+        .into_iter()
+        .find(|h| h.finger && h.joint.starts_with("lefthand") && h.parent.as_deref() != Some("lefthand_bb_") && (h.x - disc.x).hypot(h.y - disc.y) < disc.radius(8.0) * 0.9)
+        .expect("a finger joint lies under the hand's disc");
+    let (wrist, root) = (find(&app, "lefthand_bb_"), find(&app, dot.parent.as_deref().unwrap()));
+    drag(&mut app, [dot.x, dot.y], [dot.x + 1.5, dot.y + 0.5], egui::Modifiers::NONE);
+    let (wrist2, dot2) = (find(&app, "lefthand_bb_"), find(&app, &dot.joint));
+    assert!((wrist2.x - wrist.x).hypot(wrist2.y - wrist.y) < 1e-6, "the hand is not pulled");
+    let root2 = find(&app, &root.joint);
+    assert!((dot2.x - dot.x).hypot(dot2.y - dot.y) > 0.5 && (root2.x - root.x).abs() < 1e-6, "{} turns at {}", dot.joint, root.joint);
 }
 
 #[test]
