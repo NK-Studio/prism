@@ -1,5 +1,5 @@
 //! Forward kinematics: every joint's world position and orientation.
-use super::math::{IDENTITY, Q, V3, add, qmul, qnorm, rotate};
+use super::math::{IDENTITY, Q, V3, add, qmul, qnorm, rotate, scale};
 use prism_doc::figure::{Figure, Joint, MAX_DEPTH, MAX_JOINTS};
 
 /// One joint in world space.
@@ -16,13 +16,15 @@ pub struct Posed {
 /// [`MAX_DEPTH`] and [`MAX_JOINTS`].
 pub fn pose(figure: &Figure) -> Vec<Posed> {
     let mut out: Vec<Posed> = Vec::new();
+    // The figure's height scales every bone; the root only places the figure.
+    let height = figure.shape.clamped().height;
     let mut stack: Vec<(&Joint, Option<usize>, usize)> = vec![(&figure.root, None, 0)];
     while let Some((j, parent, depth)) = stack.pop() {
         if out.len() >= MAX_JOINTS {
             break;
         }
         let (ppos, prot) = parent.and_then(|p| out.get(p)).map_or(([0.0; 3], IDENTITY), |p| (p.pos, p.rot));
-        let pos = add(ppos, rotate(prot, j.offset));
+        let pos = add(ppos, rotate(prot, if depth == 0 { j.offset } else { scale(j.offset, height) }));
         let rot = qnorm(qmul(prot, qnorm(j.rotation)));
         let index = out.len();
         out.push(Posed { name: j.name.clone(), pos, rot, parent });

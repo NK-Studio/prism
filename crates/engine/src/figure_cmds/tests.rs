@@ -160,11 +160,13 @@ fn hand_poses_close_and_open_the_hands_in_one_step() {
     let id = LayerId(s.execute(NEW, json!({})).unwrap()["layer"].as_u64().unwrap());
     let rot = |s: &Session, n: &str| layer(s, id).figure.unwrap().figures[0].root.find(n).unwrap().rotation;
     let steps = s.active().unwrap().history.entries().len();
+    // A new figure stands with its hands at ease.
+    let before = ["left", "right"].map(|side| (rot(&s, &format!("{side}handmiddle2_bb_")), rot(&s, &format!("{side}handthumb2_bb_"))));
     s.execute(HAND, json!({"weights": [0, 0, 1], "closed": "tube", "locked": ["thumb"]})).unwrap();
     assert_eq!(s.active().unwrap().history.entries().len(), steps + 1);
-    for side in ["left", "right"] {
-        assert_ne!(rot(&s, &format!("{side}handmiddle2_bb_")), [1.0, 0.0, 0.0, 0.0], "{side} closed");
-        assert_eq!(rot(&s, &format!("{side}handthumb2_bb_")), [1.0, 0.0, 0.0, 0.0], "{side} thumb locked");
+    for (side, (middle, thumb)) in ["left", "right"].into_iter().zip(before) {
+        assert_ne!(rot(&s, &format!("{side}handmiddle2_bb_")), middle, "{side} closed");
+        assert_eq!(rot(&s, &format!("{side}handthumb2_bb_")), thumb, "{side} thumb locked");
     }
     // One side only.
     s.execute(HAND, json!({"weights": [1, 0, 0], "side": "left"})).unwrap();
@@ -209,12 +211,13 @@ fn hand_poses_pose_the_hands_of_a_figure_layer() {
     let rot = |s: &Session, id: LayerId, n: &str| layer(s, id).figure.unwrap().figures[0].root.find(n).unwrap().rotation;
     let data = prism_paint::tile::b64_encode(HAND_PEP.as_bytes());
     let steps = s.active().unwrap().history.entries().len();
+    let ring = rot(&s, id, "lefthandring2_bb_");
     s.execute(HAND_POSE, json!({"data": data})).unwrap();
     assert_eq!(s.active().unwrap().history.entries().len(), steps + 1);
     for side in ["left", "right"] {
         assert!(rot(&s, id, &format!("{side}handmiddle2_bb_"))[0] < 0.9, "{side} hand closed, mirrored for the right");
     }
-    assert_eq!(rot(&s, id, "lefthandring2_bb_"), [1.0, 0.0, 0.0, 0.0], "joints the pose lacks stay");
+    assert_eq!(rot(&s, id, "lefthandring2_bb_"), ring, "joints the pose lacks stay");
     // One hand only; locked fingers stay.
     s.execute(HAND, json!({"weights": [1, 0, 0]})).unwrap();
     s.execute(HAND_POSE, json!({"data": data, "side": "right", "locked": ["index"]})).unwrap();
@@ -386,4 +389,143 @@ fn opening_or_placing_a_character_file_makes_a_figure_layer() {
     let mut s = Session::new();
     assert!(crate::file_cmds::open_bytes_as(&mut s, "bad.vrm", b"glTFbroken", None, None).is_err());
     assert!(s.documents().is_empty());
+}
+
+#[test]
+fn parts_drag_with_fixed_joints_and_figures_move_flip_and_stand() {
+    let mut s = session(400, 600);
+    s.execute(NEW, json!({})).unwrap();
+    let id = active(&s);
+    let pins = |s: &Session| layer(s, id).figure.unwrap().figures[0].pins.clone();
+    // Fix both feet, pull the hips down: the feet stay on the picture, the hips go.
+    let r = s.execute(PIN, json!({"joint": "leftfoot_bb_"})).unwrap();
+    assert_eq!(r["pins"], json!(["leftfoot_bb_"]));
+    s.execute(PIN, json!({"joint": "rightfoot_bb_", "pinned": true})).unwrap();
+    let (foot, hips) = (joint(&s, id, "leftfoot_bb_"), joint(&s, id, "hips_bb_"));
+    s.execute(DRAG, json!({"joint": "hips_bb_", "point": [hips[0], hips[1] + 40.0]})).unwrap();
+    let (foot2, hips2) = (joint(&s, id, "leftfoot_bb_"), joint(&s, id, "hips_bb_"));
+    assert!((hips2[1] - hips[1] - 40.0).abs() < 1.0, "{hips:?} {hips2:?}");
+    assert!((foot2[0] - foot[0]).hypot(foot2[1] - foot[1]) < 1.0, "the fixed foot stays: {foot:?} {foot2:?}");
+    // A hand follows the pointer.
+    let hand = joint(&s, id, "lefthand_bb_");
+    s.execute(DRAG, json!({"joint": "lefthand_bb_", "point": [hand[0] + 30.0, hand[1] - 50.0], "draft": true})).unwrap();
+    let hand2 = joint(&s, id, "lefthand_bb_");
+    assert!((hand2[0] - hand[0] - 30.0).hypot(hand2[1] - hand[1] + 50.0) < 2.0, "{hand:?} {hand2:?}");
+    // Toggle off, clear.
+    assert_eq!(s.execute(PIN, json!({"joint": "leftfoot_bb_"})).unwrap()["pins"], json!(["rightfoot_bb_"]));
+    s.execute(PIN, json!({"clear": true})).unwrap();
+    assert!(pins(&s).is_empty());
+    // Flip: the raised left hand is now the right one, on the other side of the picture.
+    let (l, r) = (joint(&s, id, "lefthand_bb_"), joint(&s, id, "righthand_bb_"));
+    s.execute(FLIP, json!({})).unwrap();
+    assert!((joint(&s, id, "righthand_bb_")[1] - l[1]).abs() < 2.0 && (joint(&s, id, "lefthand_bb_")[1] - r[1]).abs() < 2.0);
+    // Move, turn, stand on the floor.
+    let head = joint(&s, id, "head_bb_");
+    s.execute(MOVE, json!({"moveBy": {"plane": "picture", "delta": [25.0, -10.0]}})).unwrap();
+    let moved = joint(&s, id, "head_bb_");
+    assert!((moved[0] - head[0] - 25.0).abs() < 0.5 && (moved[1] - head[1] + 10.0).abs() < 0.5, "{head:?} {moved:?}");
+    s.execute(MOVE, json!({"moveBy": {"plane": "height", "delta": [0.0, -30.0]}})).unwrap();
+    let up = joint(&s, id, "leftfoot_bb_")[1];
+    s.execute(MOVE, json!({"ground": true})).unwrap();
+    assert!(joint(&s, id, "leftfoot_bb_")[1] > up + 5.0, "back down on the floor");
+    let before = joint(&s, id, "lefthand_bb_");
+    s.execute(MOVE, json!({"rotateBy": {"axis": "y", "degrees": 180.0}})).unwrap();
+    assert!((joint(&s, id, "lefthand_bb_")[0] - before[0]).abs() > 10.0, "turned about");
+    s.execute(MOVE, json!({"translate": [5.0, 0.0, 0.0]})).unwrap();
+}
+
+#[test]
+fn the_posing_commands_refuse_bad_params() {
+    let mut s = session(200, 300);
+    s.execute(NEW, json!({})).unwrap();
+    for (cmd, p) in [
+        (DRAG, json!({})),
+        (DRAG, json!({"joint": "tail_bb_", "point": [1.0, 2.0]})),
+        (DRAG, json!({"joint": "lefthand_bb_", "point": "here"})),
+        (DRAG, json!({"joint": "lefthand_bb_", "point": [1.0, 2.0], "figure": 9})),
+        (PIN, json!({})),
+        (PIN, json!({"joint": "tail_bb_"})),
+        (PIN, json!({"joint": "head_bb_", "pinned": 3})),
+        (PIN, json!({"joint": "head_bb_", "clear": true})),
+        (MOVE, json!({})),
+        (MOVE, json!({"moveBy": {"plane": "sky", "delta": [1.0, 2.0]}})),
+        (MOVE, json!({"moveBy": {"plane": "floor"}})),
+        (MOVE, json!({"rotateBy": {"axis": "w", "degrees": 3.0}})),
+        (MOVE, json!({"rotateBy": {"axis": "y"}})),
+        (MOVE, json!({"translate": [1e300, 0.0, 0.0]})),
+        (FLIP, json!({"figure": 4})),
+    ] {
+        assert!(s.execute(cmd, p.clone()).is_err(), "{cmd} {p}");
+    }
+}
+
+#[test]
+fn the_body_shape_scales_a_figure_on_its_feet_and_survives_a_reset_pose() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 400, "height": 600})).unwrap();
+    s.execute("layer.figure.new", json!({})).unwrap();
+    let layer = s.active().unwrap().active_layer.unwrap();
+    let span = |s: &Session| {
+        let scene = s.active().unwrap().doc.layer(layer).unwrap().figure.clone().unwrap();
+        let ys: Vec<f64> = prism_algo::figure3d::skeleton::pose(&scene.figures[0]).iter().map(|j| j.pos[1]).collect();
+        (ys.iter().cloned().fold(f64::INFINITY, f64::min), ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max))
+    };
+    let (lo, hi) = span(&s);
+    let out = s.execute("layer.figure.setShape", json!({"height": 1.2, "head": 1.3, "build": 0.8})).unwrap();
+    assert_eq!(out["shapes"][0]["height"], json!(1.2));
+    let (lo2, hi2) = span(&s);
+    assert!((lo2 - lo).abs() < 1e-6, "the feet stay on the floor: {lo} {lo2}");
+    assert!(((hi2 - lo2) / (hi - lo) - 1.2).abs() < 1e-6, "the skeleton is 1.2 times as tall");
+    s.execute("layer.figure.resetPose", json!({})).unwrap();
+    s.execute("layer.figure.flipPose", json!({})).unwrap();
+    let shape = s.active().unwrap().doc.layer(layer).unwrap().figure.clone().unwrap().figures[0].shape;
+    assert_eq!((shape.height, shape.head, shape.build), (1.2, 1.3, 0.8), "the shape is the figure's, not the pose's");
+    s.execute("layer.figure.setShape", json!({"reset": true})).unwrap();
+    assert_eq!(span(&s), (lo, hi));
+    for bad in [json!({}), json!({"height": 9}), json!({"height": "tall"}), json!({"head": -1}), json!({"build": null}), json!({"figure": 7, "height": 1.0}), json!({"reset": 3})] {
+        assert!(s.execute("layer.figure.setShape", bad.clone()).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_pull_holds_joints_for_its_time_only_and_the_light_turns() {
+    let mut s = session(300, 400);
+    s.execute("layer.figure.new", json!({})).unwrap();
+    let scene = |s: &Session| {
+        let st = s.active().unwrap();
+        st.doc.layer(st.active_layer.unwrap()).unwrap().figure.clone().unwrap()
+    };
+    let world = |s: &Session, n: &str| prism_algo::figure3d::skeleton::pose(&scene(s).figures[0]).into_iter().find(|j| j.name == n).unwrap().pos;
+    let doc = |s: &Session, n: &str| {
+        let st = s.active().unwrap();
+        joints(&st.doc, st.active_layer.unwrap()).into_iter().find(|j| j.name == n).unwrap().doc
+    };
+    let (hips, foot) = (doc(&s, "hips_bb_"), world(&s, "leftfoot_bb_"));
+    s.execute("layer.figure.dragJoint", json!({"joint": "hips_bb_", "point": [hips[0], hips[1] + 20.0], "hold": ["leftfoot_bb_", "rightfoot_bb_", "tail_bb_"]})).unwrap();
+    let now = world(&s, "leftfoot_bb_");
+    assert!((0..3).all(|k| (now[k] - foot[k]).abs() < 0.5), "the held foot stays: {foot:?} {now:?}");
+    assert!(scene(&s).figures[0].pins.is_empty());
+    assert!(doc(&s, "hips_bb_")[1] > hips[1] + 5.0);
+    for bad in [json!("leftfoot_bb_"), json!([1]), json!({"a": 1})] {
+        assert!(s.execute("layer.figure.dragJoint", json!({"joint": "hips_bb_", "point": [10.0, 10.0], "hold": bad})).is_err());
+    }
+    // The skin under a point, and the light.
+    let st = s.active().unwrap();
+    let layer = st.active_layer.unwrap();
+    assert_eq!(surface_at(&st.doc, layer, doc(&s, "hips_bb_")).unwrap().joint, "hips_bb_");
+    assert!(surface_at(&st.doc, layer, [1.0, 1.0]).is_none());
+    assert!(!showing(&st.doc, layer, 0, &["hips_bb_".to_string()]).is_empty());
+    s.execute("layer.figure.setLook", json!({"light": [120.0, 10.0]})).unwrap();
+    assert_eq!(scene(&s).look.light, [120.0, 10.0]);
+    for bad in [json!([0.0, 120.0]), json!([0.0]), json!("left"), json!([f64::NAN, 0.0])] {
+        assert!(s.execute("layer.figure.setLook", json!({"light": bad})).is_err());
+    }
+    // The floor shadow: on for a new layer, switched by the look.
+    assert!(scene(&s).look.shadow);
+    s.execute("layer.figure.setLook", json!({"shadow": false})).unwrap();
+    assert!(!scene(&s).look.shadow);
+    for bad in [json!(1), json!("on"), json!(null), json!([true])] {
+        assert!(s.execute("layer.figure.setLook", json!({"shadow": bad})).is_err());
+    }
+    assert!(!scene(&s).look.shadow);
 }

@@ -73,11 +73,51 @@ pub struct Figure {
     /// The character drawn for this figure (none: Prism's mannequin).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<FigureModel>,
+    /// Joints held in place while other parts are dragged (CLIP STUDIO's fixed joints), by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
+    /// How tall, how big-headed and how heavily built the figure is.
+    #[serde(skip_serializing_if = "BodyShape::is_plain")]
+    pub shape: BodyShape,
+}
+
+/// A figure's build, as factors of the body it is drawn with (1: as modelled).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BodyShape {
+    /// The whole figure's size.
+    pub height: f64,
+    /// The head's size against the body (a bigger head: fewer heads tall).
+    pub head: f64,
+    /// How thick the trunk and limbs are.
+    pub build: f64,
+}
+
+impl Default for BodyShape {
+    fn default() -> Self {
+        Self { height: 1.0, head: 1.0, build: 1.0 }
+    }
+}
+
+impl BodyShape {
+    pub const HEIGHT: std::ops::RangeInclusive<f64> = 0.5..=1.5;
+    pub const HEAD: std::ops::RangeInclusive<f64> = 0.6..=1.8;
+    pub const BUILD: std::ops::RangeInclusive<f64> = 0.6..=1.6;
+
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The shape with every factor inside its range (a factor that is not a number: 1).
+    pub fn clamped(self) -> Self {
+        let fit = |v: f64, r: &std::ops::RangeInclusive<f64>| if v.is_finite() { v.clamp(*r.start(), *r.end()) } else { 1.0 };
+        Self { height: fit(self.height, &Self::HEIGHT), head: fit(self.head, &Self::HEAD), build: fit(self.build, &Self::BUILD) }
+    }
 }
 
 impl Default for Figure {
     fn default() -> Self {
-        Self { name: "Figure".into(), source: None, root: Joint::default(), model: None }
+        Self { name: "Figure".into(), source: None, root: Joint::default(), model: None, pins: Vec::new(), shape: BodyShape::default() }
     }
 }
 
@@ -142,15 +182,24 @@ pub struct FigureLook {
     pub outline: bool,
     /// Line width in document pixels.
     pub outline_width: f64,
+    /// Where the light comes from, seen from the camera, degrees: round the figure (0 from the
+    /// viewer, positive from the right) and its height (positive from above).
+    pub light: [f64; 2],
+    /// The figures cast a shadow on the floor, away from the light (CLIP STUDIO's floor shadow).
+    /// Off in files saved before there was one, so they keep their look.
+    #[serde(default)]
+    pub shadow: bool,
 }
 
 impl FigureLook {
     pub const MAX_OUTLINE: f64 = 64.0;
+    /// The light a figure layer starts with: from the upper left, a little towards the viewer.
+    pub const LIGHT: [f64; 2] = [-25.0, 33.6];
 }
 
 impl Default for FigureLook {
     fn default() -> Self {
-        Self { color: [0.82, 0.82, 0.84], outline: true, outline_width: 1.5 }
+        Self { color: [0.82, 0.82, 0.84], outline: true, outline_width: 1.5, light: Self::LIGHT, shadow: true }
     }
 }
 
@@ -285,57 +334,26 @@ impl FigureScene {
 /// CLIP STUDIO's joint names (so poses map onto it) and Prism's own proportions. Every rotation is
 /// the identity; the offsets point each bone where it hangs.
 pub fn standing_figure() -> Figure {
-    fn j(name: &str, offset: [f64; 3], children: Vec<Joint>) -> Joint {
-        Joint { name: name.into(), rotation: [1.0, 0.0, 0.0, 0.0], offset, children }
+    use crate::figure_standing::STANDING;
+    // Parents come before their children in the table, so building it backwards finds every
+    // joint's children already built.
+    let mut built: Vec<Option<Joint>> = STANDING.iter().map(|_| None).collect();
+    let mut tops = Vec::new();
+    for i in (0..STANDING.len()).rev() {
+        let Some((name, parent, offset)) = STANDING.get(i).copied() else { continue };
+        let mut children: Vec<Joint> =
+            STANDING.iter().enumerate().filter(|(_, row)| row.1 == i + 1).filter_map(|(k, _)| built.get_mut(k).and_then(Option::take)).collect();
+        children.shrink_to_fit();
+        let joint = Joint { name: name.into(), rotation: [1.0, 0.0, 0.0, 0.0], offset, children };
+        if parent == 0 {
+            tops.push(joint);
+        } else if let Some(slot) = built.get_mut(i) {
+            *slot = Some(joint);
+        }
     }
-    // Fingers: four joints each along the hand's direction `s` (±1 for left/right).
-    let fingers = |side: &str, s: f64| -> Vec<Joint> {
-        let finger = |name: &str, base: [f64; 3], lengths: [f64; 3]| {
-            let n = |i: usize| format!("{side}hand{name}{i}_bb_");
-            j(&n(1), base, vec![j(&n(2), [0.0, -lengths[0], 0.0], vec![j(&n(3), [0.0, -lengths[1], 0.0], vec![j(&n(4), [0.0, -lengths[2], 0.0], vec![])])])])
-        };
-        vec![
-            finger("thumb", [s * 1.4, -1.2, 1.6], [3.2, 2.8, 2.0]),
-            finger("index", [s * 1.3, -6.5, 0.9], [3.3, 2.0, 1.9]),
-            finger("middle", [s * 0.3, -6.6, 0.3], [3.5, 2.2, 2.0]),
-            finger("ring", [s * -0.7, -6.3, -0.3], [3.3, 2.1, 1.8]),
-            finger("pinky", [s * -1.6, -5.8, -0.8], [2.7, 1.8, 1.5]),
-        ]
-    };
-    let arm = |side: &str, s: f64| {
-        j(
-            &format!("{side}shoulder_bb_"),
-            [s * 2.5, 12.0, 0.0],
-            vec![j(
-                &format!("{side}arm_bb_"),
-                [s * 15.0, -1.0, 0.0],
-                vec![j(&format!("{side}forearm_bb_"), [0.0, -27.0, 0.0], vec![j(&format!("{side}hand_bb_"), [0.0, -24.0, 0.0], fingers(side, s))])],
-            )],
-        )
-    };
-    let leg = |side: &str, s: f64| {
-        j(
-            &format!("{side}upleg_bb_"),
-            [s * 9.0, -6.0, 0.0],
-            vec![j(
-                &format!("{side}leg_bb_"),
-                [0.0, -40.0, 0.0],
-                vec![j(
-                    &format!("{side}foot_bb_"),
-                    [0.0, -40.0, 0.0],
-                    vec![j(&format!("{side}toebase_bb_"), [0.0, -7.0, 12.0], vec![j(&format!("{side}toebase_end_bb_"), [0.0, 0.0, 6.0], vec![])])],
-                )],
-            )],
-        )
-    };
-    let head = j("neck_bb_", [0.0, 15.0, 0.0], vec![j("head_bb_", [0.0, 9.0, 0.0], vec![j("head_end_bb_", [0.0, 21.0, 0.0], vec![])])]);
-    let spine = j(
-        "spine_bb_",
-        [0.0, 2.0, 0.0],
-        vec![j("spine1_bb_", [0.0, 10.0, 0.0], vec![j("spine2_bb_", [0.0, 10.0, 0.0], vec![head, arm("left", 1.0), arm("right", -1.0)])])],
-    );
-    let hips = j("hips_bb_", [0.0, 94.0, 0.0], vec![j("hips_end_bb_", [0.0, -12.0, 0.0], vec![]), spine, leg("left", 1.0), leg("right", -1.0)]);
-    Figure { name: "Figure".into(), source: None, root: j("root_group_", [0.0; 3], vec![hips]), model: None }
+    tops.reverse();
+    let root = Joint { name: "root_group_".into(), rotation: [1.0, 0.0, 0.0, 0.0], offset: [0.0; 3], children: tops };
+    Figure { name: "Figure".into(), source: None, root, model: None, pins: Vec::new(), shape: BodyShape::default() }
 }
 
 #[cfg(test)]

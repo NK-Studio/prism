@@ -591,6 +591,8 @@ pub struct PrismApp {
     /// poses go to that figure, hand poses and Properties › Hand Pose to that hand, as with a
     /// selection in CLIP STUDIO.
     pub(crate) figure_pick: Option<figure_ui::FigurePick>,
+    /// The joint whose turning rings show on a figure layer: (layer, figure, joint).
+    pub(crate) figure_joint: Option<(prism_doc::LayerId, usize, String)>,
     /// Crop tool gesture in progress (see `crop_ui`).
     pub(crate) crop: crop_ui::CropState,
     pub(crate) arrow_handle_runtime: arrow_handles_ui::Runtime,
@@ -724,6 +726,7 @@ impl PrismApp {
             figure_drag: None,
             figure_seq: 0,
             figure_pick: None,
+            figure_joint: None,
             crop: Default::default(),
             shape_corner_runtime: Default::default(),
             arrow_handle_runtime: Default::default(),

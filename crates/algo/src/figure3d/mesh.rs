@@ -6,7 +6,7 @@
 //! same tree a figure is posed with. Skinning therefore needs only each joint's rigid change from
 //! its rest place to its posed place (`posed · rest⁻¹`), matched by joint name, whatever the
 //! original file's bind matrices and scales were (the reader bakes those in).
-use super::math::{IDENTITY, Q, V3, add, normalize_or, qconj, qmul, rotate, scale, sub};
+use super::math::{IDENTITY, Q, V3, add, dot, normalize_or, qconj, qmul, rotate, scale, sub};
 use super::skeleton::{Posed, pose};
 use prism_doc::figure::{Figure, Joint};
 use rayon::prelude::*;
@@ -99,6 +99,11 @@ pub struct Model {
     pub joints: Vec<String>,
     /// The skeleton in its rest pose; a figure using this model starts from it.
     pub rest: Joint,
+    /// Drawn in the scene's figure colour with the mannequin's light (Prism's built-in body),
+    /// not with its own materials under the characters' flat light.
+    pub matte: bool,
+    /// Guide lines drawn on a matte model (Prism's built-in body); one row per vertex.
+    pub guide: Option<super::guide::Guide>,
 }
 
 impl Model {
@@ -110,6 +115,9 @@ impl Model {
         }
         if self.normals.len() != n || self.uvs.len() != n || self.influences.len() != n {
             return Err("the model's vertex attributes disagree in length".into());
+        }
+        if self.guide.as_ref().is_some_and(|g| g.fields.len() != n) {
+            return Err("the model's guide lines disagree with its vertices".into());
         }
         if self.triangle_material.len() != self.triangles.len() {
             return Err("the model's triangles and materials disagree".into());
@@ -144,27 +152,69 @@ impl Model {
     }
 }
 
-/// A joint's rigid change from rest to posed: `p ↦ rot·(p − from) + to`.
+/// A joint's change from rest to posed: `p ↦ rot·S(p − from) + to`, where `S` scales by `size`
+/// and, across the bone `axis`, by `girth` as well (the figure's body shape).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Delta {
     rot: Q,
     from: V3,
     to: V3,
+    size: f64,
+    girth: f64,
+    axis: V3,
 }
 
 impl Delta {
-    const NONE: Delta = Delta { rot: IDENTITY, from: [0.0; 3], to: [0.0; 3] };
+    const NONE: Delta = Delta { rot: IDENTITY, from: [0.0; 3], to: [0.0; 3], size: 1.0, girth: 1.0, axis: [0.0, 1.0, 0.0] };
+
+    fn shaped(&self, v: V3) -> V3 {
+        if self.girth == 1.0 {
+            return scale(v, self.size);
+        }
+        let along = scale(self.axis, dot(v, self.axis));
+        scale(add(along, scale(sub(v, along), self.girth)), self.size)
+    }
 }
 
-fn deltas(model: &Model, posed: &[Posed]) -> Vec<Delta> {
+fn is_head(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with("head")
+}
+
+/// Joints whose skin keeps its thickness whatever the build: the head, hands and feet.
+fn keeps_girth(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    is_head(name) || ["hand", "foot", "toe", "thumb", "index", "middle", "ring", "pinky", "little"].iter().any(|k| n.contains(k))
+}
+
+fn deltas(model: &Model, figure: &Figure) -> Vec<Delta> {
     let rest = pose(&Figure { root: model.rest.clone(), ..Default::default() });
+    let shape = figure.shape.clamped();
+    // Each bone's direction at rest (towards its first child; the trunk's is up).
+    let axes: HashMap<String, V3> = rest
+        .iter()
+        .enumerate()
+        .map(|(i, j)| {
+            let child = rest.iter().find(|c| c.parent == Some(i));
+            let axis = child.map_or([0.0, 1.0, 0.0], |c| normalize_or(sub(c.pos, j.pos), [0.0, 1.0, 0.0]));
+            (j.name.clone(), rotate(qconj(j.rot), axis))
+        })
+        .collect();
+    let posed = &pose(figure)[..];
     let by_name = |list: &[Posed]| -> HashMap<String, (V3, Q)> { list.iter().map(|p| (p.name.clone(), (p.pos, p.rot))).collect() };
     let (rest, posed) = (by_name(&rest), by_name(posed));
     model
         .joints
         .iter()
         .map(|name| match (rest.get(name), posed.get(name)) {
-            (Some((rp, rq)), Some((pp, pq))) => Delta { rot: qmul(*pq, qconj(*rq)), from: *rp, to: *pp },
+            (Some((rp, rq)), Some((pp, pq))) => Delta {
+                rot: qmul(*pq, qconj(*rq)),
+                from: *rp,
+                to: *pp,
+                size: shape.height * if is_head(name) { shape.head } else { 1.0 },
+                girth: if keeps_girth(name) { 1.0 } else { shape.build },
+                // In the model's rest space (where `p − from` lives).
+                axis: axes.get(name).map_or([0.0, 1.0, 0.0], |a| rotate(*rq, *a)),
+            },
             _ => Delta::NONE,
         })
         .collect()
@@ -173,7 +223,7 @@ fn deltas(model: &Model, posed: &[Posed]) -> Vec<Delta> {
 /// The model's vertices and normals posed like `figure` (whose joints carry the model's joint
 /// names; joints it lacks leave their vertices at rest).
 pub fn skin(model: &Model, figure: &Figure) -> (Vec<V3>, Vec<V3>) {
-    let d = deltas(model, &pose(figure));
+    let d = deltas(model, figure);
     model
         .positions
         .par_iter()
@@ -187,7 +237,7 @@ pub fn skin(model: &Model, figure: &Figure) -> (Vec<V3>, Vec<V3>) {
                 }
                 let delta = d.get(usize::from(*j)).copied().unwrap_or(Delta::NONE);
                 let w = f64::from(*w);
-                pos = add(pos, scale(add(rotate(delta.rot, sub(*p, delta.from)), delta.to), w));
+                pos = add(pos, scale(add(rotate(delta.rot, delta.shaped(sub(*p, delta.from))), delta.to), w));
                 nor = add(nor, scale(rotate(delta.rot, *n), w));
                 total += w;
             }

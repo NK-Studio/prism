@@ -803,7 +803,7 @@ fn hand_strip(f: &prism_doc::figure::Figure, side: &str, path: &std::path::Path)
     hand.offset = [0.0, -4.0, 0.0];
     let arm = Joint { name: format!("{side}forearm_bb_"), rotation: [1.0, 0.0, 0.0, 0.0], offset: [0.0; 3], children: vec![hand] };
     let root = Joint { name: "root_group_".into(), rotation: [0.0, 0.0, 0.0, 1.0], offset: [0.0; 3], children: vec![arm] };
-    let figure = Figure { name: String::new(), source: None, root, model: None };
+    let figure = Figure { name: String::new(), source: None, root, model: None, pins: Vec::new(), shape: Default::default() };
     let mut strip = vec![0u8; (w * 3 * h * 4) as usize];
     for (k, yaw) in [0.0f64, 90.0, 45.0].into_iter().enumerate() {
         let mut scene = FigureScene { figures: vec![figure.clone()], ..Default::default() };

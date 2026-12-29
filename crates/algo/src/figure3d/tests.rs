@@ -33,8 +33,11 @@ fn a_framed_figure_renders_inside_its_bounds() {
     let (bx, by) = (belly[0] as i32, belly[1] as i32);
     assert!(alpha_at(&out, bx, by) > 0.99);
     assert_eq!(alpha_at(&out, 2, 2), 0.0);
-    let p = px(&out, bx, by);
+    // Beside the orange centre line, the body is the look's grey.
+    let p = px(&out, bx + 6, by);
     assert!(p[0] > 0.15 && p[0] < 0.95 && (p[0] - p[2]).abs() < 0.1, "shaded gray: {p:?}");
+    let centre = px(&out, bx, by);
+    assert!(centre[0] > centre[2] + 0.1, "the centre line is orange: {centre:?}");
 }
 
 #[test]
@@ -152,4 +155,63 @@ fn framing_faces_the_figure_and_the_camera_moves() {
     reach_to(&mut s, 0, "lefthand_bb_", goal).unwrap();
     let hand = joint_points(&s).into_iter().find(|j| j.name == "lefthand_bb_").unwrap();
     assert!((hand.doc[0] - goal[0]).abs() < 1e-6 && (hand.doc[1] - goal[1]).abs() < 1e-6, "{:?} vs {goal:?}", hand.doc);
+}
+
+#[test]
+fn the_light_comes_from_where_the_look_says() {
+    use prism_doc::figure::FigureLook;
+    let scene = FigureScene::default();
+    let view = View::new(&scene.camera, scene.placement).unwrap();
+    let from = |light: [f64; 2]| light_of(&FigureLook { light, ..Default::default() }, &view);
+    let near = |a: V3, b: V3| len(sub(a, b)) < 1e-9;
+    assert!(near(from([90.0, 0.0]), view.right) && near(from([0.0, 90.0]), view.up) && near(from([0.0, 0.0]), scale(view.fwd, -1.0)));
+    // A layer's first light: from the upper left, towards the viewer; a broken one falls back to it.
+    let first = from(FigureLook::LIGHT);
+    assert!(dot(first, view.up) > 0.4 && dot(first, view.right) < -0.2 && dot(first, view.fwd) < -0.5);
+    assert!(near(from([f64::NAN, 0.0]), first));
+    assert!(len(sub(from([-25.0, 33.6]), from([-25.1, 33.6]))) < 0.01, "the angles name that same light");
+}
+
+#[test]
+fn the_figure_casts_a_shadow_on_the_floor_away_from_the_light() {
+    // Seen from above, lit from the upper left: the shadow lies on the floor to the right of the
+    // feet, where no figure is.
+    let mut s = scene([400.0, 400.0]);
+    s.camera.pitch = 50.0;
+    s.look.light = [-60.0, 40.0];
+    assert!(s.look.shadow, "new figure layers have the shadow");
+    let allowed = Rect::new(-400, -400, 800, 800);
+    let mut plain = s.clone();
+    plain.look.shadow = false;
+    let view = View::new(&s.camera, s.placement).unwrap();
+    let l = light_of(&s.look, &view);
+    assert!(l[1] > 0.3);
+    // The floor point the top of a 100 cm pole at the feet would shade.
+    let (at, _) = view.project([-l[0] * 100.0 / l[1], 0.0, -l[2] * 100.0 / l[1]]).unwrap();
+    let (x, y) = (at[0] as i32, at[1] as i32);
+    for draft in [false, true] {
+        let off = render(&plain, &[], PixelFormat::RGBA8, allowed, RenderOptions { draft }, &Interrupt::NONE).unwrap();
+        let on = render(&s, &[], PixelFormat::RGBA8, allowed, RenderOptions { draft }, &Interrupt::NONE).unwrap();
+        assert_eq!(alpha_at(&off, x, y), 0.0, "no figure there (draft {draft})");
+        let p = px(&on, x, y);
+        assert!((p[3] - raster::SHADOW).abs() < 0.02 && p[0] < 0.02, "a translucent black: {p:?} (draft {draft})");
+        // The figure itself is drawn as before, over its shadow.
+        let belly = joint_points(&s).into_iter().find(|j| j.name == "spine1_bb_").unwrap().doc;
+        assert_eq!(px(&on, belly[0] as i32 + 6, belly[1] as i32), px(&off, belly[0] as i32 + 6, belly[1] as i32));
+        assert_eq!(alpha_at(&on, -390, -390), 0.0);
+    }
+    // The bounds take the shadow in; a light from below casts none; nor does a look without one.
+    let (with, without) = (bounds(&s, &[]).unwrap(), bounds(&plain, &[]).unwrap());
+    assert!(with.x1 > without.x1 && with.intersect(&without) == without, "{with:?} {without:?}");
+    let mut below = s.clone();
+    below.look.light = [-60.0, -40.0];
+    assert_eq!(bounds(&below, &[]), Some(without));
+    // A light skimming the floor does not throw the shadow across the document.
+    let mut low = s.clone();
+    low.look.light = [-90.0, 1.0];
+    let b = bounds(&low, &[]).unwrap();
+    assert!(f64::from(b.width()) < f64::from(without.height()) * 6.0, "{b:?}");
+    // Files saved before the shadow keep their look.
+    let old: FigureLook = serde_json::from_str(r#"{"color":[0.8,0.8,0.8],"outline":true,"outline_width":1.5}"#).unwrap();
+    assert!(!old.shadow && old.light == FigureLook::LIGHT);
 }

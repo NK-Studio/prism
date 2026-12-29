@@ -15,6 +15,7 @@ pub mod blend_if;
 pub mod comps;
 pub mod effects;
 pub mod figure;
+mod figure_standing;
 pub mod mode;
 pub mod pattern;
 pub mod slices;

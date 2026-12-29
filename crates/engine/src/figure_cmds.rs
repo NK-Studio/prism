@@ -6,7 +6,7 @@
 use crate::commands::{CommandSpec, layer_param};
 use crate::{EngineError, Result, Session};
 use prism_algo::figure3d::{self, RenderOptions};
-use prism_doc::figure::{Figure, FigureScene, MAX_FIGURES, standing_figure};
+use prism_doc::figure::{Figure, FigureScene, MAX_FIGURES};
 use prism_doc::{Document, Layer, LayerContent, LayerId};
 use prism_geom::Rect;
 use prism_io::sut::pose::{HandPose, Pose};
@@ -21,6 +21,11 @@ const JOINT: &str = "layer.figure.setJoint";
 const REACH: &str = "layer.figure.reachTo";
 const RESET: &str = "layer.figure.resetPose";
 const HAND: &str = "layer.figure.setHand";
+const DRAG: &str = "layer.figure.dragJoint";
+const PIN: &str = "layer.figure.setPin";
+const MOVE: &str = "layer.figure.moveFigure";
+const FLIP: &str = "layer.figure.flipPose";
+const SHAPE: &str = "layer.figure.setShape";
 const HAND_POSE: &str = "layer.figure.applyHandPose";
 const POSE: &str = "layer.figure.applyPose";
 const MODEL: &str = "layer.figure.importModel";
@@ -156,7 +161,7 @@ fn new_layer(s: &mut Session, p: &Value) -> Result<Value> {
     // A single pose names the layer; Prism's own figure gets "3D Figure N".
     let first = if figures.len() == 1 { figures.first().map(|f| f.name.clone()).unwrap_or_default() } else { String::new() };
     if figures.is_empty() {
-        figures.push(standing_figure());
+        figures.push(figure3d::body::relaxed_figure());
     }
     // Hand poses alone: Prism's standing figure with those hands.
     for f in &mut figures {
@@ -364,6 +369,157 @@ fn reach(s: &mut Session, p: &Value) -> Result<Value> {
     edit_scene(s, p, REACH, "Pose Joint", |scene| figure3d::reach_to(scene, i, &joint, point).map_err(|e| bad(REACH, e)))
 }
 
+fn drag_joint(s: &mut Session, p: &Value) -> Result<Value> {
+    let n = scene_len(s, p)?;
+    let i = figure_index(p, n, DRAG)?;
+    let joint = text(p, "joint", DRAG)?.ok_or_else(|| bad(DRAG, "`joint` is required"))?.to_string();
+    let point = numbers::<2>(p, "point", DRAG, 1e7)?.ok_or_else(|| bad(DRAG, "`point` is required"))?;
+    // Joints that stay put for this pull only (a controller's hands and feet).
+    let hold: Vec<String> = match p.get("hold") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) if a.len() <= prism_doc::figure::MAX_JOINTS => {
+            a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| bad(DRAG, "`hold` must be a list of joint names"))).collect::<Result<_>>()?
+        }
+        Some(_) => return Err(bad(DRAG, "`hold` must be a list of joint names")),
+    };
+    edit_scene(s, p, DRAG, "Pose Figure", |scene| figure3d::drag_to_holding(scene, i, &joint, point, &hold).map_err(|e| bad(DRAG, e)))
+}
+
+fn set_pin(s: &mut Session, p: &Value) -> Result<Value> {
+    let n = scene_len(s, p)?;
+    let i = figure_index(p, n, PIN)?;
+    let clear = flag(p, "clear", PIN)?;
+    let joint = text(p, "joint", PIN)?.map(str::to_string);
+    let on = match p.get("pinned") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(bad(PIN, "`pinned` must be true or false")),
+    };
+    if clear == joint.is_some() {
+        return Err(bad(PIN, "pass `joint` or `clear: true`"));
+    }
+    let mut pins = Vec::new();
+    let mut out = edit_scene(s, p, PIN, if clear { "Free Fixed Joints" } else { "Fix Joint" }, |scene| {
+        let f = scene.figures.get_mut(i).ok_or_else(|| bad(PIN, "no such figure"))?;
+        match &joint {
+            Some(j) => {
+                figure3d::ik::set_pin(f, j, on).map_err(|e| bad(PIN, e))?;
+            }
+            None => f.pins.clear(),
+        }
+        pins = f.pins.clone();
+        Ok(())
+    })?;
+    out["pins"] = json!(pins);
+    Ok(out)
+}
+
+fn set_shape(s: &mut Session, p: &Value) -> Result<Value> {
+    use prism_doc::figure::BodyShape;
+    let n = scene_len(s, p)?;
+    let only = p.get("figure").map(|_| figure_index(p, n, SHAPE)).transpose()?;
+    let reset = flag(p, "reset", SHAPE)?;
+    let height = number(p, "height", SHAPE, BodyShape::HEIGHT)?;
+    let head = number(p, "head", SHAPE, BodyShape::HEAD)?;
+    let build = number(p, "build", SHAPE, BodyShape::BUILD)?;
+    if !reset && height.is_none() && head.is_none() && build.is_none() {
+        return Err(bad(SHAPE, "pass `height`, `head`, `build` or `reset: true`"));
+    }
+    let mut shapes = Vec::new();
+    let mut out = edit_scene(s, p, SHAPE, "Body Shape", |scene| {
+        for (k, f) in scene.figures.iter_mut().enumerate() {
+            if only.is_none_or(|i| i == k) {
+                // The feet stay where they stand as the figure grows or shrinks.
+                let floor = |f: &Figure| figure3d::skeleton::pose(f).iter().map(|j| j.pos[1]).fold(f64::INFINITY, f64::min);
+                let before = floor(f);
+                let mut shape = if reset { BodyShape::default() } else { f.shape };
+                shape.height = height.unwrap_or(shape.height);
+                shape.head = head.unwrap_or(shape.head);
+                shape.build = build.unwrap_or(shape.build);
+                f.shape = shape.clamped();
+                let after = floor(f);
+                if before.is_finite() && after.is_finite() {
+                    f.root.offset[1] += before - after;
+                }
+            }
+            shapes.push(json!({"height": f.shape.height, "head": f.shape.head, "build": f.shape.build}));
+        }
+        Ok(())
+    })?;
+    out["shapes"] = json!(shapes);
+    Ok(out)
+}
+
+fn move_figure(s: &mut Session, p: &Value) -> Result<Value> {
+    let n = scene_len(s, p)?;
+    let i = figure_index(p, n, MOVE)?;
+    let translate = numbers::<3>(p, "translate", MOVE, prism_doc::figure::MAX_COORD)?;
+    let by = match p.get("moveBy") {
+        None | Some(Value::Null) => None,
+        Some(m) => {
+            let plane = match text(m, "plane", MOVE)? {
+                Some("floor") | None => figure3d::MovePlane::Floor,
+                Some("height") => figure3d::MovePlane::Height,
+                Some("picture") => figure3d::MovePlane::Picture,
+                Some(_) => return Err(bad(MOVE, "`moveBy.plane` must be \"floor\", \"height\" or \"picture\"")),
+            };
+            Some((plane, numbers::<2>(m, "delta", MOVE, 1e7)?.ok_or_else(|| bad(MOVE, "`moveBy.delta` must be [dx, dy]"))?))
+        }
+    };
+    let turn = match p.get("rotateBy") {
+        None | Some(Value::Null) => None,
+        Some(r) => {
+            let degrees = number(r, "degrees", MOVE, -1e4..=1e4)?.ok_or_else(|| bad(MOVE, "`rotateBy.degrees` is required"))?;
+            let axis = match r.get("axis") {
+                Some(Value::String(a)) if a == "x" => [1.0, 0.0, 0.0],
+                Some(Value::String(a)) if a == "y" => [0.0, 1.0, 0.0],
+                Some(Value::String(a)) if a == "z" => [0.0, 0.0, 1.0],
+                _ => return Err(bad(MOVE, "`rotateBy.axis` must be \"x\", \"y\" or \"z\"")),
+            };
+            Some((axis, degrees))
+        }
+    };
+    let ground = flag(p, "ground", MOVE)?;
+    if translate.is_none() && by.is_none() && turn.is_none() && !ground {
+        return Err(bad(MOVE, "pass `translate`, `moveBy`, `rotateBy` or `ground`"));
+    }
+    edit_scene(s, p, MOVE, "Move Figure", |scene| {
+        if let Some(t) = translate {
+            let f = scene.figures.get_mut(i).ok_or_else(|| bad(MOVE, "no such figure"))?;
+            figure3d::ik::translate(f, t).map_err(|e| bad(MOVE, e))?;
+        }
+        if let Some((plane, delta)) = by {
+            figure3d::move_figure_by(scene, i, plane, delta).map_err(|e| bad(MOVE, e))?;
+        }
+        if let Some((axis, degrees)) = turn {
+            figure3d::turn_figure(scene, i, axis, degrees).map_err(|e| bad(MOVE, e))?;
+        }
+        if ground {
+            let f = scene.figures.get_mut(i).ok_or_else(|| bad(MOVE, "no such figure"))?;
+            // The same skeleton standing: the model's rest pose, or Prism's standing figure.
+            let rest = match &f.model {
+                Some(m) => Figure { root: crate::figure_models::model_of(m).map_err(|e| bad(MOVE, e))?.rest.clone(), ..Default::default() },
+                None => figure3d::body::relaxed_figure(),
+            };
+            figure3d::ik::ground(f, &rest);
+        }
+        Ok(())
+    })
+}
+
+fn flip_pose(s: &mut Session, p: &Value) -> Result<Value> {
+    let n = scene_len(s, p)?;
+    let only = p.get("figure").map(|_| figure_index(p, n, FLIP)).transpose()?;
+    edit_scene(s, p, FLIP, "Flip Pose", |scene| {
+        for (k, f) in scene.figures.iter_mut().enumerate() {
+            if only.is_none_or(|i| i == k) {
+                figure3d::ik::flip(f);
+            }
+        }
+        Ok(())
+    })
+}
+
 fn reset(s: &mut Session, p: &Value) -> Result<Value> {
     let n = scene_len(s, p)?;
     let only = p.get("figure").map(|_| figure_index(p, n, RESET)).transpose()?;
@@ -374,7 +530,7 @@ fn reset(s: &mut Session, p: &Value) -> Result<Value> {
                 // stands.
                 let mut rest = match &f.model {
                     Some(m) => crate::figure_models::model_of(m).map_err(|e| bad(RESET, e))?.rest.clone(),
-                    None => standing_figure().root,
+                    None => figure3d::body::relaxed_figure().root,
                 };
                 rest.offset = f.root.offset;
                 rest.rotation = f.root.rotation;
@@ -475,7 +631,7 @@ pub(crate) fn import_model(s: &mut Session, p: &Value) -> Result<Value> {
     let model = prism_doc::figure::FigureModel { file_name, bytes: std::sync::Arc::new(bytes) };
     let parsed = crate::figure_models::model_of(&model).map_err(|e| bad(MODEL, e))?;
     let name = parsed.title.clone();
-    let figure = Figure { name: name.clone(), source: Some(model.file_name.clone()), root: parsed.rest.clone(), model: Some(model) };
+    let figure = Figure { name: name.clone(), source: Some(model.file_name.clone()), root: parsed.rest.clone(), model: Some(model), pins: Vec::new(), shape: Default::default() };
     // Into an existing figure layer: beside the figures already there.
     let target = match p.get("layer") {
         Some(_) => Some(layer_param(s, p)?),
@@ -680,7 +836,18 @@ fn set_look(s: &mut Session, p: &Value) -> Result<Value> {
     let color = p.get("color").map(|v| color_of(v).ok_or_else(|| bad(LOOK, "`color` must be \"#rrggbb\" or [r, g, b] in 0..1"))).transpose()?;
     let outline = p.get("outline").map(|v| v.as_bool().ok_or_else(|| bad(LOOK, "`outline` must be a boolean"))).transpose()?;
     let width = number(p, "outlineWidth", LOOK, 0.0..=prism_doc::figure::FigureLook::MAX_OUTLINE)?;
+    let light = numbers::<2>(p, "light", LOOK, 360.0)?;
+    let shadow = p.get("shadow").map(|v| v.as_bool().ok_or_else(|| bad(LOOK, "`shadow` must be a boolean"))).transpose()?;
+    if light.is_some_and(|l| l[1].abs() > 90.0) {
+        return Err(bad(LOOK, "`light` is [round -360..360, height -90..90] in degrees"));
+    }
     edit_scene(s, p, LOOK, "3D Figure Look", |scene| {
+        if let Some(l) = light {
+            scene.look.light = l;
+        }
+        if let Some(on) = shadow {
+            scene.look.shadow = on;
+        }
         if let Some(c) = color {
             scene.look.color = c;
         }
@@ -710,6 +877,20 @@ fn rasterize(s: &mut Session, p: &Value) -> Result<Value> {
 /// Joint handles of a figure layer for the canvas editor and agents.
 pub fn joints(doc: &Document, id: LayerId) -> Vec<figure3d::JointPoint> {
     doc.layer(id).and_then(|l| l.figure.as_ref()).map(figure3d::joint_points).unwrap_or_default()
+}
+
+/// The skin of a figure layer under the document point `p` (see [`figure3d::pick::surface_at`]).
+pub fn surface_at(doc: &Document, id: LayerId, p: [f64; 2]) -> Option<figure3d::pick::SkinHit> {
+    let scene = doc.layer(id)?.figure.as_ref()?;
+    let models = crate::figure_models::models_of(scene).ok()?;
+    figure3d::pick::surface_at(scene, &models, p)
+}
+
+/// Where the skin that follows `joints` of figure `figure` shows (see [`figure3d::pick::showing`]).
+pub fn showing(doc: &Document, id: LayerId, figure: usize, joints: &[String]) -> Vec<[[f64; 2]; 3]> {
+    let Some(scene) = doc.layer(id).and_then(|l| l.figure.as_ref()) else { return Vec::new() };
+    let Ok(models) = crate::figure_models::models_of(scene) else { return Vec::new() };
+    figure3d::pick::showing(scene, &models, figure, joints)
 }
 
 fn has_doc(s: &Session) -> std::result::Result<(), String> {
@@ -742,6 +923,35 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"layer":id?,"uuid":pose id?|"path"?|"data"?,"root"?} (another figure, placed by its own pose)"#,
             has_figure,
             add_pose
+        ),
+        spec!(
+            DRAG,
+            "Drag Figure Part",
+            r#"{"layer":id?,"figure":index=0,"joint":name,"point":[x,y] document px,"hold":[joint names]? (hands and feet that stay put for this pull, as far as their limbs reach),"draft":bool=false} (pull the joint there at its depth: a hand or foot bends its limb and the body leans after it, the hips carry the body; fixed joints stay; joints keep within what a body does)"#,
+            has_figure,
+            drag_joint
+        ),
+        spec!(
+            PIN,
+            "Fix Figure Joint",
+            r#"{"layer":id?,"figure":index=0,"joint":name?,"pinned":bool? (absent: toggle),"clear":bool=false (free every joint)} → {layer, pins}"#,
+            has_figure,
+            set_pin
+        ),
+        spec!(
+            MOVE,
+            "Move Figure",
+            r#"{"layer":id?,"figure":index=0,"translate":[x,y,z] cm?,"moveBy":{"plane":"floor"|"height"|"picture","delta":[dx,dy] px}?,"rotateBy":{"axis":"x"|"y"|"z","degrees":n}? (about the hips),"ground":bool=false (stand on the floor),"draft":bool=false}"#,
+            has_figure,
+            move_figure
+        ),
+        spec!(FLIP, "Flip Pose", r#"{"layer":id?,"figure":index? (default: every figure)} (mirror the pose left to right)"#, has_figure, flip_pose),
+        spec!(
+            SHAPE,
+            "Body Shape",
+            r#"{"layer":id?,"figure":index? (default: every figure),"height":0.5..1.5?,"head":0.6..1.8?,"build":0.6..1.6?,"reset":bool=false,"draft":bool=false} (factors of the body as modelled; the feet stay on the floor)"#,
+            has_figure,
+            set_shape
         ),
         spec!(REMOVE, "Remove Figure", r#"{"layer":id?,"figure":index}"#, has_figure, remove_figure),
         spec!(
@@ -807,7 +1017,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_figure,
             reset
         ),
-        spec!(LOOK, "3D Figure Look", r##"{"layer":id?,"color":"#rrggbb"|[r,g,b]?,"outline":bool?,"outlineWidth":0..64?}"##, has_figure, set_look),
+        spec!(LOOK, "3D Figure Look", r##"{"layer":id?,"color":"#rrggbb"|[r,g,b]?,"outline":bool?,"outlineWidth":0..64?,"light":[round -360..360, height -90..90]? (degrees, seen from the camera: 0 from the viewer, positive from the right and from above),"shadow":bool? (the figures' shadow on the floor)}"##, has_figure, set_look),
         spec!(RASTERIZE, "3D Figure", r#"{"layer":id?} (keep the pixels, drop the figures)"#, has_figure, rasterize),
     ]
 }

@@ -941,6 +941,10 @@ fn dispatch(app: &mut PrismApp, ctx: &egui::Context, req: &ControlRequest) -> Ou
                         }
                         continue;
                     }
+                    // A right-click on a figure's body fixes that joint (as on the canvas).
+                    if down && crate::figure_ui::controls::secondary(app, [x, y]) {
+                        continue;
+                    }
                     // Right-click with the Move tool, or ⌘/Ctrl+right-click: list the layers there.
                     if crate::layer_pick_ui::is_gesture(app.ui.tool, mods) {
                         if down {
@@ -1156,7 +1160,7 @@ pub fn inspect(app: &PrismApp, ctx: &egui::Context) -> Value {
     let screen = ctx.content_rect();
     let dialogs: Vec<Value> =
         app.ui.dialogs.iter().map(|d| json!({"id": d.id, "kind": d.kind, "title": crate::dialogs::title(d), "fields": d.fields, "window": d.window, "presentation":d.presentation,"sourceDocument":d.source_document,"sourceRevision":d.source_revision})).collect();
-    json!({
+    let mut out = json!({
         "window": {"width": screen.width(), "height": screen.height(), "pixelsPerPoint": ctx.pixels_per_point()},
         "tool": app.ui.tool,
         "cursorResource": crate::cursor_pack::last_drawn(ctx),
@@ -1210,7 +1214,12 @@ pub fn inspect(app: &PrismApp, ctx: &egui::Context) -> Value {
         "distort": app.distort.describe(),
         "jobs": crate::jobs_ui::inspect(app),
         "cameraRaw": app.camera_raw.as_ref().map(|d| d.describe(&app.ui.camera_raw_scope, &app.ui.camera_raw_preview)),
-    })
+    });
+    // Added outside the literal, which is at the macro's nesting limit.
+    if let Some(o) = out.as_object_mut() {
+        o.insert("figureControls".into(), crate::figure_ui::controls::inspect(app));
+    }
+    out
 }
 
 pub fn save_screenshot(app: &mut PrismApp, image: &egui::ColorImage, path: Option<&str>) -> Value {

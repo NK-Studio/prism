@@ -98,6 +98,8 @@ fn scene_of(m: &Model) -> (FigureScene, Vec<Option<Arc<Model>>>) {
     let mut s = FigureScene { figures: vec![figure(m)], ..Default::default() };
     // The strip is only a few pixels wide: no outline over it.
     s.look.outline = false;
+    // Nor a floor shadow beside it: these tests look at the strip alone.
+    s.look.shadow = false;
     let models = vec![Some(Arc::new(m.clone()))];
     frame(&mut s, &models, [50.0, 50.0], 80.0, true).unwrap();
     (s, models)

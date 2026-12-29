@@ -3704,6 +3704,32 @@ cspTool	Space evenly	균등 배치
 	3D Figure Layer	3D 인형 레이어
 	Fit Figures	인형 맞추기
 	Zoom in on a hand to pose its fingers	손을 확대하면 손가락 관절을 움직일 수 있습니다
+	Turn the camera (drag)	카메라 회전(드래그)
+	Move the camera (drag)	카메라 평행 이동(드래그)
+	Move the camera nearer or farther (drag)	카메라 앞뒤 이동(드래그)
+	Move the figure over the floor (drag)	인형을 바닥 위에서 이동(드래그)
+	Move the figure up or down (drag)	인형을 위아래로 이동(드래그)
+	Tip the figure forward or back (drag)	인형을 앞뒤로 기울이기(드래그)
+	Turn the figure about (drag)	인형을 좌우로 돌리기(드래그)
+	Tip the figure sideways (drag)	인형을 옆으로 기울이기(드래그)
+	Flip the pose left to right	자세 좌우 반전
+	Reset the pose	자세 초기화
+	Free every fixed joint	관절 고정 모두 해제
+	Next camera angle	다음 카메라 앵글
+	Fit the figure to the canvas	인형을 캔버스에 맞추기
+	Stand the figure on the floor	인형을 바닥에 세우기
+	Joint fixed: it stays put while you drag other parts; right-click it again to free it	관절을 고정했습니다. 다른 부위를 끌어도 제자리에 있습니다. 다시 우클릭하면 풀립니다
+	Joint freed	관절 고정을 풀었습니다
+	Head size	머리 크기
+	Build	체격
+	The body as it is modelled	모델링된 원래 체형
+	Body Shape	체형
+	Reset Shape	체형 초기화
+	Previous figure	이전 인형
+	Next figure	다음 인형
+	Light direction	광원 방향
+	Light height	광원 높이
+	Floor shadow	바닥 그림자
 	Hand Pose	손 포즈
 	A locked finger keeps its pose	잠근 손가락은 지금 자세를 유지합니다
 	Drag in the triangle to blend the hands between flat, spread and closed	삼각형 안을 드래그해 편 손, 벌린 손, 쥔 손 사이로 손 모양을 섞습니다

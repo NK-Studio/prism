@@ -8,12 +8,15 @@
 //! sample points ([`raster`]). 2×2 samples per pixel (one for drafts), Lambert + ambient
 //! shading, and lines where the depth jumps (silhouettes and limbs in front of the body). Row
 //! bands render in parallel.
+pub mod body;
+pub mod guide;
 pub mod camera;
 pub mod hand;
 pub mod ik;
 pub mod mannequin;
 pub mod math;
 pub mod mesh;
+pub mod pick;
 pub(crate) mod raster;
 pub mod retarget;
 pub mod skeleton;
@@ -44,6 +47,29 @@ const DRAFT_FULL_RES: i64 = 1_500_000;
 pub struct RenderOptions {
     /// One sample per pixel (for live dragging); the final render uses four.
     pub draft: bool,
+}
+
+/// What each figure is drawn with: its character model, else Prism's built-in body (`None` only
+/// when that cannot be read: the capsule mannequin), and the figure that poses it (the built-in
+/// body is posed on its own skeleton: see [`body::driver`]).
+struct Cast {
+    figures: Vec<Figure>,
+    models: Vec<Option<Arc<mesh::Model>>>,
+}
+
+fn cast(scene: &FigureScene, models: &Models) -> Cast {
+    let body = body::builtin();
+    let (figures, models) = scene
+        .figures
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match (models.get(i).cloned().flatten(), &body) {
+            (Some(m), _) => (f.clone(), Some(m)),
+            (None, Some(b)) => (body::driver(f, b), Some(b.clone())),
+            (None, None) => (f.clone(), None),
+        })
+        .unzip();
+    Cast { figures, models }
 }
 
 /// A solid placed for rendering: its shape and its document-space bounding box.
@@ -87,15 +113,16 @@ fn solids(scene: &FigureScene, models: &Models, view: &View) -> Vec<Solid> {
 /// The document rectangle the scene's figures cover (outline included), if any.
 pub fn bounds(scene: &FigureScene, models: &Models) -> Option<Rect> {
     let view = View::new(&scene.camera, scene.placement)?;
-    let meshes = Meshes::build(scene, models, &view);
-    bounds_of(scene, &solids(scene, models, &view), &meshes)
+    let cast = cast(scene, models);
+    let meshes = Meshes::build(&cast.figures, &cast.models, scene.look.color, &view, shadow_light(scene, &view));
+    bounds_of(scene, &solids(scene, &cast.models, &view), &meshes)
 }
 
 fn bounds_of(scene: &FigureScene, s: &[Solid], meshes: &Meshes) -> Option<Rect> {
     let margin = scene.look.outline_width.max(0.0) + 2.0;
     let mesh_box = meshes.bbox().map(|b| [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]);
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for b in s.iter().map(|s| s.bbox).chain(mesh_box) {
+    for b in s.iter().map(|s| s.bbox).chain(mesh_box).chain(meshes.shadow_bbox()) {
         x0 = x0.min(b[0]);
         y0 = y0.min(b[1]);
         x1 = x1.max(b[2]);
@@ -133,14 +160,31 @@ fn sample(view: &View, solids: &[&Solid], light: V3, color: [f32; 3], p: [f64; 2
     }
 }
 
+/// The direction towards the scene's light (world).
+fn light_of(look: &prism_doc::figure::FigureLook, view: &View) -> V3 {
+    if look.light == prism_doc::figure::FigureLook::LIGHT || !look.light.iter().all(|v| v.is_finite()) {
+        // The light figure layers have always had.
+        return normalize_or(add(add(scale(view.up, 0.55), scale(view.right, -0.35)), scale(view.fwd, -0.75)), [0.0, 0.0, 1.0]);
+    }
+    let (round, height) = (look.light[0].to_radians(), look.light[1].clamp(-90.0, 90.0).to_radians());
+    let flat = add(scale(view.right, round.sin()), scale(view.fwd, -round.cos()));
+    normalize_or(add(scale(flat, height.cos()), scale(view.up, height.sin())), [0.0, 0.0, 1.0])
+}
+
+/// The light the figures' floor shadow falls away from, when the look has one.
+fn shadow_light(scene: &FigureScene, view: &View) -> Option<V3> {
+    scene.look.shadow.then(|| light_of(&scene.look, view))
+}
+
 /// Render the scene's figures. The surface covers the figures' bounds within `allowed` (pass the
 /// canvas grown by a margin; renders are not clipped to the canvas so moving the layer never
 /// cuts an edge).
 pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed: Rect, opts: RenderOptions, ctl: &Interrupt) -> Result<Surface, String> {
     scene.validate()?;
     let view = View::new(&scene.camera, scene.placement).ok_or("the figure layer's placement cannot be inverted")?;
-    let solids = solids(scene, models, &view);
-    let meshes = Meshes::build(scene, models, &view);
+    let cast = cast(scene, models);
+    let solids = solids(scene, &cast.models, &view);
+    let meshes = Meshes::build(&cast.figures, &cast.models, scene.look.color, &view, shadow_light(scene, &view));
     let mut surface = Surface::new(format);
     let Some(area) = bounds_of(scene, &solids, &meshes).map(|b| b.intersect(&allowed)).filter(|r| !r.is_empty()) else {
         return Ok(surface);
@@ -149,7 +193,7 @@ pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed
     if pixels > MAX_PIXELS {
         return Err("the figures are too large to render: zoom the camera out or scale the layer down".into());
     }
-    let light = normalize_or(add(add(scale(view.up, 0.55), scale(view.right, -0.35)), scale(view.fwd, -0.75)), [0.0, 0.0, 1.0]);
+    let light = light_of(&scene.look, &view);
     let color = scene.look.color;
     let width = scene.look.outline.then_some(scene.look.outline_width).filter(|w| *w > 0.0);
     let reach = width.map_or(0, |w| w.ceil() as i32 + 1);
@@ -184,6 +228,8 @@ pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed
                 };
                 let mesh_centre = mesh_at(f64::from(band.x0) + 0.5, f64::from(ext0) + 0.5, rows);
                 let mesh_subs: Vec<Vec<(f64, [f32; 4])>> = offsets.iter().map(|o| mesh_at(f64::from(band.x0) + o[0], f64::from(band.y0) + o[1], hu)).collect();
+                let shadow_subs: Vec<Vec<bool>> =
+                    offsets.iter().map(|o| meshes.shadow(Grid { x0: f64::from(band.x0) + o[0], y0: f64::from(band.y0) + o[1], step: 1.0, cols: wu, rows: hu })).collect();
                 // Centre-sample depth for the band and its outline margin.
                 let mut depth = vec![f64::INFINITY; wu * rows];
                 for (r, row) in depth.chunks_mut(wu.max(1)).enumerate() {
@@ -249,6 +295,9 @@ pub fn render(scene: &FigureScene, models: &Models, format: PixelFormat, allowed
                                 }
                             }
                         }
+                        // The floor shadow shows wherever no figure covers it.
+                        let shaded = shadow_subs.iter().filter(|s| s.get(i * wu + c as usize).copied().unwrap_or(false)).count();
+                        let (rgb, alpha) = raster::over_shadow(rgb, alpha, shaded as f32 / n);
                         let base = (i * wu + c as usize) * channels;
                         let wrote = prism_raster::from_rgba_into(&format, [rgb[0], rgb[1], rgb[2], alpha], &mut px);
                         if let Some(dst) = out.get_mut(base..base + channels) {
@@ -292,6 +341,8 @@ fn draft_band(view: &View, solids: &[Solid], meshes: &Meshes, light: V3, color: 
         let rows = usize::try_from((h + block - 1) / block).unwrap_or(0);
         meshes.raster(Grid { x0: f64::from(band.x0) + half, y0: f64::from(band.y0) + half, step: f64::from(block), cols, rows }, light, view)
     };
+    let rows = usize::try_from((h + block - 1) / block).unwrap_or(0);
+    let shadow = meshes.shadow(Grid { x0: f64::from(band.x0) + half, y0: f64::from(band.y0) + half, step: f64::from(block), cols, rows });
     for by in (0..h).step_by(block as usize) {
         for bx in (0..w).step_by(block as usize) {
             let centre = [f64::from(band.x0 + bx) + half, f64::from(band.y0 + by) + half];
@@ -299,7 +350,8 @@ fn draft_band(view: &View, solids: &[Solid], meshes: &Meshes, light: V3, color: 
             let cell = usize::try_from(by / block).unwrap_or(0) * cols + usize::try_from(bx / block).unwrap_or(0);
             let meshed = mesh.get(cell).copied().unwrap_or((f64::INFINITY, [0.0; 4]));
             let s = if meshed.0 < traced.0 { meshed.1 } else { traced.1 };
-            let alpha = s[3];
+            let cover = if shadow.get(cell).copied().unwrap_or(false) { 1.0 } else { 0.0 };
+            let (s, alpha) = raster::over_shadow([s[0], s[1], s[2]], s[3], cover);
             let wrote = prism_raster::from_rgba_into(format, [s[0], s[1], s[2], alpha], &mut px);
             for y in by..(by + block).min(h) {
                 for x in bx..(bx + block).min(w) {
@@ -358,7 +410,8 @@ pub fn joint_points(scene: &FigureScene) -> Vec<JointPoint> {
 /// mesh's posed box (meshes reach past their joints: hair, hands, shoes).
 fn all_joints(scene: &FigureScene, models: &Models) -> Vec<V3> {
     let mut out: Vec<V3> = scene.figures.iter().flat_map(|f| skeleton::pose(f).into_iter().map(|p| p.pos)).collect();
-    for (f, m) in scene.figures.iter().zip(models) {
+    let cast = cast(scene, models);
+    for (f, m) in cast.figures.iter().zip(&cast.models) {
         if let Some((lo, hi)) = m.as_deref().and_then(|m| mesh::posed_bounds(m, f)) {
             for k in 0..8 {
                 out.push([if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }]);
@@ -476,7 +529,11 @@ pub fn rotate_joint(scene: &mut FigureScene, figure: usize, name: &str, axis: V3
         return Err("invalid joint rotation".into());
     }
     let f = scene.figures.get_mut(figure).ok_or("no such figure")?;
-    ik::rotate_joint(f, name, axis_angle(axis, degrees.to_radians()))
+    let before = f.clone();
+    ik::rotate_joint(f, name, axis_angle(axis, degrees.to_radians()))?;
+    // A hand on a joint's ring stops where the body does.
+    ik::keep_limits(f, &before);
+    Ok(())
 }
 
 /// Move end joint `name` (a hand, a foot) of figure `figure` towards the document point `doc`,
@@ -492,6 +549,69 @@ pub fn reach_to(scene: &mut FigureScene, figure: usize, name: &str, doc: [f64; 2
     }
     let target = view.unproject(doc, depth);
     ik::reach(f, name, target)
+}
+
+/// Drag joint `name` of figure `figure` towards the document point `doc`, at the depth it is
+/// now: the whole-body solver of [`ik::drag`], which honours the figure's pinned joints.
+pub fn drag_to(scene: &mut FigureScene, figure: usize, name: &str, doc: [f64; 2]) -> Result<(), String> {
+    drag_to_holding(scene, figure, name, doc, &[])
+}
+
+/// [`drag_to`] with joints held for this pull (see [`ik::drag_holding`]).
+pub fn drag_to_holding(scene: &mut FigureScene, figure: usize, name: &str, doc: [f64; 2], held: &[String]) -> Result<(), String> {
+    let view = View::new(&scene.camera, scene.placement).ok_or("invalid placement")?;
+    let f = scene.figures.get_mut(figure).ok_or("no such figure")?;
+    let posed = skeleton::pose(f);
+    let j = skeleton::find(&posed, name).ok_or_else(|| format!("the figure has no joint {name:?}"))?;
+    let depth = view.to_camera(j.pos)[2];
+    if depth <= NEAR {
+        return Err("the joint is behind the camera".into());
+    }
+    let target = view.unproject(doc, depth);
+    ik::drag_holding(f, name, target, held)
+}
+
+/// How a pointer drag moves a whole figure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovePlane {
+    /// Over the floor: sideways with the pointer, and away from the camera as it goes up.
+    Floor,
+    /// Up and down only.
+    Height,
+    /// In the picture plane, under the pointer.
+    Picture,
+}
+
+/// Move figure `figure` as a pointer drag of `delta` document pixels would.
+pub fn move_figure_by(scene: &mut FigureScene, figure: usize, plane: MovePlane, delta: [f64; 2]) -> Result<(), String> {
+    if !delta.iter().all(|v| v.is_finite()) {
+        return Err("invalid move".into());
+    }
+    let view = View::new(&scene.camera, scene.placement).ok_or("invalid placement")?;
+    let f = scene.figures.get_mut(figure).ok_or("no such figure")?;
+    let depth = view.to_camera(ik::centre(f))[2].max(NEAR);
+    // Document pixels to image-plane units (the placement may turn and mirror), then to centimetres.
+    let o = view.inverse.apply(Point::new(0.0, 0.0));
+    let d = view.inverse.apply(Point::new(delta[0], delta[1]));
+    let (dx, dy) = ((d.x - o.x) * depth / view.focal, (d.y - o.y) * depth / view.focal);
+    let flat = |v: V3| normalize_or([v[0], 0.0, v[2]], [0.0; 3]);
+    let by = match plane {
+        MovePlane::Picture => math::add(math::scale(view.right, dx), math::scale(view.up, -dy)),
+        MovePlane::Height => [0.0, -dy, 0.0],
+        MovePlane::Floor => math::add(math::scale(flat(view.right), dx), math::scale(flat(view.fwd), -dy)),
+    };
+    ik::translate(f, by)
+}
+
+/// Turn figure `figure` by `degrees` about the world `axis` through its hips.
+pub fn turn_figure(scene: &mut FigureScene, figure: usize, axis: V3, degrees: f64) -> Result<(), String> {
+    if !degrees.is_finite() || !axis.iter().all(|v| v.is_finite()) || len(axis) < 1e-9 {
+        return Err("invalid turn".into());
+    }
+    let f = scene.figures.get_mut(figure).ok_or("no such figure")?;
+    let pivot = ik::centre(f);
+    ik::turn(f, axis_angle(axis, degrees.to_radians()), pivot);
+    Ok(())
 }
 
 /// The direction of joint `name`'s bone: from the joint to its first child (world).

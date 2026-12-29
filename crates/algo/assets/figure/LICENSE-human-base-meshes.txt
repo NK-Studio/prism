@@ -1,0 +1,16 @@
+body.bin is derived from "Human Base Meshes" by Blender Studio (bundle v1.4.1, the mesh
+"GEO-body_male_realistic"):
+
+  https://www.blender.org/download/demo-files/  (Asset Bundles › Human Base Meshes)
+  https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip
+
+Blender Studio released the bundle under CC0 1.0 Universal (public domain dedication):
+
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+The bundle carries no licence file of its own; the dedication is stated on the pages above.
+
+Prism's changes (tools/figure-body/build_body.py): the mesh is bound to Prism's figure joints,
+baked into the standing rest pose, its head replaced by a plain mannequin's, its muscles
+smoothed and its proportions changed. Those changes, like the rest of Prism, are
+MIT OR Apache-2.0.
