@@ -11,7 +11,8 @@
 //! in CLIP STUDIO; a click on empty canvas drops the pick. Drag anywhere else:
 //! orbit the camera (⇧: move the figures, ⌥: dolly). Every move runs one `layer.figure.*` command
 //! with `draft: true` under one `coalesce` key, and the release re-renders at full quality into
-//! the same history step, so a gesture undoes in one go and replays like any command.
+//! the same history step, so a gesture undoes in one go and replays like any command. While the
+//! camera or a whole figure turns, the floor shows its grid ([`floor_grid`]).
 use egui::{Color32, Stroke};
 use prism_algo::figure3d::JointPoint;
 use prism_doc::{Document, Layer, LayerId};
@@ -24,6 +25,7 @@ use crate::state::Tool;
 use crate::widgets;
 
 pub mod controls;
+mod floor_grid;
 use controls::Control;
 
 /// Grab radius in screen points.
@@ -656,6 +658,10 @@ pub fn cursor(app: &PrismApp, p: [f64; 2]) -> Option<egui::CursorIcon> {
 /// The finger dots of open hands and the bones between them, the pick, and the controls, while
 /// the editor is live.
 pub fn draw(app: &PrismApp, painter: &egui::Painter, xf: &crate::canvas::ViewXform) {
+    // Under the controls, and also while a camera slider in Properties turns it with another tool.
+    if floor_grid::shown(app, painter.ctx()) {
+        floor_grid::draw(app, painter, xf);
+    }
     if !active(app) {
         return;
     }
@@ -772,6 +778,7 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         let mut yaw = c.yaw as f32;
         let r = widgets::slider_row(ui, tl!("Turn"), &mut yaw, 0.0..=360.0, "°", None);
         run_edit(app, "layer.figure.setCamera", json!({"layer": id, "yaw": yaw}), json!({"layer": id, "yaw": c.yaw}), &r, &format!("figure-yaw-{id}"));
+        floor_grid::slider(&r);
         let mut pitch = c.pitch as f32;
         let r = widgets::slider_row(ui, tl!("Tilt"), &mut pitch, -89.0..=89.0, "°", None);
         run_edit(
@@ -782,6 +789,7 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             &r,
             &format!("figure-pitch-{id}"),
         );
+        floor_grid::slider(&r);
         let mut fov = c.fov_deg as f32;
         let r = widgets::slider_row(ui, tl!("Field of view"), &mut fov, 5.0..=120.0, "°", None);
         run_edit(app, "layer.figure.setCamera", json!({"layer": id, "fov": fov}), json!({"layer": id, "fov": c.fov_deg}), &r, &format!("figure-fov-{id}"));

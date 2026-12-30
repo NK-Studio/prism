@@ -906,6 +906,6 @@ pub fn inspect(app: &PrismApp) -> Value {
         let arrows: Vec<Value> = b.arrows.iter().map(|a| json!({"axis": a.axis, "tips": [a.shafts[0].1, a.shafts[1].1]})).collect();
         json!({"x": b.centre[0], "y": b.centre[1], "rings": rings, "arrows": arrows, "size": b.size})
     });
-    json!({"figure": figure, "buttons": buttons(&st.doc, layer, figure, zoom), "pins": pins, "selected": rings, "base": base, "controllers": controllers(&st.doc, layer, figure)})
+    json!({"figure": figure, "buttons": buttons(&st.doc, layer, figure, zoom), "pins": pins, "selected": rings, "base": base, "controllers": controllers(&st.doc, layer, figure), "floorGrid": super::floor_grid::turning(app)})
 }
 

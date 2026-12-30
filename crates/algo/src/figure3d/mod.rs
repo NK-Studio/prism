@@ -11,6 +11,7 @@
 pub mod body;
 pub mod guide;
 pub mod camera;
+pub mod floor;
 pub mod hand;
 pub mod ik;
 pub mod mannequin;

@@ -686,3 +686,68 @@ fn a_right_click_over_the_control_channel_fixes_the_joint_instead_of_opening_the
     right(&mut a, 3.0, 150.0);
     assert_eq!(scene(&a).figures[0].pins.len(), 1);
 }
+
+#[test]
+fn the_floor_grid_shows_only_while_the_scene_turns() {
+    let mut app = app();
+    let ctx = egui::Context::default();
+    let shown = |app: &PrismApp| floor_grid::shown(app, &ctx);
+    assert!(!shown(&app));
+    let hold = |app: &mut PrismApp, mods: egui::Modifiers| {
+        tool_event(app, ToolEvent::Down { x: 20.0, y: 20.0, pressure: 1.0 }, mods);
+        assert!(!shown(app), "a press alone may be a click");
+        tool_event(app, ToolEvent::Move { x: 40.0, y: 30.0, pressure: 1.0 }, mods);
+        let on = shown(app);
+        assert_eq!(controls::inspect(app)["floorGrid"], json!(on));
+        tool_event(app, ToolEvent::Up { x: 40.0, y: 30.0 }, mods);
+        assert!(!shown(app), "gone on release");
+        on
+    };
+    assert!(hold(&mut app, egui::Modifiers::NONE), "orbit");
+    assert!(!hold(&mut app, egui::Modifiers::SHIFT), "pan");
+    // Turning the figure itself by a button of the upper row.
+    let st = app.session.active().unwrap();
+    let b = controls::buttons(&st.doc, st.active_layer.unwrap(), 0, 1.0).into_iter().find(|b| b.control == Control::TurnY).unwrap();
+    let (x, y) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+    tool_event(&mut app, ToolEvent::Down { x, y, pressure: 1.0 }, egui::Modifiers::NONE);
+    tool_event(&mut app, ToolEvent::Move { x: x + 20.0, y, pressure: 1.0 }, egui::Modifiers::NONE);
+    assert!(shown(&app), "turning the figure");
+    tool_event(&mut app, ToolEvent::Up { x: x + 20.0, y }, egui::Modifiers::NONE);
+}
+
+#[test]
+fn the_figure_hides_the_floor_grid_behind_it() {
+    let mut app = app();
+    app.run("layer.figure.setCamera", json!({"yaw": 30.0, "pitch": 25.0})).unwrap();
+    let hidden = |app: &PrismApp| {
+        let st = app.session.active().unwrap();
+        let layer = st.doc.layer(st.active_layer.unwrap()).unwrap();
+        let surface = layer.surface().unwrap();
+        let alpha = |p: [f64; 2]| surface.sample_channel(p[0].floor() as i32, p[1].floor() as i32, surface.channels() - 1);
+        let lines = floor_grid::lines(layer, st.doc.bounds(), 1.0);
+        assert!(lines.len() > 8, "{}", lines.len());
+        // Middles of the drawn pieces that lie on a figure.
+        lines.iter().flat_map(|[a, b]| (1..10).map(move |k| [a[0] + (b[0] - a[0]) * f64::from(k) / 10.0, a[1] + (b[1] - a[1]) * f64::from(k) / 10.0])).filter(|p| alpha(*p) > 0.95).count()
+    };
+    assert!(hidden(&app) <= 1, "behind the figure: {}", hidden(&app));
+    app.run("layer.figure.setCamera", json!({"pitch": -40.0})).unwrap();
+    assert!(hidden(&app) > 3, "from under the floor the grid lies in front of the figure");
+}
+
+#[test]
+fn dragging_a_camera_slider_shows_the_floor_grid() {
+    let app = app();
+    let ctx = egui::Context::default();
+    // One pass with a control where the slider would be; whether the grid shows after it.
+    let pass = |events: Vec<egui::Event>| {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 100.0))), events, ..Default::default() };
+        ctx.run_ui(input, |ui| floor_grid::slider(&ui.allocate_response(egui::vec2(100.0, 50.0), egui::Sense::click_and_drag()))).textures_delta.clear();
+        floor_grid::shown(&app, &ctx)
+    };
+    let at = |x: f32| egui::pos2(x, 25.0);
+    let button = |x: f32, pressed: bool| egui::Event::PointerButton { pos: at(x), button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    assert!(!pass(vec![egui::Event::PointerMoved(at(20.0))]));
+    pass(vec![button(20.0, true)]);
+    assert!(pass(vec![egui::Event::PointerMoved(at(60.0))]), "while the slider is dragged");
+    assert!(!pass(vec![button(60.0, false)]), "gone on release");
+}
