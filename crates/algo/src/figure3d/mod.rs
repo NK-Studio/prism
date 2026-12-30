@@ -13,6 +13,7 @@ pub mod guide;
 pub mod camera;
 pub mod floor;
 pub mod hand;
+pub mod hand_model;
 pub mod ik;
 pub mod mannequin;
 pub mod math;
@@ -50,24 +51,22 @@ pub struct RenderOptions {
     pub draft: bool,
 }
 
-/// What each figure is drawn with: its character model, else Prism's built-in body (`None` only
-/// when that cannot be read: the capsule mannequin), and the figure that poses it (the built-in
-/// body is posed on its own skeleton: see [`body::driver`]).
+/// What each figure is drawn with: its character model, else Prism's built-in body or hand (`None`
+/// only when that cannot be read: the capsule mannequin), and the figure that poses it (the
+/// built-in meshes are posed on their own skeleton: see [`body::worn`]).
 struct Cast {
     figures: Vec<Figure>,
     models: Vec<Option<Arc<mesh::Model>>>,
 }
 
 fn cast(scene: &FigureScene, models: &Models) -> Cast {
-    let body = body::builtin();
     let (figures, models) = scene
         .figures
         .iter()
         .enumerate()
-        .map(|(i, f)| match (models.get(i).cloned().flatten(), &body) {
-            (Some(m), _) => (f.clone(), Some(m)),
-            (None, Some(b)) => (body::driver(f, b), Some(b.clone())),
-            (None, None) => (f.clone(), None),
+        .map(|(i, f)| match models.get(i).cloned().flatten() {
+            Some(m) => (f.clone(), Some(m)),
+            None => body::worn(f).map_or_else(|| (f.clone(), None), |(f, m)| (f, Some(m))),
         })
         .unzip();
     Cast { figures, models }
@@ -422,8 +421,12 @@ fn all_joints(scene: &FigureScene, models: &Models) -> Vec<V3> {
     out
 }
 
-/// The direction a figure faces (horizontal), from its hips: `None` without both hips.
+/// The direction a figure faces (horizontal), from its hips: `None` without both hips. A hand by
+/// itself faces the way its back shows.
 pub fn facing(figure: &Figure) -> Option<V3> {
+    if hand_model::side_of(figure).is_some() {
+        return hand_model::facing(figure);
+    }
     let posed = skeleton::pose(figure);
     let (l, r) = (skeleton::find(&posed, "leftupleg_bb_")?, skeleton::find(&posed, "rightupleg_bb_")?);
     // Facing +Z, a figure's left is on +X: front = (left − right) × up.

@@ -195,6 +195,11 @@ pub fn picked(app: &PrismApp, layer: LayerId) -> Option<FigurePick> {
     (pick.figure < scene.figures.len()).then_some(pick)
 }
 
+/// The figure is a hand by itself (a hand pose put on the canvas), not a whole figure.
+pub fn is_hand_model(figure: &prism_doc::figure::Figure) -> bool {
+    prism_algo::figure3d::hand_model::side_of(figure).is_some()
+}
+
 /// `Some(left)` when `joint` is a hand or one of its fingers.
 fn hand_of(joint: &str) -> Option<bool> {
     let n = joint.to_ascii_lowercase();
@@ -764,7 +769,7 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
             if widgets::secondary_button(ui, "Fit Figures", w).on_hover_text(tl!("Aim at every figure and fit them to the canvas")).clicked() {
                 let _ = app.run("layer.figure.frame", json!({"layer": id, "faceFront": true}));
             }
-            if widgets::secondary_button(ui, "Reset Pose", w).on_hover_text(tl!("Prism's standing pose, where each figure stands")).clicked() {
+            if widgets::secondary_button(ui, "Reset Pose", w).on_hover_text(tl!("Prism's standing pose, where each figure stands (a hand: at ease)")).clicked() {
                 let _ = app.run("layer.figure.resetPose", json!({"layer": id}));
             }
             if widgets::secondary_button(ui, "Rasterize", w).on_hover_text(tl!("Keep the pixels and drop the 3D figures, to paint on them")).clicked() {
@@ -798,7 +803,7 @@ pub fn properties(app: &mut PrismApp, ui: &mut egui::Ui, layer: &Layer) {
         ui.add_space(crate::theme::ROW_GAP);
     }
     shape_section(app, ui, id, &scene);
-    hand_section(app, ui, id);
+    hand_section(app, ui, id, &scene);
     if section(ui, "figure-look", "Look") {
         let l = scene.look;
         let mut outline = l.outline;
@@ -950,6 +955,8 @@ fn shape_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64, scene: &pris
     }
     let pick = picked(app, LayerId(layer)).map(|p| p.figure);
     let Some(shape) = scene.figures.get(pick.unwrap_or(0)).map(|f| f.shape) else { return };
+    // A hand by itself has a size, but no head or build.
+    let hand = pick.map_or_else(|| scene.figures.iter().all(is_hand_model), |i| scene.figures.get(i).is_some_and(is_hand_model));
     let with = |mut p: Value| {
         if let Some(i) = pick {
             p["figure"] = json!(i);
@@ -957,11 +964,11 @@ fn shape_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64, scene: &pris
         p
     };
     let rows: [(&str, &str, f64, std::ops::RangeInclusive<f64>); 3] = [
-        (tl!("Height"), "height", shape.height, BodyShape::HEIGHT),
+        (if hand { tl!("Size") } else { tl!("Height") }, "height", shape.height, BodyShape::HEIGHT),
         (tl!("Head size"), "head", shape.head, BodyShape::HEAD),
         (tl!("Build"), "build", shape.build, BodyShape::BUILD),
     ];
-    for (label, key, now, range) in rows {
+    for (label, key, now, range) in rows.into_iter().take(if hand { 1 } else { 3 }) {
         let mut v = (now * 100.0) as f32;
         let r = widgets::slider_row(ui, label, &mut v, (*range.start() * 100.0) as f32..=(*range.end() * 100.0) as f32, "%", None);
         let value = (f64::from(v) / 100.0).clamp(*range.start(), *range.end());
@@ -973,7 +980,7 @@ fn shape_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64, scene: &pris
     ui.add_space(crate::theme::ROW_GAP);
 }
 
-fn hand_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64) {
+fn hand_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64, scene: &prism_doc::FigureScene) {
     use crate::props_layout::section;
     if !section(ui, "figure-hands", "Hand Pose") {
         return;
@@ -984,17 +991,22 @@ fn hand_section(app: &mut PrismApp, ui: &mut egui::Ui, layer: u64) {
     // A hand picked on the canvas decides the side (and a picked figure the figure).
     let pick = picked(app, LayerId(layer));
     let side_now = pick.as_ref().and_then(|p| p.hand).map_or(pad.side, |left| if left { 1 } else { 2 });
-    ui.horizontal_wrapped(|ui| {
-        for (k, (_, label)) in SIDES.iter().enumerate() {
-            if widgets::pill_tab(ui, hand_label(label), side_now == k).clicked() {
-                pad.side = k;
-                // Choosing here replaces a picked hand: one side of the same figure, or both.
-                if let Some(p) = &pick {
-                    app.figure_pick = Some(FigurePick { hand: matches!(k, 1 | 2).then_some(k == 1), ..p.clone() });
+    if scene.figures.iter().all(is_hand_model) {
+        // Hands by themselves: there is no side to choose.
+        pad.side = 0;
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            for (k, (_, label)) in SIDES.iter().enumerate() {
+                if widgets::pill_tab(ui, hand_label(label), side_now == k).clicked() {
+                    pad.side = k;
+                    // Choosing here replaces a picked hand: one side of the same figure, or both.
+                    if let Some(p) = &pick {
+                        app.figure_pick = Some(FigurePick { hand: matches!(k, 1 | 2).then_some(k == 1), ..p.clone() });
+                    }
                 }
             }
-        }
-    });
+        });
+    }
     ui.label(egui::RichText::new(tl!("Lock Fingers")).small());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;

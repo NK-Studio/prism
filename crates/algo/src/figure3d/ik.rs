@@ -155,7 +155,10 @@ pub fn keep_limits(figure: &mut Figure, before: &Figure) {
         // A character's own skeleton: its joints' rest turns are not known here.
         return;
     }
-    let names: Vec<String> = figure.root.walk().into_iter().map(|(_, j)| j.name.clone()).filter(|n| trunk_limit(n).or_else(|| limb_limit(n)).is_some()).collect();
+    // A hand by itself has no elbow: its stump of forearm turns freely about the cut.
+    let alone = super::hand_model::side_of(figure).is_some();
+    let free = |n: &str| alone && lower(n).ends_with("forearm_bb_");
+    let names: Vec<String> = figure.root.walk().into_iter().map(|(_, j)| j.name.clone()).filter(|n| !free(n)).filter(|n| trunk_limit(n).or_else(|| limb_limit(n)).is_some()).collect();
     for n in names {
         let Some(max) = trunk_limit(&n).or_else(|| limb_limit(&n)) else { continue };
         let was = before.root.find(&n).map(|j| (qnorm(j.rotation), overbend(j)));
@@ -410,8 +413,12 @@ fn other_side(name: &str) -> Option<String> {
 
 /// Mirror the pose left to right (the figure's own left and right), in place: every joint takes
 /// the mirrored turn of its opposite, so a raised left arm becomes a raised right arm. The figure
-/// stays where it stands, facing the mirrored way.
+/// stays where it stands, facing the mirrored way. A hand by itself becomes the other hand.
 pub fn flip(figure: &mut Figure) {
+    if let Some(other) = super::hand_model::mirrored(figure) {
+        *figure = other;
+        return;
+    }
     fn collect(j: &prism_doc::figure::Joint, out: &mut Vec<(String, Q)>, depth: usize) {
         out.push((j.name.clone(), j.rotation));
         if depth < prism_doc::figure::MAX_DEPTH {

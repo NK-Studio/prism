@@ -129,7 +129,7 @@ const SAME_SKELETON: f64 = 0.05;
 
 /// Whether `figure` stands on the skeleton `rest`: every joint of `rest` below the hips is there
 /// at the same offset (the root and the hips only place the figure).
-fn on_skeleton(figure: &Figure, rest: &Joint) -> bool {
+pub(super) fn on_skeleton(figure: &Figure, rest: &Joint) -> bool {
     rest.walk().into_iter().all(|(depth, j)| {
         let Some(f) = figure.root.find(&j.name) else { return false };
         depth == 0 || j.name == "hips_bb_" || len(sub(f.offset, j.offset)) <= SAME_SKELETON
@@ -199,6 +199,34 @@ pub fn driver(figure: &Figure, body: &Model) -> Figure {
         r
     });
     Figure { root, ..figure.clone() }
+}
+
+/// The built-in mesh a figure without a character model is drawn with (the whole body, or a hand by
+/// itself: [`super::hand_model`]) and the figure that skins it; `None` when it cannot be read.
+pub fn worn(figure: &Figure) -> Option<(Figure, Arc<Model>)> {
+    let Some(side) = super::hand_model::side_of(figure) else {
+        let body = builtin()?;
+        return Some((driver(figure, &body), body));
+    };
+    let hand = super::hand_model::model(side)?;
+    if on_skeleton(figure, &hand.rest) {
+        return Some((figure.clone(), hand));
+    }
+    // A hand on other bones: its turns on the model's own.
+    let mut root = hand.rest.clone();
+    for (_, j) in figure.root.walk() {
+        if let Some(t) = root.find_mut(&j.name) {
+            t.rotation = j.rotation;
+        }
+    }
+    root.offset = figure.root.offset;
+    root.rotation = figure.root.rotation;
+    Some((Figure { root, ..figure.clone() }, hand))
+}
+
+/// `figure` as it first stands (its own kind: the whole figure, or a hand upright on its cut).
+pub fn at_ease(figure: &Figure) -> Figure {
+    super::hand_model::side_of(figure).and_then(super::hand_model::relaxed).unwrap_or_else(relaxed_figure)
 }
 
 /// Prism's figure as it first stands: the standing figure with its hands at ease (fingers a

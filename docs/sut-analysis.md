@@ -2985,6 +2985,11 @@ Prism's hand shapes are its own angles (`crates/algo/src/figure3d/hand.rs`).
   own hands, one pose to both. CLIP STUDIO's six installed hand poses, put on Prism's standing
   figure this way, match its fist, cat paw, tube, grip, flat and spread hands
   (`local_hand_poses_render`, ignored; reads them in place).
+- Observed (2026-12-30, the maintainer's screenshot of "Thumbs Up: Upright" put on an empty canvas):
+  CLIP STUDIO adds a hand by itself, not a figure: the left hand upright, its back to the viewer
+  (the material's picture is taken from another side), ending in a stump of forearm. Its canvas
+  shows the outline and the hand's own buttons, no controller discs and no floor shadow. Prism
+  cuts the same from its own body (`figure3d::hand_model`, 7 cm of forearm, the cut capped).
 - Observed in passing: `handsetup_pa00` ("パー") keeps the fingers almost parallel and
   `handsetup_pa01` ("平手") fans them, the reverse of what their names suggest.
 

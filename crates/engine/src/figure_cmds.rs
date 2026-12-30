@@ -1,5 +1,5 @@
 //! 3D figure layers: CLIP STUDIO PAINT-style posable mannequins (`Layer::figure`), made from
-//! Prism's standing figure or CLIP STUDIO pose materials, seen through an orbit camera and
+//! Prism's standing figure or CLIP STUDIO pose materials (a hand pose makes a hand by itself), seen through an orbit camera and
 //! rendered into the layer's pixels (`prism_algo::figure3d`). Every edit re-renders inside one
 //! history step; drags send `"draft": true` (one sample per pixel) under one `coalesce` key and a
 //! final call without it.
@@ -112,14 +112,14 @@ fn figures_from(p: &Value, cmd: &str) -> Result<Vec<Figure>> {
         .collect()
 }
 
-/// A posed figure as the built-in body wears it: on the body's own skeleton, so the joints the
+/// A posed figure as the built-in body (or hand) wears it: on the body's own skeleton, so the joints the
 /// tools show and drag are the ones the drawn body bends at (a pose brings its own bone lengths,
 /// which the body does not take). Characters and figures already on that skeleton stay as they are.
 fn on_body(f: Figure) -> Figure {
-    match (&f.model, figure3d::body::builtin()) {
-        (None, Some(body)) => figure3d::body::driver(&f, &body),
-        _ => f,
+    if f.model.is_some() {
+        return f;
     }
+    figure3d::body::worn(&f).map_or(f, |(worn, _)| worn)
 }
 
 /// Bring the 3D figures of a document that is being opened up to date (called by
@@ -198,17 +198,28 @@ fn new_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let at = numbers::<2>(p, "at", NEW, 1e7)?;
     let (figures, hands): (Vec<Figure>, Vec<HandPose>) = split_poses(poses_from(p, NEW)?);
     let mut figures: Vec<Figure> = figures.into_iter().map(on_body).collect();
+    let named = !figures.is_empty() || !hands.is_empty();
+    let mut scene = FigureScene::default();
+    if figures.is_empty() && !hands.is_empty() {
+        // Hand poses alone: a hand each, as CLIP STUDIO puts them on the canvas.
+        figures = hand_models(&hands).map_err(|e| bad(NEW, e))?;
+        // A hand stands on no floor.
+        scene.look.shadow = false;
+    } else {
+        if figures.is_empty() {
+            figures.push(figure3d::body::relaxed_figure());
+        }
+        for f in &mut figures {
+            apply_hands(f, &hands, None, [false; 5]).map_err(|e| bad(NEW, e))?;
+        }
+    }
     // A single pose names the layer; Prism's own figure gets "3D Figure N".
-    let first = if figures.len() == 1 { figures.first().map(|f| f.name.clone()).unwrap_or_default() } else { String::new() };
-    if figures.is_empty() {
-        figures.push(figure3d::body::relaxed_figure());
-    }
-    // Hand poses alone: Prism's standing figure with those hands.
-    for f in &mut figures {
-        apply_hands(f, &hands, None, [false; 5]).map_err(|e| bad(NEW, e))?;
-    }
+    let first = match (named, figures.as_slice()) {
+        (true, [f]) => f.name.clone(),
+        _ => String::new(),
+    };
     let count = figures.len();
-    let mut scene = FigureScene { figures, ..Default::default() };
+    scene.figures = figures;
     scene.validate().map_err(|e| bad(NEW, e))?;
     let doc = &st.doc;
     let height = f64::from(doc.bounds().height()).max(1.0) * FRAME_SHARE;
@@ -224,6 +235,28 @@ fn new_layer(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(id)
     })?;
     Ok(json!({"layer": id.0, "figures": count}))
+}
+
+/// A hand model in each of the poses `hands` (at most [`MAX_FIGURES`]), side by side, left hands
+/// first: the way one's own hands lie when their backs show.
+fn hand_models(hands: &[HandPose]) -> std::result::Result<Vec<Figure>, String> {
+    use figure3d::hand::{Side, apply_hand_pose};
+    use figure3d::hand_model::{APART, relaxed};
+    let mut order: Vec<&HandPose> = hands.iter().take(MAX_FIGURES).collect();
+    order.sort_by_key(|h| !h.left);
+    order
+        .into_iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let side = if h.left { Side::Left } else { Side::Right };
+            let mut f = relaxed(side).ok_or("Prism's hand model cannot be read")?;
+            apply_hand_pose(&mut f, side, &h.hand, side, [false; 5])?;
+            f.root.offset[0] = i as f64 * APART;
+            f.name = h.name.clone();
+            f.source = Some(h.name.clone());
+            Ok(f)
+        })
+        .collect()
 }
 
 /// Run `f` on the scene of the figure layer named by `layer` (default: the active one), then
@@ -539,7 +572,7 @@ fn move_figure(s: &mut Session, p: &Value) -> Result<Value> {
             // The same skeleton standing: the model's rest pose, or Prism's standing figure.
             let rest = match &f.model {
                 Some(m) => Figure { root: crate::figure_models::model_of(m).map_err(|e| bad(MOVE, e))?.rest.clone(), ..Default::default() },
-                None => figure3d::body::relaxed_figure(),
+                None => figure3d::body::at_ease(f),
             };
             figure3d::ik::ground(f, &rest);
         }
@@ -570,7 +603,7 @@ fn reset(s: &mut Session, p: &Value) -> Result<Value> {
                 // stands.
                 let mut rest = match &f.model {
                     Some(m) => crate::figure_models::model_of(m).map_err(|e| bad(RESET, e))?.rest.clone(),
-                    None => figure3d::body::relaxed_figure().root,
+                    None => figure3d::body::at_ease(f).root,
                 };
                 rest.offset = f.root.offset;
                 rest.rotation = f.root.rotation;
@@ -791,6 +824,9 @@ fn apply_pose_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let [pose] = bodies.as_slice() else { return Err(bad(POSE, "pass one whole-figure pose: `uuid`, `path` or `data`")) };
     edit_scene(s, p, POSE, "Apply Pose", |scene| {
         let f = scene.figures.get_mut(index).ok_or_else(|| bad(POSE, "no such figure"))?;
+        if figure3d::hand_model::side_of(f).is_some() {
+            return Err(bad(POSE, format!("{} is a hand by itself: it takes hand poses ({HAND_POSE})", f.name)));
+        }
         // A character keeps its own skeleton: the pose is carried onto its bones.
         if let Some(model) = f.model.clone() {
             let rest = crate::figure_models::model_of(&model).map_err(|e| bad(POSE, e))?;
@@ -954,7 +990,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             NEW,
             "New 3D Figure Layer",
-            r#"{"name":str?,"uuid":pose id from brush.cspLibrary.list poses?|"uuids":[pose id]? (several figures in one layer),"root":CLIP STUDIO user data folder? (with uuid),"path":".pose or .pep file"?,"data":base64?,"at":[x,y]? (centre, default the canvas centre)} → {layer, figures} (no pose: Prism's standing figure; hand poses only: the standing figure with those hands; the camera faces the figures and they fill 80% of the canvas height)"#,
+            r#"{"name":str?,"uuid":pose id from brush.cspLibrary.list poses?|"uuids":[pose id]? (several figures in one layer),"root":CLIP STUDIO user data folder? (with uuid),"path":".pose or .pep file"?,"data":base64?,"at":[x,y]? (centre, default the canvas centre)} → {layer, figures} (no pose: Prism's standing figure; hand poses only: a hand by itself for each, upright with its back to the viewer, joints root_group_ > leftforearm_bb_ (a stump) > lefthand_bb_ > fingers; the camera faces the figures and they fill 80% of the canvas height)"#,
             has_doc,
             new_layer
         ),
@@ -986,7 +1022,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_figure,
             move_figure
         ),
-        spec!(FLIP, "Flip Pose", r#"{"layer":id?,"figure":index? (default: every figure)} (mirror the pose left to right)"#, has_figure, flip_pose),
+        spec!(FLIP, "Flip Pose", r#"{"layer":id?,"figure":index? (default: every figure)} (mirror the pose left to right; a hand by itself becomes the other hand)"#, has_figure, flip_pose),
         spec!(
             SHAPE,
             "Body Shape",
@@ -1054,7 +1090,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             RESET,
             "Reset Pose",
-            r#"{"layer":id?,"figure":index? (default every figure)} (Prism's standing pose where the figure stands)"#,
+            r#"{"layer":id?,"figure":index? (default every figure)} (Prism's standing pose where the figure stands; a hand by itself: at ease)"#,
             has_figure,
             reset
         ),

@@ -710,6 +710,18 @@ fn a_picked_hand_takes_the_hand_pose_alone() {
 }
 
 #[test]
+fn a_picked_hand_model_takes_no_whole_pose() {
+    let mut a = super::tests::app();
+    a.run("file.new", json!({"width": 64, "height": 64})).unwrap();
+    let pep = r#"<pose><node name="lefthandindex1_bb_" rotquat="1 0 0 0" trans="6.6 0 1.5"/><node name="lefthandpinky1_bb_" rotquat="1 0 0 0" trans="5.8 -0.4 -2.8"/></pose>"#;
+    a.run("layer.figure.new", json!({"data": prism_paint::tile::b64_encode(pep.as_bytes())})).unwrap();
+    let layer = a.session.active().unwrap().active_layer.unwrap();
+    a.figure_pick = Some(crate::figure_ui::FigurePick { layer, figure: 0, hand: Some(true) });
+    assert!(pose_on_pick_command(&a, &["p1".to_string()]).is_none(), "a whole pose makes a layer of its own");
+    assert_eq!(hand_pose_command(&a, &["h1".to_string()], None).0, "layer.figure.applyHandPose");
+}
+
+#[test]
 fn a_picked_figure_takes_a_whole_pose() {
     let mut a = super::tests::app();
     a.run("file.new", json!({"width": 64, "height": 64})).unwrap();

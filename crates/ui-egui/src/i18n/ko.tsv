@@ -3690,7 +3690,7 @@ cspTool	Space evenly	균등 배치
 	Open or create a document first: poses are added to it as 3D figure layers	먼저 문서를 열거나 만드세요. 포즈는 문서에 3D 인형 레이어로 추가됩니다
 	Added {n} 3D figure layers; pose them with the Move tool	3D 인형 레이어 {n}개를 추가했습니다. 이동 도구로 자세를 잡으세요
 	Aim at every figure and fit them to the canvas	모든 인형을 향하고 캔버스에 맞춥니다
-	Prism's standing pose, where each figure stands	각 인형이 선 자리에서 프리즘의 기본 선 자세로 돌립니다
+	Prism's standing pose, where each figure stands (a hand: at ease)	각 인형이 선 자리에서 프리즘의 기본 선 자세로 돌립니다(손 모델은 힘을 뺀 손)
 	Keep the pixels and drop the 3D figures, to paint on them	픽셀은 남기고 3D 인형을 지워 그 위에 그릴 수 있게 합니다
 	Turn	회전
 	Tilt	기울기
@@ -3750,7 +3750,7 @@ hand	Grip	꽉 쥐기
 	Lock Fingers	손가락 잠금
 	Hand pose	손 포즈
 	Posed the hands; refine fingers with the Move tool	손 포즈를 적용했습니다. 손가락은 이동 도구로 다듬을 수 있습니다
-	Added a 3D figure layer with this hand pose	이 손 포즈로 3D 인형 레이어를 추가했습니다
+	Added a 3D hand in this pose; pose it with the Move tool	이 포즈의 3D 손을 추가했습니다. 이동 도구로 포즈를 다듬으세요
 	Poses the hands of the active 3D figure layer; without one, adds a 3D figure with these hands	활성 3D 인형 레이어의 손에 적용합니다. 없으면 이 손 모양으로 3D 인형을 추가합니다
 	Left hand picked: hand poses and Hand Pose go to it; click elsewhere for both hands	왼손을 선택했습니다. 손 포즈와 손 포즈 설정이 이 손에만 적용됩니다. 다른 곳을 클릭하면 양손으로 돌아갑니다
 	Right hand picked: hand poses and Hand Pose go to it; click elsewhere for both hands	오른손을 선택했습니다. 손 포즈와 손 포즈 설정이 이 손에만 적용됩니다. 다른 곳을 클릭하면 양손으로 돌아갑니다

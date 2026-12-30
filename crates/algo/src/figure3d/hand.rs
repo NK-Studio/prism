@@ -145,13 +145,13 @@ fn joint_name(root: &Joint, name: &str) -> Option<String> {
 
 /// The rest frame of one hand, in the hand joint's local coordinates: its long direction, the
 /// direction across the knuckles towards the little finger, and the palm normal.
-struct Palm {
+pub(super) struct Palm {
     /// Wrist to the knuckles.
-    along: V3,
+    pub along: V3,
     /// Across the knuckles towards the little finger, square to `along`.
     across: V3,
     /// Out of the palm.
-    normal: V3,
+    pub normal: V3,
 }
 
 impl Palm {
@@ -180,7 +180,7 @@ fn rest_position(hand: &Joint, name: &str) -> Option<V3> {
     Some(at)
 }
 
-fn palm(root: &Joint, side: Side) -> Option<Palm> {
+pub(super) fn palm(root: &Joint, side: Side) -> Option<Palm> {
     let hand_name = joint_name(root, &format!("{}hand_bb_", side.prefix()))?;
     let hand = root.find(&hand_name)?;
     let name = |digit: &str, k: u32| joint_name(hand, &format!("{}hand{digit}{k}_bb_", side.prefix()));

@@ -224,9 +224,6 @@ fn hand_poses_pose_the_hands_of_a_figure_layer() {
     assert!(rot(&s, id, "lefthandmiddle2_bb_")[0] > 0.99, "the left hand stays open");
     assert!(rot(&s, id, "righthandmiddle2_bb_")[0] < 0.9);
     assert!(rot(&s, id, "righthandindex2_bb_")[0] > 0.99, "the index is locked");
-    // A hand pose alone makes Prism's standing figure with those hands.
-    let hands = LayerId(s.execute(NEW, json!({"data": data})).unwrap()["layer"].as_u64().unwrap());
-    assert!(rot(&s, hands, "righthandmiddle2_bb_")[0] < 0.9);
     // Where it is no hand pose, or the params are wrong.
     let body = prism_paint::tile::b64_encode(PEP.as_bytes());
     for bad in [
@@ -252,6 +249,53 @@ fn hand_poses_pose_the_hands_of_a_figure_layer() {
     let head = joint(&s, pair, "head_bb_");
     s.execute(HAND_POSE, json!({"data": data, "at": head})).unwrap();
     assert!(rot(&s, pair, "lefthandmiddle2_bb_")[0] < 0.9, "the standing figure, nearest the point");
+}
+
+/// As in CLIP STUDIO, a hand pose put on the canvas by itself is a hand, not a whole figure.
+#[test]
+fn a_hand_pose_alone_makes_a_hand_model() {
+    let mut s = session(200, 300);
+    let data = prism_paint::tile::b64_encode(HAND_PEP.as_bytes());
+    let id = LayerId(s.execute(NEW, json!({"data": data})).unwrap()["layer"].as_u64().unwrap());
+    let figure = |s: &Session| layer(s, id).figure.unwrap().figures[0].clone();
+    let names = |s: &Session| figure(s).root.walk().into_iter().map(|(_, j)| j.name.clone()).collect::<Vec<_>>();
+    assert!(!names(&s).iter().any(|n| n.starts_with("right") || n.starts_with("hips") || n.starts_with("head")), "{:?}", names(&s));
+    assert!(figure(&s).root.find("lefthandmiddle2_bb_").unwrap().rotation[0] < 0.9, "posed");
+    // Upright (fingers above the wrist), filling the canvas's height or width as a figure does.
+    let (wrist, knuckle) = (joint(&s, id, "lefthand_bb_"), joint(&s, id, "lefthandmiddle1_bb_"));
+    assert!(knuckle[1] < wrist[1] - 20.0, "{wrist:?} {knuckle:?}");
+    let b = bounds(&s, id);
+    assert!(b.height().max(b.width()) > 150 && b.x0 >= 0 && b.y0 >= 0 && b.x1 <= 200 && b.y1 <= 300, "{b:?}");
+    // The hand commands work on it, whichever side the pose was made for.
+    s.execute(HAND, json!({"weights": [1, 0, 0]})).unwrap();
+    assert!(figure(&s).root.find("lefthandmiddle2_bb_").unwrap().rotation[0] > 0.99, "opened");
+    s.execute(HAND_POSE, json!({"data": prism_paint::tile::b64_encode(HAND_PEP.replace("left", "right").as_bytes())})).unwrap();
+    assert!(figure(&s).root.find("lefthandmiddle2_bb_").unwrap().rotation[0] < 0.9, "closed by a right hand's pose");
+    // Pulling the hand tilts it about the cut, either way: there is no elbow to stop it.
+    for dx in [60.0, -120.0] {
+        let (cut, from) = (joint(&s, id, "leftforearm_bb_"), joint(&s, id, "lefthand_bb_"));
+        s.execute(DRAG, json!({"joint": "lefthand_bb_", "point": [from[0] + dx, from[1]]})).unwrap();
+        let (cut2, to) = (joint(&s, id, "leftforearm_bb_"), joint(&s, id, "lefthand_bb_"));
+        assert!((to[0] - from[0]) * dx.signum() > 5.0 && (cut[0] - cut2[0]).hypot(cut[1] - cut2[1]) < 1e-6, "{from:?} {to:?}");
+    }
+    // Reset opens it and keeps a hand; flipping makes it the other hand.
+    s.execute(RESET, json!({})).unwrap();
+    assert!(names(&s).iter().any(|n| n == "lefthand_bb_") && !names(&s).iter().any(|n| n.starts_with("hips")));
+    s.execute(MOVE, json!({"ground": true})).unwrap();
+    s.execute(FRAME, json!({"faceFront": true})).unwrap();
+    s.execute(SHAPE, json!({"height": 1.2})).unwrap();
+    s.execute(FLIP, json!({})).unwrap();
+    assert!(names(&s).iter().any(|n| n == "righthand_bb_") && !names(&s).iter().any(|n| n.starts_with("left")), "{:?}", names(&s));
+    assert!(!bounds(&s, id).is_empty());
+    // A whole-figure pose has nothing to go on.
+    let body = prism_paint::tile::b64_encode(PEP.as_bytes());
+    let e = s.execute(POSE, json!({"data": body})).unwrap_err().to_string();
+    assert!(e.contains("hand"), "{e}");
+    // An opened document keeps it as it is.
+    let saved = figure(&s);
+    let doc = s.active().unwrap().doc.as_ref().clone();
+    s.add_document(doc, None);
+    assert_eq!(figure(&s), saved);
 }
 
 #[test]

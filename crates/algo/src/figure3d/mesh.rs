@@ -235,7 +235,11 @@ fn keeps_girth(name: &str) -> bool {
 
 fn deltas(model: &Model, figure: &Figure) -> Vec<Delta> {
     let rest = pose(&Figure { root: model.rest.clone(), ..Default::default() });
-    let shape = figure.shape.clamped();
+    let mut shape = figure.shape.clamped();
+    if super::hand_model::side_of(figure).is_some() {
+        // Hands keep their thickness whatever the build, and so does the stump on one.
+        shape.build = 1.0;
+    }
     // Each bone's direction at rest (towards its first child; the trunk's is up).
     let axes: HashMap<String, V3> = rest
         .iter()

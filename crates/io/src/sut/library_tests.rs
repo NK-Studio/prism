@@ -943,6 +943,31 @@ fn hand_strip(f: &prism_doc::figure::Figure, side: &str, path: &std::path::Path)
     std::fs::write(path, prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
 }
 
+/// A hand model as `layer.figure.new` frames it for a hand pose, then turned about, as a PNG strip.
+fn hand_model_strip(f: &prism_doc::figure::Figure, path: &std::path::Path) {
+    use prism_algo::figure3d::{RenderOptions, frame, render};
+    let (w, h) = (300usize, 300usize);
+    let views = [(0.0f64, 0.0f64), (90.0, 0.0), (180.0, 0.0), (215.0, -50.0)];
+    let mut strip = vec![255u8; w * views.len() * h * 4];
+    for (k, (yaw, pitch)) in views.into_iter().enumerate() {
+        let mut scene = prism_doc::figure::FigureScene { figures: vec![f.clone()], ..Default::default() };
+        scene.look.shadow = false;
+        frame(&mut scene, &[], [150.0, 150.0], 270.0, true).unwrap();
+        scene.camera.yaw += yaw;
+        scene.camera.pitch = pitch;
+        let r = prism_geom::Rect::new(0, 0, w as i32, h as i32);
+        let s = render(&scene, &[], prism_color::PixelFormat::RGBA8, r, RenderOptions::default(), &prism_raster::Interrupt::NONE).unwrap();
+        for (i, px) in s.read_region(r).chunks_exact(4).enumerate() {
+            let dst = ((i / w) * views.len() * w + k * w + i % w) * 4;
+            for c in 0..3 {
+                strip[dst + c] = ((px[c] * px[3] + 1.0 - px[3]).clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+    }
+    let im = prism_codecs::Image::from_raw((w * views.len()) as u32, h as u32, prism_codecs::ChannelLayout::Rgba, prism_codecs::SampleType::U8, strip).unwrap();
+    std::fs::write(path, prism_codecs::encode(&im, prism_codecs::Format::Png, &prism_codecs::EncodeOptions::default()).unwrap()).unwrap();
+}
+
 /// Local look at CLIP STUDIO's own hand poses (its installed `handsetup_*.pep`, read in place and
 /// never copied) put on Prism's standing figure: each on both hands, as strips in
 /// `$PRISM_LOOK_OUT` (default `target/csp-hand-poses`). Set `PRISM_TEST_CSP_PAINT_3D` to the
@@ -982,7 +1007,7 @@ fn local_hand_poses_render() {
 }
 
 /// Local check of downloaded hand pose materials: every listed pose with its hand flag, and each
-/// hand pose put on Prism's standing figure (both hands), as strips in `$PRISM_LOOK_OUT`
+/// hand pose put on Prism's standing figure (both hands) and on its hand model, as strips in `$PRISM_LOOK_OUT`
 /// (default `target/csp-hand-materials`).
 #[test]
 #[ignore = "reads the local CLIP STUDIO folder and writes PNGs to look at"]
@@ -1045,6 +1070,9 @@ fn local_hand_pose_materials() {
                     dirs(&f.root, &format!("{side}hand_bb_"));
                 }
                 hand_strip(&f, side, &out.join(format!("hand{i:02}.png")));
+                let mut alone = prism_algo::figure3d::hand_model::relaxed(from).unwrap();
+                apply_hand_pose(&mut alone, from, &h.hand, from, [false; 5]).unwrap();
+                hand_model_strip(&alone, &out.join(format!("model{i:02}.png")));
             }
         }
     }

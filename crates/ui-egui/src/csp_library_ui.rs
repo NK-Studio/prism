@@ -504,7 +504,7 @@ fn add_layers(app: &mut PrismApp, uuids: &[String]) {
 /// Add poses to the document as 3D figure layers: poses of one collection together become one
 /// layer (CLIP STUDIO's paired poses keep their places), centred on `at` or the canvas. Hand
 /// poses pose the hands of the active 3D figure layer (the figure nearest `at` when dropped),
-/// as in CLIP STUDIO; without one they add Prism's figure with those hands.
+/// as in CLIP STUDIO; without one each adds a hand by itself.
 fn add_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) {
     if app.session.active().is_none() {
         notices::error(app, tl!("Open or create a document first: poses are added to it as 3D figure layers").to_string());
@@ -565,7 +565,7 @@ fn add_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) {
     app.ui.csp_library.selected.retain(|id| !done.contains(id));
 }
 
-/// Hand poses onto the active 3D figure layer, or a new one with Prism's figure.
+/// Hand poses onto the active 3D figure layer, or a new one with a hand by itself in each.
 fn apply_hand_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) {
     let (cmd, p) = hand_pose_command(app, uuids, at);
     let on_figure = cmd == "layer.figure.applyHandPose";
@@ -574,7 +574,7 @@ fn apply_hand_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) 
             app.ui.status = if on_figure {
                 tl!("Posed the hands; refine fingers with the Move tool").to_string()
             } else {
-                tl!("Added a 3D figure layer with this hand pose").to_string()
+                tl!("Added a 3D hand in this pose; pose it with the Move tool").to_string()
             };
             app.ui.status_error = false;
             app.ui.csp_library.selected.retain(|id| !uuids.contains(id));
@@ -588,6 +588,11 @@ fn apply_hand_poses(app: &mut PrismApp, uuids: &[String], at: Option<[f64; 2]>) 
 fn pose_on_pick_command(app: &PrismApp, uuids: &[String]) -> Option<(&'static str, Value)> {
     let [uuid] = uuids else { return None };
     let pick = app.session.active().and_then(|st| st.active_layer).and_then(|l| crate::figure_ui::picked(app, l))?;
+    // A hand by itself takes no whole pose.
+    let scene = app.session.active().and_then(|st| st.doc.layer(pick.layer)).and_then(|l| l.figure.as_ref())?;
+    if scene.figures.get(pick.figure).is_none_or(crate::figure_ui::is_hand_model) {
+        return None;
+    }
     let mut p = json!({ "uuid": uuid, "layer": pick.layer.0, "figure": pick.figure });
     if let Some(root) = &app.ui.csp_library.root {
         p["root"] = json!(root);

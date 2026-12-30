@@ -751,3 +751,28 @@ fn dragging_a_camera_slider_shows_the_floor_grid() {
     assert!(pass(vec![egui::Event::PointerMoved(at(60.0))]), "while the slider is dragged");
     assert!(!pass(vec![button(60.0, false)]), "gone on release");
 }
+
+/// A hand pose put on the canvas by itself: a hand to pose by its finger dots, with nothing of a
+/// whole figure's tools over it.
+#[test]
+fn a_hand_by_itself_shows_its_fingers_and_no_body_tools() {
+    let mut a = PrismApp::new(prism_engine::Session::new(), Default::default());
+    a.run("file.new", json!({"width": 600, "height": 600})).unwrap();
+    let pep = r#"<pose><node name="lefthandindex1_bb_" rotquat="0.7 0 0 -0.7" trans="6.6 0 1.5"/><node name="lefthandmiddle1_bb_" rotquat="0.7 0 0 -0.7" trans="6.6 0 0"><node name="lefthandmiddle2_bb_" rotquat="0.6 0 0 -0.8" trans="3.8 0 0"/></node><node name="lefthandpinky1_bb_" rotquat="0.7 0 0 -0.7" trans="5.8 -0.4 -2.8"/><node name="lefthandthumb1_bb_" rotquat="0.9 0.3 0 0" trans="1.3 -1.1 1.9"/></pose>"#;
+    a.run("layer.figure.new", json!({"data": prism_paint::tile::b64_encode(pep.as_bytes())})).unwrap();
+    let st = a.session.active().unwrap();
+    let layer = st.active_layer.unwrap();
+    let scene = figure_layer(&st.doc, layer).unwrap().figure.clone().unwrap();
+    assert!(is_hand_model(&scene.figures[0]));
+    let dots = dots(&handles(&st.doc, layer, 1.0));
+    assert_eq!(dots.len(), 20, "five fingers of four joints");
+    assert!(controls::controllers(&st.doc, layer, 0).is_empty(), "no disc over the hand");
+    // The root manipulator is a hand's size, not a body's.
+    let base = controls::base(&scene, 0).unwrap();
+    assert!(base.size < 300.0, "{}", base.size);
+    // The palm is grabbed as the hand.
+    let at = |n: &str| handles(&st.doc, layer, 1.0).into_iter().find(|h| h.joint == n).map(|h| [h.x, h.y]).unwrap();
+    let (w, k) = (at("lefthand_bb_"), at("lefthandmiddle1_bb_"));
+    let part = controls::part_at(&st.doc, layer, [(w[0] + k[0]) / 2.0, (w[1] + k[1]) / 2.0], 1.0).unwrap();
+    assert_eq!((part.drag.as_str(), part.turn.as_str()), ("lefthand_bb_", "lefthand_bb_"));
+}

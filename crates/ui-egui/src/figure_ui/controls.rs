@@ -30,6 +30,8 @@ const RING_POINTS: usize = 48;
 /// The root manipulator: its rings' radius, cm; its middle handle's, screen points; how far along
 /// the radius its arrows start and end; and the size ring's radius over the rings'.
 const BASE: f64 = 42.0;
+/// The same rings' radius under a hand by itself, cm.
+const HAND_BASE: f64 = 4.5;
 const BASE_MIDDLE: f64 = 7.0;
 const ARROW: (f64, f64) = (0.22, 0.62);
 const SIZE_RING: f64 = 1.14;
@@ -334,10 +336,11 @@ impl Controller {
     }
 }
 
-/// The controller discs of figure `figure`: on the head, chest, hips, hands and feet.
+/// The controller discs of figure `figure`: on the head, chest, hips, hands and feet (none on a hand
+/// by itself: the disc would cover it, and CLIP STUDIO shows none there).
 pub fn controllers(doc: &Document, layer: LayerId, figure: usize) -> Vec<Controller> {
     let Some(scene) = figure_layer(doc, layer).and_then(|l| l.figure.as_ref()) else { return Vec::new() };
-    if scene.figures.get(figure).is_none() {
+    if scene.figures.get(figure).is_none_or(super::is_hand_model) {
         return Vec::new();
     }
     let joints = prism_engine::figure_cmds::joints(doc, layer);
@@ -543,7 +546,7 @@ pub fn base(scene: &FigureScene, figure: usize) -> Option<Base> {
         return None;
     }
     let (centre, _) = view.project(middle)?;
-    let radius = BASE * f.shape.clamped().height;
+    let radius = if super::is_hand_model(f) { HAND_BASE } else { BASE } * f.shape.clamped().height;
     let axes: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let rings: Vec<Ring> = axes.iter().map(|a| ring(&view, middle, *a, radius)).collect();
     let arrows = arrows(&view, middle, radius);
