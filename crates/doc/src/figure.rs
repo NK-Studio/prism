@@ -264,7 +264,56 @@ pub fn normalize_quat(q: [f64; 4]) -> [f64; 4] {
     if n.is_finite() && n > 1e-12 { q.map(|v| v / n) } else { [1.0, 0.0, 0.0, 0.0] }
 }
 
+/// A right-side joint hanging off another right-side joint (everything of the right arm and leg
+/// but the shoulder and thigh, which hang off the torso), in any letter case. CLIP STUDIO's
+/// frames have its offset's `y` and `z` opposite its left twin's, and some of its files copy the
+/// left's instead (docs/sut-analysis.md › Pose materials).
+pub fn is_mirrored_joint(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.starts_with("right") && n != "rightshoulder_bb_" && n != "rightupleg_bb_"
+}
+
+/// How a skeleton in CLIP STUDIO's frames holds its right arm and leg, by its left and right
+/// twins' offsets: positive when they copy the left's `y` and `z`, negative when they mirror
+/// them (as they lie), 0 when it has no twins to compare.
+pub fn right_side_vote<'a>(joints: impl IntoIterator<Item = (&'a str, [f64; 3])>) -> f64 {
+    let mut left = std::collections::HashMap::new();
+    let mut right = Vec::new();
+    for (name, offset) in joints {
+        let name = name.to_ascii_lowercase();
+        if let Some(rest) = name.strip_prefix("left") {
+            left.insert(rest.to_string(), offset);
+        } else if is_mirrored_joint(&name) {
+            right.push((name.get("right".len()..).unwrap_or("").to_string(), offset));
+        }
+    }
+    right.iter().filter_map(|(rest, [_, ry, rz])| left.get(rest).map(|[_, ly, lz]| ly * ry + lz * rz)).sum()
+}
+
 impl Figure {
+    /// Put back the right arm and leg of a figure saved while Prism read every CLIP STUDIO pose
+    /// as a copied one (before 2026-12-30): their joints were flipped, which turned the right
+    /// hand half a turn round on its wrist. Figures on Prism's own skeleton, characters and
+    /// figures that are right already are left alone. Returns whether anything changed.
+    pub fn restore_right_side(&mut self) -> bool {
+        fn flip(j: &mut Joint, depth: usize) {
+            if is_mirrored_joint(&j.name) {
+                let [x, y, z] = j.offset;
+                j.offset = [x, -y, -z];
+            }
+            if depth < MAX_DEPTH {
+                j.children.iter_mut().for_each(|c| flip(c, depth + 1));
+            }
+        }
+        // CLIP STUDIO's bones lie along local X, Prism's spine along Y.
+        let csp_frames = self.root.find("spine_bb_").is_some_and(|s| s.offset[0].abs() > s.offset[1].abs());
+        let flipped = self.model.is_none() && csp_frames && right_side_vote(self.root.walk().into_iter().map(|(_, j)| (j.name.as_str(), j.offset))) > 0.0;
+        if flipped {
+            flip(&mut self.root, 0);
+        }
+        flipped
+    }
+
     /// Check counts, depth, names and numbers; a scene that passes renders without surprises.
     pub fn validate(&self) -> Result<(), String> {
         if self.name.chars().count() > MAX_NAME {

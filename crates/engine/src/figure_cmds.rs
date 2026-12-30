@@ -106,10 +106,49 @@ fn figures_from(p: &Value, cmd: &str) -> Result<Vec<Figure>> {
     poses_from(p, cmd)?
         .into_iter()
         .map(|pose| match pose {
-            Pose::Body(f) => Ok(f),
+            Pose::Body(f) => Ok(on_body(f)),
             Pose::Hand(h) => Err(bad(cmd, format!("{} is a hand pose: apply it with {HAND_POSE}", h.name))),
         })
         .collect()
+}
+
+/// A posed figure as the built-in body wears it: on the body's own skeleton, so the joints the
+/// tools show and drag are the ones the drawn body bends at (a pose brings its own bone lengths,
+/// which the body does not take). Characters and figures already on that skeleton stay as they are.
+fn on_body(f: Figure) -> Figure {
+    match (&f.model, figure3d::body::builtin()) {
+        (None, Some(body)) => figure3d::body::driver(&f, &body),
+        _ => f,
+    }
+}
+
+/// Bring the 3D figures of a document that is being opened up to date (called by
+/// [`Session::add_document`]). Posed figures used to keep the pose's own skeleton: they go onto
+/// the body's, as new ones do, so the handles lie on the drawn body (the drawing is the same).
+/// A right hand saved flipped is turned back ([`Figure::restore_right_side`]) and its layer drawn
+/// again, since the saved pixels show the wrung wrist; a failed render keeps them.
+pub(crate) fn settle_figures(doc: &mut Document) {
+    let mut stale = Vec::new();
+    crate::image_cmds::for_each_layer(&mut doc.layers, &mut |l| {
+        let Some(scene) = &mut l.figure else { return };
+        let mut flipped = false;
+        for f in &mut scene.figures {
+            flipped |= f.restore_right_side();
+            *f = on_body(std::mem::take(f));
+        }
+        if flipped {
+            stale.push(l.id);
+        }
+    });
+    if stale.is_empty() {
+        return;
+    }
+    let snapshot = doc.clone();
+    for id in stale {
+        if let Some(l) = doc.layer_mut(id) {
+            let _ = render_into(&snapshot, l, false);
+        }
+    }
 }
 
 /// Whole figures and hand poses from pose ids, a file or base64 data (see [`figures_from`]).
@@ -157,7 +196,8 @@ fn new_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.active().ok_or(EngineError::NoDocument)?;
     let name = text(p, "name", NEW)?.map(str::to_string);
     let at = numbers::<2>(p, "at", NEW, 1e7)?;
-    let (mut figures, hands): (Vec<Figure>, Vec<HandPose>) = split_poses(poses_from(p, NEW)?);
+    let (figures, hands): (Vec<Figure>, Vec<HandPose>) = split_poses(poses_from(p, NEW)?);
+    let mut figures: Vec<Figure> = figures.into_iter().map(on_body).collect();
     // A single pose names the layer; Prism's own figure gets "3D Figure N".
     let first = if figures.len() == 1 { figures.first().map(|f| f.name.clone()).unwrap_or_default() } else { String::new() };
     if figures.is_empty() {
@@ -734,7 +774,7 @@ fn apply_hand_pose_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// A whole-figure pose material on one figure, as CLIP STUDIO applies one to a selected figure:
 /// the figure keeps where it stands and which way it faces (its root joint) and takes every joint
-/// below from the pose, bone lengths included.
+/// below from the pose (on the built-in body's own skeleton: see [`on_body`]).
 fn apply_pose_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let n = scene_len(s, p)?;
     let at = numbers::<2>(p, "at", POSE, 1e7)?;
@@ -768,6 +808,7 @@ fn apply_pose_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         root.rotation = rotation;
         f.root = root;
         f.source = pose.source.clone();
+        *f = on_body(f.clone());
         Ok(())
     })
 }

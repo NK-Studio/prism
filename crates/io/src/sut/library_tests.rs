@@ -694,6 +694,53 @@ fn a_pose_material_reads_its_figure() {
     assert!(read(&no_file, "x", &prism_raster::Interrupt::NONE).is_err());
 }
 
+/// Print how far each wrist of `source` (a CLIP STUDIO pose) is bent and turned, and the same on
+/// Prism's body carrying that pose: the angle between the forearm and the palm (wrist to middle
+/// knuckle), and the angle of the knuckle line (index to pinky) about the forearm, measured from
+/// the elbow's bend plane.
+fn wrist_report(name: &str, source: &prism_doc::figure::Figure) {
+    use prism_algo::figure3d::{body, skeleton};
+    let Some(model) = body::builtin() else { return };
+    let driven = body::driver(source, &model);
+    for side in ["left", "right"] {
+        if std::env::var_os("PRISM_DUMP_HANDS").is_some() {
+            for n in ["arm", "forearm", "hand", "handindex1", "handmiddle1", "handpinky1", "handthumb1"] {
+                if let Some(j) = source.root.find(&format!("{side}{n}_bb_")) {
+                    eprintln!("    {side}{n}: offset {:.2?} rotation {:.3?}", j.offset, j.rotation);
+                }
+            }
+        }
+        let measure = |f: &prism_doc::figure::Figure| -> Option<(f64, f64)> {
+            let posed = skeleton::pose(f);
+            let at = |n: &str| skeleton::find(&posed, &format!("{side}{n}_bb_")).map(|p| p.pos);
+            let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            let unit = |a: [f64; 3]| {
+                let l = dot(a, a).sqrt().max(1e-9);
+                [a[0] / l, a[1] / l, a[2] / l]
+            };
+            let (arm, elbow, wrist, middle, index, pinky) = (at("arm")?, at("forearm")?, at("hand")?, at("handmiddle1")?, at("handindex1")?, at("handpinky1")?);
+            let fore = unit(sub(wrist, elbow));
+            let palm = unit(sub(middle, wrist));
+            let bend = dot(fore, palm).clamp(-1.0, 1.0).acos().to_degrees();
+            let across = sub(pinky, index);
+            let across = unit(sub(across, [fore[0] * dot(across, fore), fore[1] * dot(across, fore), fore[2] * dot(across, fore)]));
+            let upper = sub(elbow, arm);
+            let plane = unit(sub(upper, [fore[0] * dot(upper, fore), fore[1] * dot(upper, fore), fore[2] * dot(upper, fore)]));
+            let turn = dot(cross(plane, across), fore).atan2(dot(plane, across)).to_degrees();
+            Some((bend, turn))
+        };
+        // The hand's turn about the forearm's bone on the body (its joints have no rest turn).
+        let twist = driven.root.find(&format!("{side}hand_bb_")).map(|h| {
+            let l = h.offset.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-9);
+            let along = (h.rotation[1] * h.offset[0] + h.rotation[2] * h.offset[1] + h.rotation[3] * h.offset[2]) / l;
+            (2.0 * along.atan2(h.rotation[0])).to_degrees()
+        });
+        eprintln!("  wrist {name} {side}: pose {:?} body {:?} twist {twist:?}", measure(source), measure(&driven));
+    }
+}
+
 /// Render every local pose collection into one PNG per collection, with Prism's standing figure
 /// for comparison: `PRISM_LOOK_OUT=<dir> cargo test -p prism-io --lib local_poses -- --ignored`.
 #[test]
@@ -707,7 +754,9 @@ fn local_poses_render() {
     let lib = list(&root).unwrap();
     let mut by_catalog: Vec<(String, Vec<prism_doc::figure::Figure>)> = Vec::new();
     for p in &lib.poses {
-        let (catalog, figure) = import_pose(&root, &p.uuid, &prism_raster::Interrupt::NONE).unwrap_or_else(|e| panic!("{}: {e}", p.name));
+        // Hand poses are looked at by `local_hand_pose_materials`.
+        let Ok((catalog, figure)) = import_pose(&root, &p.uuid, &prism_raster::Interrupt::NONE) else { continue };
+        wrist_report(&p.name, &figure);
         eprintln!("{} [{}]: {} joints", p.name, catalog, figure.root.walk().len());
         match by_catalog.iter_mut().find(|(c, _)| *c == catalog) {
             Some((_, v)) => v.push(figure),

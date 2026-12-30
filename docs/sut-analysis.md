@@ -2858,6 +2858,19 @@ Prism's hand shapes are its own angles (`crates/algo/src/figure3d/hand.rs`).
   joint below the shoulder and thigh makes it exactly symmetric (0.000 cm over all 67 joints).
   `rightshoulder_bb_` and `rightupleg_bb_` carry the half-turned frame. Prism's reader applies
   that flip, so its skeleton stays plain FK.
+- Observed (2026-12-30), two storage forms: poses saved from a figure (`<info tool="CLIP STUDIO
+  SERIES 1.5.0">`, the local downloaded pose materials) store the right side's `trans` as it lies,
+  `y` and `z` opposite the left's (right index base `-6.58 0.06 -1.50` against the left's
+  `6.58 -0.06 1.50`), while `default_pose_ver2.pep` copies the left's `y` and `z`. Flipping the
+  first kind turned every right hand half a turn about the forearm (the wrist then held about
+  170° of twist). Prism's reader lets each file's own left/right twins decide
+  (`pose::right_side_copied`) and flips only copied offsets. Figures saved by earlier builds hold
+  the flipped offsets, so opened documents get the same test (`Figure::restore_right_side`):
+  twins that agree in `y` and `z` in CLIP STUDIO's frames can only come from that misreading.
+- Prism, carrying a pose onto its body (`figure3d::retarget`): the upper arm, thigh and shin are
+  also turned about themselves until the bone they swing (forearm, shin, foot) folds the way the
+  pose's does, so the fold lies on the elbow's and knee's hinge and the wrist keeps only its own
+  small twist (measured on the two local poses: within 8° at every wrist, from up to 172°).
 - Observed, fingers: segments 2 and 3 of every digit rotate about local Z only, curling about −Z
   (both hands, same quaternions); segment 1 adds a little local Y (the spread); segment 4 (the
   tip) never bends anything below it. The thumb's base carries most of its turn about its own

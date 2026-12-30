@@ -85,6 +85,26 @@ fn second(name: &str, at: &HashMap<&str, &Posed>, head_forward: impl Fn(&Posed) 
     }
 }
 
+/// A hinged limb bone (upper arm, thigh, shin): the joint whose bone it swings (elbow → wrist,
+/// knee → ankle, ankle → toes) and the way that bone swings at rest on a character facing +Z
+/// (an elbow folds the forearm forwards, a knee the shin backwards, the foot points forwards).
+/// Turning the limb about itself until that swing matches the pose's puts the fold on the
+/// joint's own hinge, so the skin of the elbow, knee and wrist is not wrung.
+fn hinge(name: &str) -> Option<(String, String, V3)> {
+    let side = ["left", "right"].into_iter().find(|s| name.starts_with(s))?;
+    let s = |t: &str| format!("{side}{t}");
+    match name.get(side.len()..)? {
+        "arm_bb_" => Some((s("forearm_bb_"), s("hand_bb_"), [0.0, 0.0, 1.0])),
+        "upleg_bb_" => Some((s("leg_bb_"), s("foot_bb_"), [0.0, 0.0, -1.0])),
+        "leg_bb_" => Some((s("foot_bb_"), s("toebase_bb_"), [0.0, 0.0, 1.0])),
+        _ => None,
+    }
+}
+
+/// Least part of a swung bone's direction that must lie across its parent bone for the swing to
+/// say which way the hinge folds (sin 8°): a straighter limb keeps the turn its aim gave it.
+const HINGE_FOLD: f64 = 0.14;
+
 /// `v` without its part along unit `axis`, normalised (`None` when nothing is left).
 fn across(v: V3, axis: V3) -> Option<V3> {
     let w = sub(v, scale(axis, dot(v, axis)));
@@ -170,8 +190,14 @@ pub fn retarget(source: &Figure, target: &mut Figure, rest: &Joint) -> Result<()
         // Twist about the bone to match a second direction.
         let tgt_posed = pose(target);
         let tgt_at = map(&tgt_posed);
-        let want2 = second(name, &src_at, head_forward).map(|v| rotate(root_turn, v));
-        let have2 = second(name, &tgt_at, tgt_head_forward);
+        let mut want2 = second(name, &src_at, head_forward).map(|v| rotate(root_turn, v));
+        let mut have2 = second(name, &tgt_at, tgt_head_forward);
+        if let Some((from, to, fold)) = hinge(name) {
+            // The pose's swung bone, if the limb is folded enough to tell; the character's is its
+            // rest fold carried through the limb's turn since rest.
+            want2 = src_dir(&from, &to).filter(|d| len(sub(*d, scale(axis, dot(*d, axis)))) >= HINGE_FOLD);
+            have2 = tgt_at.get(name.as_str()).map(|j| rotate(qmul(j.rot, qconj(rj.rot)), fold));
+        }
         if let (Some(w), Some(h)) = (want2.and_then(|v| across(v, axis)), have2.and_then(|v| across(v, axis))) {
             let a = angle_about(h, w, axis);
             if a.is_finite() && a.abs() > 1e-6 {

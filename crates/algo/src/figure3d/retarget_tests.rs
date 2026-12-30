@@ -97,3 +97,39 @@ fn poses_and_characters_without_humanoid_bones_are_refused() {
     let mut plain = Figure { root: bare.root.clone(), ..Default::default() };
     assert!(retarget(&standing_figure(), &mut plain, &bare.root).is_err());
 }
+
+/// A pose whose arm is turned about itself and folded at the elbow, and whose knee is folded
+/// with the thigh turned out: carried onto a body, the limbs take that turn (the fold lies on the
+/// elbow's and the knee's own hinge), so the wrist and the ankle are left with no twist to wring
+/// their skin. Aimed alone, the upper arm kept its rest turn and the wrist took all of it.
+#[test]
+fn folded_limbs_fold_on_their_hinges() {
+    let rest = standing_figure();
+    let mut f = standing_figure();
+    let bone = |f: &Figure, a: &str, b: &str| dir(f, a, b);
+    // The arm: about its own bone, then the elbow about its hinge (the axis that folds the
+    // forearm forwards at rest) carried along.
+    let arm = bone(&f, "leftarm_bb_", "leftforearm_bb_");
+    rotate_joint(&mut f, "leftarm_bb_", axis_angle(arm, 2.0)).unwrap();
+    let hinge = rotate(axis_angle(arm, 2.0), normalize_or(cross(arm, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
+    rotate_joint(&mut f, "leftforearm_bb_", axis_angle(hinge, 1.3)).unwrap();
+    // The leg: the thigh turned out, the knee folded backwards about its carried hinge.
+    let thigh = bone(&f, "rightupleg_bb_", "rightleg_bb_");
+    rotate_joint(&mut f, "rightupleg_bb_", axis_angle(thigh, -0.9)).unwrap();
+    let knee = rotate(axis_angle(thigh, -0.9), normalize_or(cross(thigh, [0.0, 0.0, -1.0]), [1.0, 0.0, 0.0]));
+    rotate_joint(&mut f, "rightleg_bb_", axis_angle(knee, 1.1)).unwrap();
+    let mut t = rest.clone();
+    retarget(&f, &mut t, &rest.root).unwrap();
+    for (a, b) in
+        [("leftforearm_bb_", "lefthand_bb_"), ("lefthand_bb_", "lefthandmiddle1_bb_"), ("rightleg_bb_", "rightfoot_bb_"), ("rightfoot_bb_", "righttoebase_bb_")]
+    {
+        assert!(dot(dir(&f, a, b), dir(&t, a, b)) > 0.9999, "{a}");
+    }
+    // Every joint turned as in the pose: the wrist and the ankle hold no turn of their own.
+    for name in ["leftarm_bb_", "leftforearm_bb_", "lefthand_bb_", "rightupleg_bb_", "rightleg_bb_", "rightfoot_bb_"] {
+        let q = t.root.find(name).unwrap().rotation;
+        let want = f.root.find(name).unwrap().rotation;
+        let same = (q[0] * want[0] + q[1] * want[1] + q[2] * want[2] + q[3] * want[3]).abs();
+        assert!(same > 0.999, "{name}: {q:?} vs {want:?}");
+    }
+}

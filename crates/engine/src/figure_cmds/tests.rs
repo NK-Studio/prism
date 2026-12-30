@@ -189,9 +189,9 @@ fn hand_poses_close_and_open_the_hands_in_one_step() {
     ] {
         assert!(s.execute(HAND, bad.clone()).is_err(), "{bad}");
     }
-    // A figure without hands.
+    // A pose without hands stands on the body's skeleton, whose hands can be set.
     s.execute(NEW, json!({"data": prism_paint::tile::b64_encode(PEP.as_bytes())})).unwrap();
-    assert!(s.execute(HAND, json!({"weights": [1, 0, 0]})).is_err());
+    s.execute(HAND, json!({"weights": [1, 0, 0]})).unwrap();
 }
 
 /// A CLIP STUDIO-style left hand pose (its `handsetup_*.pep` layout; synthetic numbers): the
@@ -241,9 +241,10 @@ fn hand_poses_pose_the_hands_of_a_figure_layer() {
         assert!(s.execute(HAND_POSE, bad.clone()).is_err(), "{bad}");
     }
     assert!(s.execute(ADD, json!({"data": data})).is_err(), "a hand pose adds no figure");
-    // A figure without hands.
-    s.execute(NEW, json!({"data": body})).unwrap();
-    assert!(s.execute(HAND_POSE, json!({"data": data})).is_err());
+    // A pose without hands stands on the body's skeleton, whose hands take the pose.
+    let posed = LayerId(s.execute(NEW, json!({"data": body})).unwrap()["layer"].as_u64().unwrap());
+    s.execute(HAND_POSE, json!({"data": data})).unwrap();
+    assert!(rot(&s, posed, "lefthandmiddle2_bb_")[0] < 0.9);
     // Dropped at a point: the figure nearest it.
     s.execute(NEW, json!({})).unwrap();
     let pair = active(&s);
@@ -267,15 +268,18 @@ fn a_pose_goes_onto_one_figure_where_it_stands() {
     assert_eq!(s.active().unwrap().history.entries().len(), steps + 1);
     let after = fig(&s, 0);
     assert_eq!((after.root.offset, after.root.rotation), (before.root.offset, before.root.rotation), "it stays where it stood");
-    assert!(after.root.find("head_end_bb_").is_some() && after.root.find("lefthand_bb_").is_none(), "the joints are the pose's");
-    assert_eq!(after.root.find("hips_bb_").unwrap().offset, [0.0, 90.0, 0.0]);
+    // The pose goes onto the body's own skeleton: the joints the tools show are the ones the
+    // drawn body bends at, whatever joints and bone lengths the pose file has.
+    let bones = |f: &Figure| f.root.walk().into_iter().filter(|(_, j)| j.name != "hips_bb_").map(|(_, j)| (j.name.clone(), j.offset)).collect::<Vec<_>>();
+    assert_eq!(bones(&after), bones(&before), "the body's joints and bone lengths");
+    assert_eq!(after.root.find("hips_bb_").unwrap().offset, [0.0, 90.0, 0.0], "the pose's hips");
     assert!(s.undo());
-    assert!(fig(&s, 0).root.find("lefthand_bb_").is_some());
+    assert_ne!(fig(&s, 0).root.find("hips_bb_").unwrap().offset, [0.0, 90.0, 0.0]);
     // Two figures: name one (or a point); a hand pose or two poses are refused.
     s.execute(ADD, json!({"data": data})).unwrap();
     assert!(s.execute(POSE, json!({"data": data})).is_err(), "which figure?");
     s.execute(POSE, json!({"data": data, "figure": 0})).unwrap();
-    assert!(fig(&s, 0).root.find("lefthand_bb_").is_none());
+    assert_eq!(fig(&s, 0).root.find("hips_bb_").unwrap().offset, [0.0, 90.0, 0.0]);
     let hand = prism_paint::tile::b64_encode(HAND_PEP.as_bytes());
     for bad in [
         json!({"data": hand, "figure": 0}),
@@ -528,4 +532,50 @@ fn a_pull_holds_joints_for_its_time_only_and_the_light_turns() {
         assert!(s.execute("layer.figure.setLook", json!({"shadow": bad})).is_err());
     }
     assert!(!scene(&s).look.shadow);
+}
+
+/// A figure in CLIP STUDIO's frames (bones along local X), as poses were kept before 2026-12-30;
+/// `m` is -1 with the right side as it lies, 1 as the old reader flipped it.
+fn older_posed_figure(m: f64) -> Figure {
+    use prism_doc::figure::Joint;
+    let j = |name: &str, offset: [f64; 3], children: Vec<Joint>| Joint { name: name.into(), offset, children, ..Default::default() };
+    let arm = |side: &str, x: f64, m: f64| {
+        let n = |t: &str| format!("{side}{t}_bb_");
+        let knuckles = vec![
+            j(&n("handindex1"), [6.6 * x, -0.1 * m, 1.5 * m], vec![]),
+            j(&n("handmiddle1"), [6.6 * x, 0.0, 0.0], vec![]),
+            j(&n("handpinky1"), [5.8 * x, -0.4 * m, -2.8 * m], vec![]),
+        ];
+        let forearm = j(&n("forearm"), [24.0 * x, 0.0, 0.0], vec![j(&n("hand"), [22.7 * x, 0.0, 0.0], knuckles)]);
+        j(&n("shoulder"), [12.0, 1.0, 4.0 * x], vec![j(&n("arm"), [8.0 * x, 0.0, 0.0], vec![forearm])])
+    };
+    let spine = j("spine_bb_", [9.0, 0.0, 0.0], vec![arm("left", 1.0, 1.0), arm("right", -1.0, m)]);
+    Figure { root: j("root_group_", [0.0; 3], vec![j("hips_bb_", [0.0, 90.0, 0.0], vec![spine])]), ..Default::default() }
+}
+
+/// Files saved while a posed figure kept the pose's own skeleton: opened, the figure stands on
+/// the body's skeleton, so its handles lie on the drawn body. A right hand saved flipped is
+/// turned back and its layer drawn again; other layers keep the pixels they were saved with.
+#[test]
+fn an_older_posed_figure_is_put_on_the_body_when_its_document_opens() {
+    let mut s = session(120, 120);
+    let mut doc = Document::clone(&s.active().unwrap().doc);
+    let mut ids = Vec::new();
+    for m in [-1.0, 1.0] {
+        let mut l = Layer::raster("3D Figure", doc.pixel_format());
+        let mut scene = FigureScene { figures: vec![older_posed_figure(m)], ..Default::default() };
+        figure3d::frame(&mut scene, &[], [60.0, 60.0], 100.0, true).unwrap();
+        l.figure = Some(scene);
+        ids.push(l.id);
+        doc.layers.push(l);
+    }
+    s.add_document(doc, None);
+    let root = |id: LayerId| layer(&s, id).figure.unwrap().figures[0].root.clone();
+    let bones =
+        |r: &prism_doc::figure::Joint| r.walk().into_iter().filter(|(_, j)| j.name != "hips_bb_").map(|(_, j)| (j.name.clone(), j.offset)).collect::<Vec<_>>();
+    let body = prism_doc::figure::standing_figure().root;
+    assert_eq!(bones(&root(ids[0])), bones(&body), "the joints the body bends at");
+    assert_eq!(root(ids[1]), root(ids[0]), "the flipped hand is turned back");
+    assert!(bounds(&s, ids[0]).is_empty(), "saved pixels are kept");
+    assert!(!bounds(&s, ids[1]).is_empty(), "drawn again");
 }

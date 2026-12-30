@@ -3,12 +3,13 @@
 //! `<celsysdocument><pose version="…"><node name="root_group_" rotquat="w x y z" trans="x y z">`
 //! with the figure's joints nested inside. `trans` is the joint's position in its parent's frame
 //! (centimetres, Y up) and `rotquat` its local rotation, so the file holds both the pose and the
-//! bone lengths. The material name is `Material.MaterialName`. Joints of the right arm and leg
-//! below the shoulder and thigh store their offsets with `y` and `z` mirrored (CLIP STUDIO's own
-//! symmetric default pose is only symmetric read that way), so they are flipped back here and
-//! Prism's skeleton stays plain forward kinematics. Evidence: docs/sut-analysis.md › Pose materials.
+//! bone lengths. The material name is `Material.MaterialName`. Some files (CLIP STUDIO's own
+//! default pose) store the offsets of the right arm and leg below the shoulder and thigh with `y`
+//! and `z` mirrored, a copy of the left side's; others (poses saved from a figure) store them as
+//! they lie. A file says which by its own left and right twins ([`right_side_copied`]); copied
+//! offsets are flipped back here, so Prism's skeleton stays plain forward kinematics. Evidence: docs/sut-analysis.md › Pose materials.
 use super::sqlite::{Database, Value};
-use prism_doc::figure::{Figure, Joint, MAX_DEPTH, MAX_JOINTS, MAX_NAME, normalize_quat};
+use prism_doc::figure::{Figure, Joint, MAX_DEPTH, MAX_JOINTS, MAX_NAME, is_mirrored_joint, normalize_quat, right_side_vote};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -126,6 +127,7 @@ pub fn read_pep_any(bytes: &[u8]) -> Result<Pose> {
     if tops.is_empty() {
         return Err("CLIP STUDIO pose has no joints".into());
     }
+    let flip = right_side_copied(pose);
     let mut count = 0usize;
     let sides: Vec<Option<bool>> = tops.iter().map(|n| hand_joint(n.attribute("name").unwrap_or(""))).collect();
     let hand = match sides.first() {
@@ -134,13 +136,13 @@ pub fn read_pep_any(bytes: &[u8]) -> Result<Pose> {
     };
     let Some(left) = hand else {
         let [top] = tops.as_slice() else { return Err("CLIP STUDIO pose has more than one root joint".into()) };
-        let root = joint(*top, 0, &mut count)?;
+        let root = joint(*top, 0, &mut count, flip)?;
         return Ok(Pose::Body(Figure { name: String::new(), source: None, root, model: None, pins: Vec::new(), shape: Default::default() }));
     };
     let name = format!("{}hand_bb_", if left { "left" } else { "right" });
     let mut hand = Joint { name: name.clone(), rotation: [1.0, 0.0, 0.0, 0.0], offset: [0.0; 3], children: Vec::new() };
     for top in tops {
-        let j = joint(top, 1, &mut count)?;
+        let j = joint(top, 1, &mut count, flip)?;
         if j.name.eq_ignore_ascii_case(&name) {
             // The hand joint itself: its fingers join the others (its own turn is the wrist's).
             hand.children.extend(j.children);
@@ -201,15 +203,15 @@ fn chain_fingers(tops: Vec<Joint>) -> Vec<Joint> {
     out
 }
 
-/// A right-side joint hanging off another right-side joint (everything of the right arm and leg
-/// but the shoulder and thigh, which hang off the torso): its stored offset has `y` and `z`
-/// mirrored.
-fn mirrored_side(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.starts_with("right") && n != "rightshoulder_bb_" && n != "rightupleg_bb_"
+/// Whether the file stores its right arm and leg as a copy of the left, by its left and right
+/// twins ([`right_side_vote`]). A file without twins to compare (one hand) is read as CLIP
+/// STUDIO's own files are, copied.
+fn right_side_copied(pose: roxmltree::Node) -> bool {
+    let joints = pose.descendants().filter(|n| n.has_tag_name("node")).take(MAX_JOINTS);
+    right_side_vote(joints.filter_map(|n| Some((n.attribute("name")?, numbers::<3>(n, "trans").ok()?)))) >= 0.0
 }
 
-fn joint(node: roxmltree::Node, depth: usize, count: &mut usize) -> Result<Joint> {
+fn joint(node: roxmltree::Node, depth: usize, count: &mut usize, flip: bool) -> Result<Joint> {
     *count += 1;
     if *count > MAX_JOINTS {
         return Err(format!("CLIP STUDIO pose has more than {MAX_JOINTS} joints"));
@@ -220,12 +222,12 @@ fn joint(node: roxmltree::Node, depth: usize, count: &mut usize) -> Result<Joint
     let name: String = node.attribute("name").unwrap_or("").chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
     let rotation = normalize_quat(numbers::<4>(node, "rotquat")?);
     let mut offset = numbers::<3>(node, "trans")?;
-    if mirrored_side(&name) {
+    if flip && is_mirrored_joint(&name) {
         offset = [offset[0], -offset[1], -offset[2]];
     }
     let mut children = Vec::new();
     for c in node.children().filter(|n| n.has_tag_name("node")) {
-        children.push(joint(c, depth + 1, count)?);
+        children.push(joint(c, depth + 1, count, flip)?);
     }
     Ok(Joint { name, rotation, offset, children })
 }
@@ -289,6 +291,43 @@ mod tests {
         let posed = prism_algo::figure3d::skeleton::pose(&f);
         let at = |n: &str| prism_algo::figure3d::skeleton::find(&posed, n).unwrap().pos;
         for j in ["shoulder_bb_", "hand_bb_", "handthumb1_bb_", "handthumb2_bb_"] {
+            let (l, r) = (at(&format!("left{j}")), at(&format!("right{j}")));
+            assert!((l[0] + r[0]).abs() < 1e-9 && (l[1] - r[1]).abs() < 1e-9 && (l[2] - r[2]).abs() < 1e-9, "{j}: {l:?} vs {r:?}");
+        }
+    }
+
+    /// A pose saved from a figure (synthetic numbers) stores the right side as it lies, `y` and
+    /// `z` opposite the left's: it is read as stored, and the figure is symmetric all the same.
+    #[test]
+    fn a_right_side_stored_as_it_lies_is_not_flipped() {
+        let side = |s: &str, x: f64, m: f64, q: &str| {
+            format!(
+                r#"<node name="{s}shoulder_bb_" rotquat="{q}" trans="{} 10 0">
+                     <node name="{s}hand_bb_" rotquat="0.9 0.1 -0.3 0.2" trans="{} 0 0">
+                       <node name="{s}handindex1_bb_" rotquat="0.8 0.4 -0.2 0.3" trans="{} {} {}"/>
+                       <node name="{s}handthumb1_bb_" rotquat="0.8 0.4 -0.2 0.3" trans="{} {} {}"/>
+                     </node>
+                   </node>"#,
+                2.0 * x,
+                20.0 * x,
+                6.5 * x,
+                -0.06 * m,
+                1.5 * m,
+                1.5 * x,
+                -m,
+                2.0 * m
+            )
+        };
+        let xml = format!(
+            r#"<pose><node name="hips_bb_" rotquat="1 0 0 0" trans="0 90 0">{}{}</node></pose>"#,
+            side("left", 1.0, 1.0, "1 0 0 0"),
+            side("right", -1.0, -1.0, "0 1 0 0")
+        );
+        let f = read_pep(xml.as_bytes()).unwrap();
+        assert_eq!(f.root.find("righthandthumb1_bb_").unwrap().offset, [-1.5, 1.0, -2.0], "as stored");
+        let posed = prism_algo::figure3d::skeleton::pose(&f);
+        let at = |n: &str| prism_algo::figure3d::skeleton::find(&posed, n).unwrap().pos;
+        for j in ["hand_bb_", "handindex1_bb_", "handthumb1_bb_"] {
             let (l, r) = (at(&format!("left{j}")), at(&format!("right{j}")));
             assert!((l[0] + r[0]).abs() < 1e-9 && (l[1] - r[1]).abs() < 1e-9 && (l[2] - r[2]).abs() < 1e-9, "{j}: {l:?} vs {r:?}");
         }
