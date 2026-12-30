@@ -93,7 +93,7 @@ Agents use the same commands:
 the material by, which is not its `uuid`; null when it cannot be told).
 
 `list` returns `root`, `brushes` (`uuid`, `name`, `kind`, `catalog`, `status`, `source`, `guidance`,
-`thumbnail`, `tags`), `catalogs` (`name`, `thumbnail`, `tags`), `ready` and `notices`. `import` takes up to 64 `uuids`, optional `root`, `group` (default: the
+`thumbnail`, `tags`), `catalogs` (`name`, `thumbnail`, `tags`), `ready` and `notices`. `import` takes up to 4096 `uuids` (a repeated one is read once), optional `root`, `group` (default: the
 collection name), `replace` (default true: a re-import replaces the same brush in its group, not
 the rest of the collection) and `select`; it returns `imported`, `count`, `brushes`, `groups`,
 `warnings`, `notes` and per-brush `failed` reasons, and fails only when nothing was imported. Both read
@@ -113,9 +113,10 @@ does not execute the actions. Agents use `actions.importLaf` with `path` or base
 capability-restricted callers must supply `data`. Existing names are rejected unless
 `replace:true` is supplied. Actions persist with the preset library.
 
-The initial reader supports loading active-layer transparency, clearing outside the current
-selection, and deselecting, including the tested boundary-cleanup action. Unknown commands
-or parameters reject the whole import; no partial action is silently installed. Set names,
+The reader maps every step kind of the 13 sets it was tested with (65 actions). An unknown step or
+parameter is kept as a placeholder that stops the action before it changes
+anything, until it is disabled or replaced. Approximated steps (tone dots, blur strength, square corners) are named in the import's
+warnings. Set names,
 disabled steps, dialog flags and source command identities are retained in Prism's common
 Actions model. Each supported CSP source step becomes one independently editable Prism
 step. Clear Outside Selection preserves the selection and creates one undo entry (currently
@@ -194,7 +195,7 @@ CSP automatic spacing types 1–3 (scaled by hardness and thickness) follow the 
 formula; types 4 and 5 are approximated. Anti-aliasing levels none/weak/medium/strong
 sample the tip like CSP (one nearest sample, or 2×2 nearest samples of the original,
 display-size or half-size tip level); a computed round tip's reduced levels are
-approximated. Perceptual colour mixing averages in CSP's PQ cone space. Dual brushes, ribbons, start/end fade and unmapped targets, and colour
+approximated. Perceptual colour mixing averages in CSP's PQ cone space. Dual brushes (their second brush runs with its own dynamics, spray and colours), ribbons, start/end fade and unmapped targets, and colour
 mixing types other than blending are not reproduced faithfully. Color mixing picks up
 the layer colour under the brush (amount/density of paint, color stretch). Start and end by length or
 percentage tapers size, flow, texture density and spray size/density with CSP's

@@ -1199,6 +1199,10 @@ pixels (4319): byte-identical to the 7.5 px prediction above. Image:
 `target/rea-tools/csp/tilt-live-comparison.png`. This remains a statistical match
 on one brush and one unsynchronized path, not pixel identity.
 
+**2026-12-31:** R4_SPARKS 2 stores a `BrushThicknessEffector` with `A = 52`, `B = 557`: the response
+may pass 100 %, and was dropped by Prism's 500 % limit. The limit is 1000 % now (the largest
+thickness), and thickness by pen input can stretch the tip as well as squash it.
+
 ## Stabilization and Adjust by speed (2026-10-16)
 
 Same executable; direct Ghidra outputs `stab1.txt`..`stab12.txt` under ignored
@@ -2289,7 +2293,7 @@ it.
   join; one fully transparent last line along the ribbon (the column CSP materials leave
   uncovered when their tiles stop short of the stored width) is trimmed, since an odd mip chain
   would weight it like content and print a seam at every join.
-- Not reproduced: CSP's tip order types for the next tip (cyclic), dual brush on the ribbon, the +180° selector case, fixed-point sampling; no
+- Not reproduced: CSP's tip order types for the next tip (cyclic), the +180° selector case, fixed-point sampling; no
   matched CSP stroke was compared, so this is behavioural, not pixel, parity. Colour tips on
   ribbons: see Tip order, rotation input and colour tips.
 
@@ -2591,6 +2595,41 @@ brush is now left off ("the adding dual brush is not applied") and the first bru
 Compare-density ribbon of the bolt image) paints alone. Test:
 `adding_dual_brush_without_any_tip_is_left_off`.
 
+**2026-12-30:** the cache never lacked them. Both dual tips are ordinary material files
+(`.:16:18:…`, `.:47:86:…`) that `DualPatternImageArray` names; Prism's library reader collected
+only `BrushPatternImageArray` and `TextureImage`. It now reads the dual tips too when the dual brush
+and its image tips are on. Stamped at the dual spacing, the second bolt printed dozens of overlapping
+copies, so `DualRibbon` is applied too: `DualBrush.cspRibbon` lays the dual tip with the brush's own
+ribbon code (width `DualSize`, `DualRotation` snapped to quarter turns, only with tip images and
+without spraying). That the dual ribbon follows the same rules as the brush's own is an inference; it
+was not traced, and no matched CSP stroke was compared. Its pen input, colours and flips came a day
+later (next section). Tests: `dual_brush_tips_are_read_from_the_material_folder`,
+`dual_ribbons_need_a_tip_image_and_no_spray`, `a_dual_ribbon_is_laid_like_the_brush_s_own`.
+
+### The second brush as a brush of its own (2026-12-31)
+
+- **Observed:** a SUT stores every setting of the second brush under a `Dual*` key with the name and
+  layout of the first brush's `Brush*` key (effectors included). Three of the 154 local brushes use
+  one: Crystal sparkles (Multiply, spray, random flow and particle size, density by pressure, turned
+  with the line), D/Kaminari (Normal, size by a pressure curve, ribbon, horizontal flip, Apply RGB
+  value, blend tips with darken) and D/Raigeki (Normal, size by pressure, ribbon, Apply RGB value).
+- **Prism:** `sut/dual.rs` maps those keys with the first brush's own readers onto
+  `DualBrush.cspBrush`, a `BrushSettings` of its own; `BrushSettings::csp_second_brush` completes it
+  (tip, size, hardness, spacing, angle and ribbon stay in `DualBrush`) and the dab builder and
+  renderer run it like any brush. This replaces the approximation by roundness, scatter and count
+  (≤ 16): flow, size/flow/spacing/thickness/spray dynamics, rotation inputs, fixed flips, tip order,
+  anti-aliasing, spray deviation and darken now apply. A Photoshop Dual Brush is unchanged.
+- Apply RGB value (property 1913), for the adding modes: the second brush lays its tips' own colours,
+  a gray tip blending the drawing colour towards the sub colour as in the first brush. Both bolts are
+  gray tips, a white core in a black glow; with it the strokes show the white bolts of the materials'
+  own previews. **Inference:** the second brush's colours lie over the first's by its opacity, and
+  that a second brush follows the first one's rules at all; no matched CSP stroke was compared.
+- Not run, named in one warning: a texture on the second brush, continuous spraying, Apply RGB value
+  in a masking mode, size units other than pixels; and the fixed spray size.
+- `SyncDualBrushSize` 1 (Crystal sparkles) makes the second size follow the brush size at their stored
+  ratio (`DualBrush.cspSizeRatio`), like a synchronized particle size; the two bolts store 0.
+- Tests: `csp_dual_tests` (each setting paints what the same brush paints by itself), `dual/tests.rs`.
+
 ### Input rate (2026-11-04)
 
 The stabilization window now spans the time of that many samples at 125 Hz when input is
@@ -2680,12 +2719,13 @@ come from the files and the meaning of each step from its observed parameters.
 
 Colour channels are 32-bit, all ones = full: `-858993460` is 0xCCCCCCCC (0.8 gray),
 `3813008197` 0xE345E345. Lengths are `{unit, value}`; unit 0 is pixels (the canvas sizes and
-layer moves match the canvases they build). Unit 2 (mm, `input100` 14.1 with "mm") is not
-mapped.
+layer moves match the canvases they build). Unit 2 is millimetres (the Mosaic step stores
+`input100` 14.1 in unit 2 next to the text "mm"); it becomes pixels at the document's resolution when
+the step runs (`step_lengths`).
 
 ### Step mapping
 
-`crates/engine/src/laf_mapping.rs` maps 50 of the 68 step kinds seen, each only when every
+`crates/engine/src/laf_mapping.rs` maps all 68 step kinds seen (50 until 2026-12-31), each only when every
 parameter is understood; anything else stays in the action as `actions.unsupportedLafStep`
 with its source parameters, and playback refuses that action before its first step (the
 Photoshop-import rule). Labels CLIP STUDIO users add between actions (no steps, repeated
@@ -2728,7 +2768,9 @@ Observed, with the evidence that fixed the meaning:
   curves and Convert brightness to opacity on the result, which only a raster layer takes).
   `leaveoriginal` keeps the source, `layername` and `compositemode` set the result. `colortype`
   `00000000 00000001 00000001` with `channelorder` 33 is in every colour action;
-  `00000001 00000001 00000000` with 1 only in the brush-material variant (likely Gray; refused).
+  `00000001 00000001 00000000` with 1 only in the brush-material variant. The three words are read
+  as expression colour, black and white, like a layer's `LayerColorTypeIndex`,
+  `LayerColorTypeBlackChecked` and `LayerColorTypeWhiteChecked`: gray with black alone.
   Prism converts to a pixel layer or a smart object (its nearest to an image material layer;
   no tiling). Layer kind 1 and the other values are not seen.
 - With a folder selected, a new raster layer or folder goes inside it at the top: the CMY/K
@@ -2737,32 +2779,55 @@ Observed, with the evidence that fixed the meaning:
   `into`.
 - `selectactiondeselect` runs before anything is selected in Pixel Perfect Outline, so it maps to
   `select.deselect {"ifAny": true}`, which does nothing without a selection.
-- `layeractionsetuselayercolor` `use` 0 turns Layer Color off; Prism layers have no layer colour,
-  so the step is skipped with a note (`use` 1 is refused).
+- Layer Color, Tone and Border effect (`setuselayercolor`, `setlayermaincolor`, `setusetone`,
+  `settoneline`, `settoneangle`, `setuseedge`, `setedgecolor`, `setedgewidth`) name themselves; the
+  values are plain. Prism keeps them as live layer styles (`csp_layer_cmds`: `layer.layerColor`,
+  `layer.layerTone`, `layer.borderEffect`).
+- Two filters are stored by the id of the plug-in that provides them: `FFD22A25-…` is
+  `GaussBlur.dll`, `EAB74AE0-…` `Mosaic.dll`.
+- `selectactionexpand` `expandtype` 1 is the round shape: the action that rounds a selection's
+  corners shrinks and expands with it.
+- `editactionbordering` type 0 draws outside the selection (Sticker Outline).
 
 Inferred, not verified against CLIP STUDIO output:
 
 - Convert brightness to opacity: alpha × (1 − Rec. 601 luma), colour black. CLIP STUDIO's
   own feature is documented as monochrome output, and the colour-separation actions refill
   colour after it with transparency locked; the luma weights are not known.
-- `detailpaint` (Edit › Fill with options) fills the whole layer or selection; its
-  target-colour and colour-margin options have no seed point in an action and are ignored.
+- `detailpaint` (Edit › Fill with options) with target colour 3 and colour margin 0 fills only what
+  is transparent (`edit.fill` mode `behind`). The CMYK separation ends with it after dividing by
+  black; filling everything there wiped the plate. With the full margin, and for the other targets,
+  it fills the whole layer or selection: an action holds no seed point.
+- `selectactionselectcolor` picks by the colour of the visible picture, exactly at margin 0
+  (`select.byColor`); a wider margin is approximated.
+- Convert Layer to gray with black alone turns brightness into opacity; with white too it desaturates.
+- Setting a layer colour also turns Layer Color on (the CMYK plates are coloured with that step alone).
+- `editactionbordering` types 1 and 2 are centre and inside, in the dialog's order.
+- The blur filter's strength is taken as Gaussian Blur's radius; Tone draws round dots by brightness.
+- Merging with one folder selected merges the folder in place (`layer.mergeLayers`), not into the
+  layer beneath it: the separation's plates need the original layer left alone.
+- A layer selected by a name that no step of the set gives comes from the author's document. That
+  step is skipped when the document has no such layer (`ifFound`; `actions.play` lists it in
+  `skipped`). A name the set does give stays an error: an earlier action has to run first.
+- Draft layers have no Prism equivalent: the step is skipped with a note.
 - A level `mid` off the middle becomes a Photoshop gamma `ln r / ln 0.5` (`r` its place between
   low and high), the gamma that sends that input to the middle of the output; no local step has
   one.
 - Hue/Saturation/Luminosity uses Photoshop's Lightness; Brightness/Contrast clamps contrast to
   Prism's −50..100; transform quality 1 = nearest, others bicubic.
 
-Not mapped: transform modes other than 0 and 1 (none in the local files), and 18 kinds:
-layer colour (`setlayermaincolor`, `setuselayercolor`), tone (`setusetone`, `settoneline`,
-`settoneangle`), border effect (`setuseedge`, `setedgecolor`, `setedgewidth`), draft layer,
-conversion to Gray or to other layer kinds, new layer with expression colour (`rasterdetailnew`), bordering,
-select colour, gradient maps whose stops follow the drawing colours or are not opaque, two
-filter plug-ins named by GUID, and lengths in millimetres.
+Not mapped (none in the local files): transform modes other than 0 and 1, lengths in units other
+than pixels and millimetres, conversion to other layer kinds, bordering with other types, gradient
+maps whose stops follow the drawing colours or are not opaque.
 
 ### Local result
 
-All 13 files import; 47 of 65 actions are ready (9 of them labels without steps). Of the 38
+**2026-12-31:** all 65 actions are ready (18 were blocked). Of the 57 that run
+on a 64 px test drawing, given the selection or colour some expect, 56 play to the end; GLOW FIRE
+stops because it copies from the layer it was recorded on. Results were looked at on a 512 px
+drawing (separations, outlines, tone, glow, brush material), not compared with CLIP STUDIO's.
+
+2026-11-15: all 13 files import; 47 of 65 actions are ready (9 of them labels without steps). Of the 38
 ready actions with steps, 32 play to the end on a 64 px test drawing
 (`every_local_downloaded_laf_imports`, ignored test; until 2026-11-15 it ignored a step failure
 reported in `failed`, so earlier "all play" counts were too high). Six of the seven that stop

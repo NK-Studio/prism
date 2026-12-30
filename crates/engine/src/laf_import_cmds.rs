@@ -99,8 +99,34 @@ fn compile(v: &Value) -> Result<Compiled> {
         }
         actions.push(Action { name, set: set.clone(), steps });
     }
+    skip_foreign_layers(source, &mut actions, &mut notes);
     Ok(Compiled { actions, notes })
 }
+/// Layers an action selects by a name that no action of its set gives any layer come from the
+/// document it was recorded in ("Folder 3 Copy 3"), or from CLIP STUDIO's default names. A user's
+/// document has the first only by chance, so those selections are skipped when the layer is
+/// missing. A name the set does make means an earlier action has to run first, and stays an error.
+fn skip_foreign_layers(source: &[Value], actions: &mut [Action], notes: &mut Vec<String>) {
+    const NAMING: [&str; 3] = ["layeractionchangename", "layeractionrasterdetailnew", "layeractionconvert"];
+    let items = || source.iter().filter_map(|a| a.get("actionItemArray").and_then(Value::as_array)).flatten();
+    let made: std::collections::HashSet<&str> = items()
+        .filter(|i| i.get("actionItemKind").and_then(Value::as_str).is_some_and(|k| NAMING.contains(&k)))
+        .filter_map(|i| i.get("actionItemParameter")?.get("layername")?.as_str())
+        .collect();
+    let mut foreign: Vec<String> = Vec::new();
+    for step in actions.iter_mut().flat_map(|a| a.steps.iter_mut()).filter(|s| s.id == "layer.selectByName") {
+        let Some(name) = step.params.get("name").and_then(Value::as_str).filter(|n| !made.contains(n)).map(str::to_owned) else { continue };
+        step.params["ifFound"] = json!(true);
+        if !foreign.contains(&name) {
+            foreign.push(name);
+        }
+    }
+    if !foreign.is_empty() {
+        let names = foreign.iter().take(8).map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
+        notes.push(format!("steps that select a layer of the author's document are skipped when yours has no layer of that name: {names}"));
+    }
+}
+
 fn name_of_step(v: &Value) -> Result<&str> {
     v.get("actionItemKind").and_then(Value::as_str).filter(|k| !k.is_empty() && k.chars().count() <= 255).ok_or_else(|| bad("missing or invalid action kind"))
 }
@@ -407,12 +433,12 @@ mod tests {
         let mut s = Session::new();
         let v = set(json!([action(
             "Tone",
-            vec![item("layeractionsetcompositemode", json!({"compositemode": 2})), item("layeractionsettoneline", json!({"line": 30.0}))]
+            vec![item("layeractionsetcompositemode", json!({"compositemode": 2})), item("layeractionsetframes", json!({"line": 30.0}))]
         )]));
         let r = import_value(&mut s, &v).unwrap();
         assert_eq!(r["unsupported"], 1);
         assert_eq!(r["imported"][0]["ready"], false);
-        assert_eq!(r["imported"][0]["unsupportedKinds"], json!(["layeractionsettoneline"]));
+        assert_eq!(r["imported"][0]["unsupportedKinds"], json!(["layeractionsetframes"]));
         let a = &s.actions.list[0];
         assert_eq!((a.steps[0].id.as_str(), a.steps[1].id.as_str()), ("layer.setProps", UNSUPPORTED));
         assert_eq!(a.steps[1].source.as_ref().unwrap().details.as_ref().unwrap()["parameters"]["line"], 30.0);
@@ -426,6 +452,24 @@ mod tests {
         s.execute("actions.configure", json!({"action": 0, "step": 1, "enabled": false})).unwrap();
         s.execute("actions.play", json!({"action": 0})).unwrap();
         assert_eq!(blend(&s), prism_color::BlendMode::Multiply);
+    }
+    #[test]
+    fn layers_of_the_authors_document_are_optional_but_the_sets_own_are_not() {
+        let mut s = Session::new();
+        let v = set(json!([
+            action("Prepare", vec![item("layeractionchangename", json!({"layername": "_K"}))]),
+            action("Outline", vec![item("layeractionsetcurrentlayer", json!({"layername": "Folder 3 Copy 3"})), item("layeractionrasternew", json!({}))]),
+            action("Colour", vec![item("layeractionsetcurrentlayer", json!({"layername": "_K"}))]),
+        ]));
+        let r = import_value(&mut s, &v).unwrap();
+        assert!(r["warnings"].to_string().contains("Folder 3 Copy 3") && !r["warnings"].to_string().contains("_K"));
+        s.execute("file.new", json!({"width": 8, "height": 8})).unwrap();
+        let played = s.execute("actions.play", json!({"action": 1})).unwrap();
+        assert!(played.get("failed").is_none(), "{played}");
+        assert_eq!(played["skipped"][0]["step"], 0);
+        assert_eq!(s.active().unwrap().doc.layers.len(), 2);
+        let played = s.execute("actions.play", json!({"action": 2})).unwrap();
+        assert!(played["failed"]["error"].as_str().unwrap().contains("_K"), "run Prepare first");
     }
     #[test]
     fn label_actions_and_repeated_names_import() {
@@ -516,10 +560,60 @@ mod tests {
                             let name = a["name"].as_str().unwrap();
                             let at = play.actions.list.iter().position(|x| x.name == name).unwrap();
                             // A failing step stops playback and is reported in `failed`, not as an error.
-                            let result = play.execute("actions.play", json!({"action": at})).map_err(|e| e.to_string()).and_then(|r| match r.get("failed") {
-                                Some(f) if f.is_object() => Err(format!("step {} {}: {}", f["step"], f["id"], f["error"])),
-                                _ => Ok(r),
-                            });
+                            let run = |play: &mut Session, at: usize| {
+                                let mut r = play.execute("actions.play", json!({"action": at}));
+                                // A step recorded with its dialog shown pauses; accept its settings.
+                                while matches!(&r, Ok(v) if v.get("paused").is_some_and(Value::is_object)) {
+                                    r = play.execute("actions.resume", json!({}));
+                                }
+                                r.map_err(|e| e.to_string()).and_then(|r| match r.get("failed") {
+                                    Some(f) if f.is_object() => Err(format!("step {} {}: {}", f["step"], f["id"], f["error"])),
+                                    _ => Ok(r),
+                                })
+                            };
+                            let fresh = play.active().unwrap().doc.clone();
+                            let mut result = run(&mut play, at);
+                            // What the action expects first: an earlier action of its set, a
+                            // selection, or the colour it looks for.
+                            let steps: [(&str, Vec<(&str, Value)>); 2] = [
+                                (
+                                    "white",
+                                    vec![
+                                        ("select.rect", json!({"x": 20, "y": 20, "width": 10, "height": 8})),
+                                        ("edit.fill", json!({"contents": "white"})),
+                                        ("select.deselect", json!({})),
+                                    ],
+                                ),
+                                ("selection", vec![("select.rect", json!({"x": 8, "y": 8, "width": 48, "height": 44}))]),
+                            ];
+                            let restore = |play: &mut Session| {
+                                play.active_mut().unwrap().doc = fresh.clone();
+                                play.active_mut().unwrap().active_layer = fresh.layers.last().map(|l| l.id);
+                            };
+                            for (what, setup) in &steps {
+                                if result.is_err() {
+                                    restore(&mut play);
+                                    for (id, p) in setup {
+                                        play.execute(id, p.clone()).unwrap();
+                                    }
+                                    result = run(&mut play, at);
+                                    if result.is_ok() {
+                                        eprintln!("  (with {what})");
+                                    }
+                                }
+                            }
+                            for earlier in 0..at {
+                                if result.is_ok() || play.actions.list[earlier].steps.is_empty() {
+                                    continue;
+                                }
+                                restore(&mut play);
+                                if run(&mut play, earlier).is_ok() {
+                                    result = run(&mut play, at);
+                                    if result.is_ok() {
+                                        eprintln!("  (after {})", play.actions.list[earlier].name);
+                                    }
+                                }
+                            }
                             eprintln!("  play {name}: {}", result.as_ref().map_or_else(|e| format!("ERROR {e}"), |_| "ok".into()));
                             if let Some(out) = std::env::var_os("PRISM_LAF_CHECK_OUT") {
                                 let path = std::path::Path::new(&out).join(format!("{:03}.png", played.len()));

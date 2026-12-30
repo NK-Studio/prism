@@ -85,7 +85,9 @@ fn flag(p: &Value, k: &str, d: bool) -> Result<bool> {
 /// Edit › Fill.
 pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
     let contents = contents(p)?;
-    let mode = mode(p)?;
+    // Behind is Fill's own mode (with the brushes'), not a layer blend mode.
+    let behind = p.get("mode").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("behind"));
+    let mode = if behind { BlendMode::Normal } else { mode(p)? };
     let opacity = opacity(p)?;
     let preserve = flag(p, "preserveTransparency", false)?;
     let channel = crate::channel_cmds::is_channel_target(p);
@@ -151,7 +153,7 @@ pub fn fill(s: &mut Session, p: &Value) -> Result<Value> {
         let sel = doc.selection.clone();
         let (surf, lock) = crate::channel_cmds::target_surface(doc, id, p)?;
         crate::memory::require(crate::memory::edit_bytes(area, &surf.format()))?;
-        blend_into(surf, area, &source, sel.as_ref(), Blend { mode, opacity, keep_alpha: preserve || lock, restore });
+        blend_into(surf, area, &source, sel.as_ref(), Blend { mode, opacity, keep_alpha: preserve || lock, restore, behind });
         Ok(())
     })?;
     Ok(out)
@@ -169,7 +171,7 @@ fn read_rgba(src: &Surface, area: Rect) -> Result<Vec<[f32; 4]>> {
 pub(crate) fn composite_over(surf: &mut Surface, src: &Surface, area: Rect, limit: Option<&Surface>) -> Result<()> {
     crate::memory::require(crate::memory::rgba_bytes(area).saturating_add(crate::memory::edit_bytes(area, &surf.format())))?;
     let source = Source::Pixels(area, read_rgba(src, area)?);
-    blend_into(surf, area, &source, limit, Blend { mode: BlendMode::Normal, opacity: 1.0, keep_alpha: false, restore: false });
+    blend_into(surf, area, &source, limit, Blend { mode: BlendMode::Normal, opacity: 1.0, keep_alpha: false, restore: false, behind: false });
     Ok(())
 }
 
@@ -241,6 +243,8 @@ struct Blend {
     keep_alpha: bool,
     /// Normal mode replaces the pixels, transparency included (History: back to that state).
     restore: bool,
+    /// The source goes beneath the pixels: only their transparent part shows it.
+    behind: bool,
 }
 
 /// `d` moved towards `c` by `k`, in premultiplied space (straight RGBA in and out).
@@ -262,7 +266,7 @@ fn blend_into(surf: &mut Surface, area: Rect, source: &Source, sel: Option<&Surf
     // An opaque colour in Normal mode at 100 % that may replace alpha: fully covered tiles become
     // one shared solid tile (copy-on-write), which costs nothing per pixel.
     let solid = match source {
-        Source::Color(c) if c[3] >= 1.0 && b.mode == BlendMode::Normal && b.opacity >= 1.0 && (!b.keep_alpha || !fmt.alpha) => {
+        Source::Color(c) if c[3] >= 1.0 && !b.behind && b.mode == BlendMode::Normal && b.opacity >= 1.0 && (!b.keep_alpha || !fmt.alpha) => {
             let mut enc = [0.0f32; 8];
             let n = from_rgba_into(&fmt, *c, &mut enc);
             Some(surf.solid_tile(enc.get(..n).unwrap_or(&[])))
@@ -311,7 +315,7 @@ impl Mask<'_> {
 
 /// Blend into one tile's encoded pixels (`bytes`, the tile at `origin`) over `tr`.
 fn blend_tile(bytes: &mut [u8], fmt: &prism_color::PixelFormat, origin: Rect, tr: Rect, source: &Source, mask: Option<&Mask>, b: Blend) {
-    let Blend { mode, opacity, keep_alpha, restore } = b;
+    let Blend { mode, opacity, keep_alpha, restore, behind } = b;
     let n = fmt.channels();
     let bpp = fmt.bytes_per_pixel();
     let blend = if mode == BlendMode::Dissolve { BlendMode::Normal } else { mode };
@@ -320,7 +324,7 @@ fn blend_tile(bytes: &mut [u8], fmt: &prism_color::PixelFormat, origin: Rect, tr
     // An opaque colour at full coverage in Normal mode just replaces the colour (and the alpha
     // unless it is kept): copy its encoded bytes.
     let opaque = match source {
-        Source::Color(c) if c[3] >= 1.0 && mode == BlendMode::Normal => {
+        Source::Color(c) if c[3] >= 1.0 && !behind && mode == BlendMode::Normal => {
             let m = from_rgba_into(fmt, *c, &mut enc);
             let mut bytes = vec![0u8; bpp];
             prism_raster::encode_pixel(fmt, enc.get(..m.min(n)).unwrap_or(&[]), &mut bytes);
@@ -351,6 +355,10 @@ fn blend_tile(bytes: &mut [u8], fmt: &prism_color::PixelFormat, origin: Rect, tr
                 *v = prism_color::read_sample(pb, fmt.sample, c);
             }
             let d = to_rgba(fmt, &px[..n.min(8)]);
+            // Opaque pixels, and those whose alpha must stay, hide all of it.
+            if behind && (keep_alpha || !fmt.alpha || d[3] >= 1.0) {
+                continue;
+            }
             let mut c = source.at(x, y);
             if mode == BlendMode::Dissolve {
                 // Dissolve: each pixel is either fully painted or untouched, with the coverage as odds.
@@ -360,7 +368,13 @@ fn blend_tile(bytes: &mut [u8], fmt: &prism_color::PixelFormat, origin: Rect, tr
                     continue;
                 }
             }
-            let mut o = if restore && blend == BlendMode::Normal { lerp(d, c, k) } else { prism_color::blend::composite(blend, d, c, k) };
+            let mut o = if behind {
+                prism_color::blend::composite(BlendMode::Normal, [c[0], c[1], c[2], c[3] * k], d, 1.0)
+            } else if restore && blend == BlendMode::Normal {
+                lerp(d, c, k)
+            } else {
+                prism_color::blend::composite(blend, d, c, k)
+            };
             if keep_alpha || !fmt.alpha {
                 o[3] = d[3];
             }
@@ -389,6 +403,27 @@ mod tests {
 
     fn close(a: [f32; 4], b: [f32; 4]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.5 / 255.0)
+    }
+
+    #[test]
+    fn behind_fills_only_what_is_transparent() {
+        for depth in [8, 16, 32] {
+            let mut s = Session::new();
+            s.execute("file.new", json!({"width": 40, "height": 30, "depth": depth, "background": "transparent"})).unwrap();
+            s.execute("select.rect", json!({"x": 0, "y": 0, "width": 10, "height": 30})).unwrap();
+            s.execute("edit.fill", json!({"contents": "black"})).unwrap();
+            s.execute("select.rect", json!({"x": 10, "y": 0, "width": 10, "height": 30})).unwrap();
+            s.execute("edit.fill", json!({"contents": "black", "opacity": 50})).unwrap();
+            s.execute("select.rect", json!({"x": 0, "y": 0, "width": 30, "height": 30})).unwrap();
+            s.execute("edit.fill", json!({"contents": "white", "mode": "behind"})).unwrap();
+            assert!(close(px(&s, 5, 5), [0.0, 0.0, 0.0, 1.0]), "{depth}: opaque pixels stay");
+            assert!(close(px(&s, 15, 5), [0.5, 0.5, 0.5, 1.0]), "{depth}: {:?}", px(&s, 15, 5));
+            assert!(close(px(&s, 25, 5), [1.0; 4]), "{depth}");
+            assert_eq!(px(&s, 35, 5)[3], 0.0, "{depth}: outside the selection");
+            s.execute("select.deselect", json!({})).unwrap();
+            s.execute("edit.fill", json!({"contents": "white", "mode": "Behind", "preserveTransparency": true})).unwrap();
+            assert_eq!(px(&s, 35, 5)[3], 0.0, "{depth}: kept transparency has nothing to fill");
+        }
     }
 
     #[test]

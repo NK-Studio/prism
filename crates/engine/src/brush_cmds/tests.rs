@@ -363,6 +363,32 @@ fn post_correction_smooths_the_committed_stroke_only_for_brushes_that_have_it() 
 
 /// Flags stored only when on are switched off again by the panel's patch (a null).
 #[test]
+fn an_imported_second_brush_survives_patches_and_is_validated() {
+    let second = BrushSettings { flip_x: true, flow: 0.4, ..Default::default() };
+    let mut base = BrushSettings::default();
+    (base.dual_brush.enabled, base.dual_brush.csp_brush) = (true, Some(Box::new(second)));
+    // Untouched by other settings, and left out of patches that do not change it.
+    let bigger = merge_brush(&base, &json!({"dualBrush": {"size": 77.0}}), "t").unwrap();
+    assert_eq!((bigger.dual_brush.size, &bigger.dual_brush.csp_brush), (77.0, &base.dual_brush.csp_brush));
+    let patch = brush_patch(&base, &bigger);
+    assert_eq!(patch, json!({"dualBrush": {"size": 77.0}}));
+    let edited = merge_brush(&base, &json!({"dualBrush": {"cspBrush": {"flow": 0.9}}}), "t").unwrap();
+    let b = edited.dual_brush.csp_brush.as_deref().unwrap();
+    assert!((b.flow - 0.9).abs() < 1e-6 && b.flip_x);
+    // Turned into a Photoshop dual brush and back.
+    let mut plain = base.clone();
+    plain.dual_brush.csp_brush = None;
+    for (from, to) in [(&base, &plain), (&plain, &base), (&base, &edited)] {
+        assert_eq!(&merge_brush(from, &brush_patch(from, to), "t").unwrap(), to);
+    }
+    // Its limits are the brush's own.
+    assert!(validate_brush(&base, "t").is_ok());
+    let hostile = merge_brush(&base, &json!({"dualBrush": {"cspBrush": {"cspTipScale": [0.0, 1.0]}}}), "t").unwrap();
+    assert!(validate_brush(&hostile, "t").is_err());
+    assert!(merge_brush(&base, &json!({"dualBrush": {"cspBrush": 3}}), "t").is_err());
+}
+
+#[test]
 fn brush_patch_switches_stored_when_on_flags_off() {
     let on = BrushSettings {
         csp_no_snap: true,

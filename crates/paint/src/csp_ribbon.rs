@@ -116,6 +116,16 @@ pub(crate) struct RibbonState {
 }
 
 impl RibbonState {
+    /// The ribbon of `tip`, over the same tips as [`prepare_tips`]; `None` without a usable one.
+    pub(crate) fn of(ribbon: CspRibbon, tip: &TipShape) -> Option<Self> {
+        let tips = match tip {
+            TipShape::Sampled(t) if t.is_valid() => vec![(t.width, t.height)],
+            TipShape::Sequence(v) => v.iter().take(64).filter(|t| t.is_valid()).map(|t| (t.width, t.height)).collect(),
+            _ => Vec::new(),
+        };
+        Self::new(ribbon, tips)
+    }
+
     /// `None` without a usable tip (CSP draws ribbons only with tip images).
     pub(crate) fn new(ribbon: CspRibbon, tips: Vec<(u32, u32)>) -> Option<Self> {
         let tips: Vec<_> = tips.into_iter().filter(|&(w, h)| w > 0 && h > 0).collect();

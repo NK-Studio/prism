@@ -21,6 +21,8 @@ fn matches(a: &BrushSettings, b: &BrushSettings) -> bool {
         && a.texture == b.texture
         && a.tip == b.tip
         && a.dual_brush.tip == b.dual_brush.tip
+        && a.dual_brush.csp_ribbon == b.dual_brush.csp_ribbon
+        && a.dual_brush.csp_brush.is_some() == b.dual_brush.csp_brush.is_some()
         && a.csp_tip_colors == b.csp_tip_colors
         && a.csp_tip_grays == b.csp_tip_grays
 }
@@ -44,7 +46,7 @@ fn bytes(c: &BrushContext) -> usize {
     for m in c.tip.iter().chain(c.dual_tip.iter()).chain(c.sequence.iter()).chain(c.dual_sequence.iter()) {
         n = n.saturating_add(mip(m));
     }
-    for (m, _) in &c.ribbon_tips {
+    for (m, _) in c.ribbon_tips.iter().chain(&c.dual_ribbon_tips) {
         n = n.saturating_add(mip(m));
     }
     for planes in c.tip_colors.iter().chain(c.ribbon_colors.iter()).flatten() {

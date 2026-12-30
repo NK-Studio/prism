@@ -133,7 +133,7 @@ pub struct Dab {
     /// CSP Ribbon: this dab is a slice of the tip laid along the path (`center` and `radius`
     /// then describe the slice roughly, for colour pick-up).
     pub ribbon: Option<csp_ribbon::RibbonSlice>,
-    /// CSP thickness by pen input: the factor (0..1) on the thickness axis of the tip scale.
+    /// CSP thickness by pen input: the factor (0..10) on the thickness axis of the tip scale.
     pub thickness: f32,
 }
 
@@ -497,6 +497,8 @@ mod brush_tests;
 #[cfg(test)]
 mod csp_water_edge_render_tests;
 
+#[cfg(test)]
+mod csp_dual_tests;
 #[cfg(test)]
 mod csp_ribbon_tests;
 

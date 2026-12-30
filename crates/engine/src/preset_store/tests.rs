@@ -479,6 +479,35 @@ fn colour_tips_and_tip_order_are_stored_as_tip_files() {
 }
 
 #[test]
+fn a_second_brush_s_tip_colours_are_stored_as_tip_files() {
+    use prism_paint::{BrushSettings, CspTipColor};
+    let dir = TempDir::new("second-brush-colours");
+    let (mut s, _) = session(&dir);
+    let rgb: Vec<u8> = (0..20u32 * 16 * 3).map(|i| (i * 37 % 256) as u8).collect();
+    let second = BrushSettings {
+        csp_tip_colors: vec![Some(CspTipColor { width: 20, height: 16, rgb: rgb.into() })],
+        csp_tip_grays: vec![true],
+        flip_x: true,
+        ..Default::default()
+    };
+    let mut preset = sampled("Bolt", "CSP", tip8(20, 16, 1));
+    let dual = &mut preset.brush.dual_brush;
+    (dual.enabled, dual.csp_apply_rgb, dual.csp_brush) = (true, true, Some(Box::new(second)));
+    dual.tip = TipShape::Sampled(tip8(20, 16, 2));
+    s.tools.presets.push(preset.clone());
+    s.brush_presets_changed();
+    s.sync_preset_store();
+    let files = dir.files();
+    assert_eq!(files.iter().filter(|f| f.starts_with("tips/")).count(), 2 + 3, "{files:?}");
+    let group = files.iter().find(|f| f.ends_with(".pcbrushes")).unwrap();
+    let json = std::fs::read_to_string(dir.0.join(group)).unwrap();
+    assert!(!json.contains("cspTipColors") && json.contains("dualTipColors"), "bitmaps live in tip files");
+    let (t, warnings) = session(&dir);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(prism_paint::presets::find(&t.tools.presets, "Bolt").unwrap().brush, preset.brush);
+}
+
+#[test]
 fn sut_display_metadata_survives_store_restart_and_restore() {
     use prism_paint::sut::{SutBrushMetadata, SutDisplay};
     let dir = TempDir::new("sut-display");

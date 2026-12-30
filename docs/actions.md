@@ -107,13 +107,18 @@ Paths, scripts, external resources and plug-ins inside descriptors are retained
 as data and are not resolved or executed. The investigation and measured local
 structural coverage are documented in [ATN analysis](atn-analysis.md).
 
+Two things CLIP STUDIO actions need work in any action. A length parameter may be `{"mm": 1.4}`
+(options `min`, `max`, `whole`): it becomes pixels at the document's resolution when the step runs.
+`layer.selectByName` with `"ifFound": true` leaves the selection alone when no layer has that name;
+`actions.play` then lists the step in `skipped`.
+
 ## Compatibility limits
 
 This is independently implemented behavior, not Photoshop code or a complete
 Photoshop clone. Full Photoshop event coverage, `.atn` export, empty sets, button mode, timed playback,
 conditional actions and editing complex command parameters in the Actions form
-are not implemented. LAF maps 50 of the 68 CSP step kinds seen in downloaded sets
+are not implemented. LAF maps all 68 CSP step kinds seen in downloaded sets
 ([SUT analysis › Auto actions](sut-analysis.md#auto-actions-value-types-and-step-mapping-2026-11-15));
-the rest import as `actions.unsupportedLafStep` placeholders that block playback until
+kinds or values not seen there import as `actions.unsupportedLafStep` placeholders that block playback until
 disabled or replaced, as unsupported ATN steps do. CSP and Photoshop pixel equivalence is
 not claimed.

@@ -246,3 +246,70 @@ fn local_isometric_ruler_and_grid() {
     let tile = grid.layers[0].image.as_ref().unwrap().tile();
     assert_eq!((grid.width, grid.height, tile.width, tile.height), (429, 259, 428, 258));
 }
+
+/// A `LayerEffectInfo` record with only its border (original synthetic values).
+fn border_info(on: u32, width: f64, color: [u32; 3]) -> Vec<u8> {
+    let mut b = vec![0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 10];
+    b.extend("EffectEdge".encode_utf16().flat_map(u16::to_be_bytes));
+    b.extend(on.to_be_bytes());
+    b.extend(width.to_be_bytes());
+    color.iter().for_each(|c| b.extend(c.to_be_bytes()));
+    let n = b.len() as u32;
+    b[..4].copy_from_slice(&n.to_be_bytes());
+    b
+}
+
+/// The fixture with extra columns on its pixel layer ("Ink").
+fn with_ink(columns: &[(&'static str, Value)]) -> Vec<Table> {
+    let mut t = tables();
+    for (name, value) in columns {
+        t[1].1.push(name);
+        for row in &mut t[1].2 {
+            let ink = matches!(row[0], Value::Integer(4));
+            row.push(if ink { value.clone() } else { Value::Null });
+        }
+    }
+    t
+}
+
+#[test]
+fn a_border_effect_is_read_only_when_it_is_on() {
+    let read_border = |attached: i64, info: Vec<u8>| {
+        let m = read_tables(with_ink(&[("LayerEffectAttached", int(attached)), ("LayerEffectInfo", Value::Blob(info))])).unwrap();
+        assert!(m.layers[0].border.is_none() && m.layers[1].image.is_some());
+        (m.layers[1].border, m.warnings.iter().any(|w| w.contains("layer effects")))
+    };
+    let blue = [0, 0, u32::MAX];
+    assert_eq!(read_border(1, border_info(1, 2.5, blue)), (Some(MaterialBorder { width: 2.5, color: [0.0, 0.0, 1.0] }), false));
+    assert_eq!(read_border(1, border_info(0, 3.0, blue)), (None, false));
+    assert_eq!(read_border(0, border_info(1, 3.0, blue)), (None, false));
+    assert_eq!(read_border(1, border_info(1, 1e300, blue)).0.unwrap().width, 250.0);
+    // Broken records leave the border out and say so.
+    for width in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+        assert_eq!(read_border(1, border_info(1, width, blue)), (None, true), "{width}");
+    }
+    let whole = border_info(1, 1.0, blue);
+    for n in 0..whole.len() {
+        assert_eq!(read_border(1, whole[..n].to_vec()), (None, true), "{n} bytes");
+    }
+    let mut long_name = whole;
+    long_name[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(read_border(1, long_name), (None, true));
+}
+
+#[test]
+fn a_3d_layer_says_it_becomes_a_flat_picture() {
+    let m = read_tables(with_ink(&[("Manager3DOd", int(1))])).unwrap();
+    assert!(m.layers[1].image.is_some());
+    assert!(m.warnings.iter().any(|w| w.contains("Ink") && w.contains("flat picture")), "{:?}", m.warnings);
+    assert!(!read_tables(tables()).unwrap().warnings.iter().any(|w| w.contains("3D")));
+    // Without a picture (the local "3D BASE ISO" materials) the layer is left out, not added empty.
+    let mut t = with_ink(&[("Manager3DOd", int(1))]);
+    t[1].2[2][11] = int(0);
+    let m = read_tables(t.clone()).unwrap();
+    assert_eq!(m.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Isometric ruler"]);
+    assert!(m.warnings.iter().any(|w| w.contains("Ink") && w.contains("left out")), "{:?}", m.warnings);
+    // A material with nothing else is an error that says why.
+    t[1].2[0][4] = int(4);
+    assert!(read_tables(t).unwrap_err().contains("3D"));
+}

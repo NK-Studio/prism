@@ -101,8 +101,12 @@ pub fn preview_sig(b: &BrushSettings) -> u64 {
     js(&mut h, &(&b.shape_dynamics, &b.scattering, &b.csp_spray, &b.color_dynamics, &b.transfer, &b.pose, &b.smoothing));
     tip_shape_sig(&mut h, &b.tip);
     let d = &b.dual_brush;
-    js(&mut h, &(d.enabled, d.mode, d.size, d.hardness, d.roundness, d.angle, d.spacing, d.scatter, d.both_axes, d.count, d.flip));
+    js(&mut h, &(d.enabled, d.mode, d.size, d.hardness, d.roundness, d.angle, d.spacing, d.scatter, d.both_axes, d.count, d.flip, d.csp_ribbon));
     tip_shape_sig(&mut h, &d.tip);
+    if let Some(second) = &d.csp_brush {
+        // Its tip colours come and go with the tip: leave the bitmaps out.
+        js(&mut h, &(d.csp_apply_rgb, d.csp_size_ratio, BrushSettings { csp_tip_colors: Vec::new(), ..(**second).clone() }));
+    }
     let t = &b.texture;
     js(&mut h, &(t.enabled, t.invert, t.scale, t.brightness, t.contrast, t.each_tip, t.mode, t.csp_mode, t.depth, &t.depth_jitter));
     match &t.pattern {
@@ -128,7 +132,7 @@ pub fn preview_pixels(b: &BrushSettings, w: u32, h: u32, color: [f32; 4]) -> Vec
     let k = ((h as f32 * 0.55) / brush.size.max(1.0)).min(1.0);
     brush.size = (brush.size * k).max(1.0);
     brush.dual_brush.size = (brush.dual_brush.size * k).max(1.0);
-    if let Some(spray) = &mut brush.csp_spray {
+    for spray in brush.csp_spray.iter_mut().chain(brush.dual_brush.csp_brush.iter_mut().filter_map(|b| b.csp_spray.as_mut())) {
         spray.size = (spray.size * k).max(0.5);
     }
     if let Some(edge) = &mut brush.csp_water_edge {

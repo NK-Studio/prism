@@ -452,7 +452,7 @@ fn build() -> Vec<CommandSpec> {
             "Fill…",
             ["Edit"],
             Some("Shift+F5"),
-            r##"{"contents":"foreground|background|color|contentAware|pattern|history|black|gray|white"="color","color":"#rrggbb|[r,g,b,a]"=foreground (contents=color),"pattern":id|name (contents=pattern),"scale":%=100,"angle":deg,"state":index? (contents=history; default the oldest state),"colorAdaptation":bool=true (contents=contentAware),"mode":"normal|multiply|…"="normal","opacity":0..100=100,"preserveTransparency":bool=false,"layer":id?,"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (an adjustment layer fills its mask)"##,
+            r##"{"contents":"foreground|background|color|contentAware|pattern|history|black|gray|white"="color","color":"#rrggbb|[r,g,b,a]"=foreground (contents=color),"pattern":id|name (contents=pattern),"scale":%=100,"angle":deg,"state":index? (contents=history; default the oldest state),"colorAdaptation":bool=true (contents=contentAware),"mode":"normal|multiply|…|behind"="normal" (behind: beneath the pixels, so only transparent parts change),"opacity":0..100=100,"preserveTransparency":bool=false,"layer":id?,"target":"pixels"|"mask"|{"channel":i}|"quickMask"?} (an adjustment layer fills its mask)"##,
             has_pixel_or_channel,
             crate::fill_cmds::fill
         ),
@@ -1223,6 +1223,7 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::preset_import_cmds::specs());
     v.extend(crate::sut_import_cmds::specs());
     v.extend(crate::csp_library_cmds::specs());
+    v.extend(crate::csp_layer_cmds::specs());
     v.extend(crate::csp_material_cmds::specs());
     v.extend(crate::swatch_cmds::specs());
     v.extend(crate::retouch_cmds::specs());

@@ -1026,10 +1026,13 @@ pub fn group_layers(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn merge_layers(s: &mut Session) -> Result<Value> {
     let sel = selected(s);
-    if sel.len() < 2 {
+    // One group: Merge Group, its contents become one layer where the group was. Any other single
+    // layer merges down.
+    let group = matches!(sel.as_slice(), [id] if s.active().and_then(|d| d.doc.layer(*id)).is_some_and(|l| l.children().is_some()));
+    if sel.len() < 2 && !group {
         return s.execute("layer.mergeDown", json!({}));
     }
-    let mid = s.edit("Merge Layers", |doc, active| {
+    let mid = s.edit(if group { "Merge Group" } else { "Merge Layers" }, |doc, active| {
         let ids = top_level(doc, &sel);
         let top_id = *ids.last().ok_or_else(|| EngineError::Other("Merge Layers needs two or more layers".into()))?;
         let top = doc.layer(top_id).ok_or(EngineError::NoLayer(top_id))?.clone();
@@ -1047,6 +1050,10 @@ fn merge_layers(s: &mut Session) -> Result<Value> {
                 let fmt = PixelFormat::new(fmt.mode, fmt.sample, true);
                 let mut merged = Layer::raster(top.name.clone(), fmt);
                 merged.locks = top.locks;
+                // An isolated group blends as one picture, so its layer keeps the mode and looks the same.
+                if group && top.blend != prism_color::BlendMode::PassThrough {
+                    merged.blend = top.blend;
+                }
                 *crate::pixels_mut(&mut merged)? = prism_compose::render_to_surface(&solo, doc.bounds(), fmt, None);
                 merged
             }
@@ -1231,7 +1238,15 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!("layer.linkLayers", "Link Layers", &["Layer"], None, "{} (toggles: unlinks when the selection is already one link group)", can_link, |s, _| {
             link_layers(s)
         }),
-        spec!("layer.mergeLayers", "Merge Layers", &["Layer"], Some("Cmd+E"), "{} (one layer selected: Merge Down)", has_layer, |s, _| merge_layers(s)),
+        spec!(
+            "layer.mergeLayers",
+            "Merge Layers",
+            &["Layer"],
+            Some("Cmd+E"),
+            "{} (one layer selected: Merge Down; one group: Merge Group, its contents become one layer)",
+            has_layer,
+            |s, _| merge_layers(s)
+        ),
         spec!("layer.new.groupFromLayers", "Group from Layers…", &["Layer", "New"], None, r##"{"name":str?}"##, has_layer, group_layers),
         spec!("layer.arrange.reverse", "Reverse", &["Layer", "Arrange"], None, "{}", two_plus, |s, _| reverse(s)),
         spec!(
@@ -1564,6 +1579,28 @@ mod tests {
             s.execute("layer.select", json!({"layer": c.0})).unwrap();
             s.execute("layer.mergeLayers", json!({})).unwrap();
             assert_eq!(doc(&s).layer_count(), before - 1);
+        }
+    }
+
+    #[test]
+    fn merging_one_group_keeps_what_is_beneath_it() {
+        for depth in [8, 16, 32] {
+            let mut s = session(depth);
+            let below = rect_layer(&mut s, Rect::new(0, 0, 10, 10));
+            let a = rect_layer(&mut s, Rect::new(20, 0, 30, 10));
+            let b = rect_layer(&mut s, Rect::new(40, 0, 50, 10));
+            select_all(&mut s, &[a, b]);
+            let g = s.execute("layer.groupLayers", json!({"name": "Plate"})).unwrap()["layer"].as_u64().unwrap();
+            s.execute("layer.setProps", json!({"layer": g, "blend": "Divide"})).unwrap();
+            s.execute("layer.select", json!({"layer": g})).unwrap();
+            let r = s.execute("layer.mergeLayers", json!({})).unwrap()["layer"].as_u64().unwrap();
+            let l = doc(&s).layer(LayerId(r)).unwrap();
+            assert_eq!((l.name.as_str(), layer_bounds(l)), ("Plate", Some(Rect::new(20, 0, 50, 10))));
+            assert_eq!(l.blend, prism_color::BlendMode::Divide, "looks the same");
+            assert_eq!(doc(&s).layer(below).and_then(layer_bounds), Some(Rect::new(0, 0, 10, 10)), "not merged");
+            assert_eq!(sel(&s), vec![LayerId(r)]);
+            assert!(s.undo());
+            assert!(doc(&s).layer(a).is_some() && doc(&s).layer(b).is_some());
         }
     }
 

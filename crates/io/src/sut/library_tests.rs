@@ -326,6 +326,61 @@ fn imports_from_the_caches_without_touching_any_file() {
     assert_eq!(before, after);
 }
 
+/// D/Kaminari and D/Raigeki: the dual brush's tips are material files like the brush's own.
+#[test]
+fn dual_brush_tips_are_read_from_the_material_folder() {
+    const DUAL: &str = ".:01:02:dual:data:material_0.layer";
+    let f = folder("dual");
+    let write_cache = |use_dual: i64, dual_tip: &str| {
+        write(
+            f.0.join("CLIPStudioPaintVer1_5_0").join(DOWNLOAD_CACHE),
+            &database(
+                &[
+                    (
+                        "ToolVariantNode",
+                        "CREATE TABLE ToolVariantNode(NodeName TEXT, NodeMaterialUuid TEXT, NodeVariantID INTEGER)",
+                        vec![vec![text("Ready brush"), text("uuid-ready"), int(10)]],
+                    ),
+                    (
+                        "ToolVariant",
+                        "CREATE TABLE ToolVariant(VariantID INTEGER, BrushSize REAL, BrushUsePatternImage INTEGER, BrushPatternImageArray BLOB, UseDualBrush INTEGER, DualBrushCompositeMode INTEGER, DualUsePatternImage INTEGER, DualPatternImageArray BLOB)",
+                        vec![vec![
+                            int(10),
+                            number(12.0),
+                            int(1),
+                            Value::Blob(reference_blob(&[TIP])),
+                            int(use_dual),
+                            int(0),
+                            int(1),
+                            Value::Blob(reference_blob(&[dual_tip])),
+                        ]],
+                    ),
+                ],
+                false,
+            ),
+        );
+    };
+    let dual = f.0.join(MATERIALS).join("01").join("02").join("dual");
+    write(dual.join("data").join("material_0.layer"), b"not a supported C2F layer");
+    write(dual.join("thumbnail").join("thumbnail.png"), &png());
+    let run = || import(&f.0, "uuid-ready", None, &prism_raster::Interrupt::NONE).unwrap().1;
+    let missing = |imp: &AbrImport| imp.warnings.iter().any(|w| w.contains("dual brush tips are missing"));
+
+    write_cache(1, DUAL);
+    let imp = run();
+    let d = &imp.presets[0].brush.dual_brush;
+    assert!(d.enabled && matches!(d.tip, TipShape::Sampled(_)), "{:?}", imp.warnings);
+    assert!(!missing(&imp), "{:?}", imp.warnings);
+    // A dual tip that really is not on disk keeps the brush, with a warning.
+    write_cache(1, MISSING);
+    let imp = run();
+    assert!(!imp.presets[0].brush.dual_brush.enabled && missing(&imp), "{:?}", imp.warnings);
+    // Tips left behind by a dual brush that is off are not looked at.
+    write_cache(0, MISSING);
+    let imp = run();
+    assert!(!imp.presets[0].brush.dual_brush.enabled && !missing(&imp), "{:?}", imp.warnings);
+}
+
 #[test]
 fn brushes_that_are_not_ready_explain_what_to_do() {
     let f = folder("not-ready");

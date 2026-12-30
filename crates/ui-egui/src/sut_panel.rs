@@ -422,9 +422,15 @@ fn control(ui: &mut egui::Ui, id: u32, label: &str, key: &str, m: &SutBrushMetad
         }
         51000 => {
             ui.add_enabled_ui(b.dual_brush.enabled, |ui| {
-                let mut px = if b.dual_brush.size.is_finite() { b.dual_brush.size } else { 1.0 };
+                // A size synchronized with the brush size is shown as it paints.
+                let shown = b.dual_brush.size_for(b.size);
+                let mut px = if shown.is_finite() { shown } else { 1.0 };
                 if number(ui, label, &mut px, 0.5..=prism_engine::paint::MAX_BRUSH_SIZE, " px") {
                     b.dual_brush.size = px.clamp(0.5, prism_engine::paint::MAX_BRUSH_SIZE);
+                    // It keeps the new ratio.
+                    if b.dual_brush.csp_size_ratio.is_some() && b.size > 0.0 {
+                        b.dual_brush.csp_size_ratio = Some(b.dual_brush.size / b.size);
+                    }
                 }
             });
         }

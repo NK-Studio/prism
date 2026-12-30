@@ -127,6 +127,8 @@ pub struct BrushContext {
     sequence: Vec<Arc<Mips>>,
     dual_tip: Option<Arc<Mips>>,
     dual_sequence: Vec<Arc<Mips>>,
+    /// An imported CSP second brush, prepared as a brush of its own; it then lays the dual dabs.
+    second: Option<Box<BrushContext>>,
     /// CSP colour tips: premultiplied RGB planes per prepared tip (`tip`, or each of `sequence`);
     /// empty when no tip keeps its own colours or the brush mixes colours.
     tip_colors: Vec<Option<Arc<[Mips; 3]>>>,
@@ -144,6 +146,8 @@ pub struct BrushContext {
     /// CSP Ribbon: each tip without the transparent padding line at its end along the ribbon,
     /// and the factors from the full tip's normalised coordinates to the trimmed one's.
     ribbon_tips: Vec<(Arc<Mips>, [f32; 2])>,
+    /// The same for the dual brush's ribbon.
+    dual_ribbon_tips: Vec<(Arc<Mips>, [f32; 2])>,
     texture: Option<Arc<PatternImage>>,
     texture_scale: f32,
 }
@@ -303,12 +307,20 @@ impl BrushContext {
 
     pub fn new(brush: &BrushSettings) -> Self {
         let brush = brush.bounded_for_render();
-        if let Some(mut context) = prepared_cache::get(&brush) {
-            context.brush = Arc::new(brush);
-            return context;
-        }
-        let context = Self::prepare(brush);
-        prepared_cache::insert(&context);
+        // Prepared (and cached) apart: it follows its own settings.
+        let second = brush.csp_second_brush().map(|b| Box::new(Self::new(&b)));
+        let mut context = match prepared_cache::get(&brush) {
+            Some(mut context) => {
+                context.brush = Arc::new(brush);
+                context
+            }
+            None => {
+                let context = Self::prepare(brush);
+                prepared_cache::insert(&context);
+                context
+            }
+        };
+        context.second = second;
         context
     }
 
@@ -350,6 +362,9 @@ impl BrushContext {
         let planes: Vec<_> = if brush.csp_mixing.is_some() { Vec::new() } else { prepared.iter().map(|(i, g)| colors(*i)?.premultiplied(g)).collect() };
         let tip_colors: Vec<_> = planes.iter().map(|p| p.as_ref().map(|p| Arc::new(p.each_ref().map(Mips::new)))).collect();
         let ribbon_tips = brush.csp_ribbon.map_or_else(Vec::new, |r| crate::csp_ribbon::prepare_tips(&brush.tip, r));
+        let dual = &brush.dual_brush;
+        let dual_on = dual.enabled && dual.csp_brush.is_none();
+        let dual_ribbon_tips = dual.csp_ribbon.filter(|_| dual_on).map_or_else(Vec::new, |r| crate::csp_ribbon::prepare_tips(&dual.tip, r));
         // A ribbon drops a tip's empty last column or row (scale `k` > 1): its colours drop it too.
         let ribbon_colors: Vec<_> = if ribbon_tips.len() == planes.len() {
             let trim = |g: &GrayTile, k: [f32; 2]| {
@@ -363,14 +378,16 @@ impl BrushContext {
         Self {
             tip: mips(&brush.tip),
             sequence: sequence(&brush.tip),
-            dual_tip: if brush.dual_brush.enabled { mips(&brush.dual_brush.tip) } else { None },
-            dual_sequence: if brush.dual_brush.enabled { sequence(&brush.dual_brush.tip) } else { Vec::new() },
+            dual_tip: if dual_on { mips(&brush.dual_brush.tip) } else { None },
+            dual_sequence: if dual_on { sequence(&brush.dual_brush.tip) } else { Vec::new() },
+            second: None,
             tip_colors: if tip_colors.iter().any(Option::is_some) { tip_colors } else { Vec::new() },
             tip_means: if tip_means.iter().any(Option::is_some) { tip_means } else { Vec::new() },
             tip_grays: if tip_grays.iter().any(|g| *g) { tip_grays } else { Vec::new() },
             gray_density: if gray_density.iter().any(Option::is_some) { gray_density } else { Vec::new() },
             ribbon_colors: if ribbon_colors.iter().any(Option::is_some) { ribbon_colors } else { Vec::new() },
             ribbon_tips,
+            dual_ribbon_tips,
             texture,
             texture_scale,
             brush: Arc::new(brush),
@@ -451,7 +468,10 @@ impl BrushContext {
     /// Bounding rectangle of a dab (rotated sampled tips need the corner reach; computed tips their
     /// anti-aliased edge or soft tail).
     pub fn dab_rect(&self, d: &Dab, dual: bool) -> Rect {
-        if let Some(slice) = d.ribbon.filter(|_| !dual) {
+        if let Some(second) = self.second.as_deref().filter(|_| dual) {
+            return second.dab_rect(d, false);
+        }
+        if let Some(slice) = d.ribbon {
             return slice.rect();
         }
         let b = &self.brush;
@@ -472,9 +492,11 @@ impl BrushContext {
         self.brush.csp_tip_scale.map_or([1.0; 2], |mut scale| {
             // Thickness by pen input scales the thickness axis of this dab.
             if let Some(t) = &self.brush.csp_thickness_dynamic {
-                let k = if d.thickness.is_finite() { d.thickness.clamp(0.0, 1.0) } else { 1.0 };
+                let k = if d.thickness.is_finite() { d.thickness.clamp(0.0, 10.0) } else { 1.0 };
                 if let Some(axis) = scale.get_mut(usize::from(t.vertical)) {
-                    *axis *= k;
+                    // A stretched axis keeps to the limits of the thickness itself.
+                    let limit = (crate::brush::MAX_BRUSH_SIZE / (2.0 * d.radius.max(0.5))).clamp(1.0, 10.0);
+                    *axis = (*axis * k).min(limit.max(*axis));
                 }
             }
             // CSP keeps the thickness axis radius at least one pixel, without
@@ -538,12 +560,12 @@ impl BrushContext {
             };
             let n = rect.width() as usize * rect.height() as usize;
             let mut alpha = vec![0.0; n];
-            self.rasterize_ribbon(d, &slice, shape, *k, rect, &mut alpha, (false, false, false), None);
+            self.rasterize_ribbon(d, false, &slice, shape, *k, rect, &mut alpha, (false, false, false), None);
             out.clear();
             out.resize(n, [0.0; 3]);
             for (c, m) in planes.iter().enumerate() {
                 let mut plane = vec![0.0; n];
-                self.rasterize_ribbon(d, &slice, m, *k, rect, &mut plane, (false, false, false), None);
+                self.rasterize_ribbon(d, false, &slice, m, *k, rect, &mut plane, (false, false, false), None);
                 for ((o, a), p) in out.iter_mut().zip(&alpha).zip(&plane) {
                     if *a > 1e-6 {
                         o[c] = (p / a).clamp(0.0, 1.0);
@@ -603,7 +625,7 @@ impl BrushContext {
             rgb.clear();
             rgb.resize(n, [0.0; 3]);
             let effects = (b.noise, b.texture.enabled && b.texture.each_tip && self.texture.is_some(), b.wet_edges);
-            self.rasterize_ribbon(d, &slice, shape, *k, rect, cov, effects, Some((planes.as_ref(), rgb.as_mut_slice())));
+            self.rasterize_ribbon(d, false, &slice, shape, *k, rect, cov, effects, Some((planes.as_ref(), rgb.as_mut_slice())));
             return true;
         }
         let Some(aa) = b.csp_anti_alias.filter(|_| !b.aliased) else { return false };
@@ -731,6 +753,9 @@ impl BrushContext {
     /// [`Self::rasterize`], or with `plane` the raw samples of that plane (shaped and placed like
     /// the dab's tip, without effects or flow).
     fn rasterize_with(&self, d: &Dab, dual: bool, rect: Rect, out: &mut Vec<f32>, plane: Option<&Mips>) {
+        if let Some(second) = self.second.as_deref().filter(|_| dual) {
+            return second.rasterize_with(d, false, rect, out, plane);
+        }
         let (w, h) = (rect.width() as usize, rect.height() as usize);
         out.clear();
         out.resize(w * h, 0.0);
@@ -749,9 +774,10 @@ impl BrushContext {
         let wet = b.wet_edges && !dual;
         let noise = b.noise && !dual;
         let tex_tip = !dual && b.texture.enabled && b.texture.each_tip && self.texture.is_some();
-        if let Some(slice) = d.ribbon.filter(|_| !dual && plane.is_none()) {
-            if let Some((m, k)) = self.ribbon_tips.get(slice.tip as usize % self.ribbon_tips.len().max(1)) {
-                self.rasterize_ribbon(d, &slice, m, *k, rect, out, (noise, tex_tip, wet), None);
+        if let Some(slice) = d.ribbon.filter(|_| plane.is_none()) {
+            let tips = if dual { &self.dual_ribbon_tips } else { &self.ribbon_tips };
+            if let Some((m, k)) = tips.get(slice.tip as usize % tips.len().max(1)) {
+                self.rasterize_ribbon(d, dual, &slice, m, *k, rect, out, (noise, tex_tip, wet), None);
             }
             return;
         }
@@ -1017,6 +1043,7 @@ impl BrushContext {
     fn rasterize_ribbon(
         &self,
         d: &Dab,
+        dual: bool,
         slice: &crate::csp_ribbon::RibbonSlice,
         m: &Mips,
         k: [f32; 2],
@@ -1030,8 +1057,10 @@ impl BrushContext {
         let Some((w0, h0, _)) = m.levels.first() else { return };
         // The full tip's size (the slice geometry's), before trimming.
         let (tw, th) = (*w0 as f32 * k[0], *h0 as f32 * k[1]);
-        let nearest = b.aliased || b.csp_anti_alias == Some(0);
-        let level = match b.csp_anti_alias {
+        // The dual brush's tips ignore the brush's own anti-aliasing, as its stamped tips do.
+        let (aliased, anti_alias) = if dual { (false, None) } else { (b.aliased, b.csp_anti_alias) };
+        let nearest = aliased || anti_alias == Some(0);
+        let level = match anti_alias {
             Some(0 | 1) => 0,
             _ => m.level_for(tw.max(th) / slice.texels_per_px(tw, th)),
         };
@@ -1063,7 +1092,7 @@ impl BrushContext {
                     u = u.clamp(0.5 / lw, 1.0 - 0.5 / lw);
                 }
                 let val = if nearest { m.sample_nearest(0, u, v) } else { m.sample_clamped(level, u, v) };
-                let val = if b.aliased { if val >= 0.5 { 1.0 } else { 0.0 } } else { val };
+                let val = if aliased { if val >= 0.5 { 1.0 } else { 0.0 } } else { val };
                 if val > 0.0 {
                     *o = self.shade(d, val, 1.0 - val, x, y, effects);
                 }
@@ -1159,6 +1188,29 @@ fn raster_dab(ctx: &BrushContext, d: &Dab, rect: Rect, want_color: bool, mut cov
     ctx.rasterize(d, false, rect, &mut cov);
     let colored = want_color && ctx.rasterize_tip_color(d, rect, &mut rgb);
     (cov, colored.then_some(rgb))
+}
+
+/// A colour tip's pixels in the target's colour channels, given its straight RGB and its coverage
+/// (uncovered pixels are never read and stay 0). A gray tip's gray blends the dab colour towards
+/// the sub colour, pixel by pixel.
+fn tip_pixel_colors(ctx: &BrushContext, d: &Dab, rgb: &mut [[f32; 3]], cov: &[f32], fmt: &PixelFormat) -> Vec<f32> {
+    if ctx.tip_is_gray(d) {
+        let (c, sub) = (d.color, ctx.brush.background);
+        for px in rgb.iter_mut() {
+            let g = px[0].clamp(0.0, 1.0);
+            *px = std::array::from_fn(|k| c[k] + (sub[k] - c[k]) * g);
+        }
+    }
+    let mut native = [0.0f32; 8];
+    let nc = fmt.mode.color_channels().min(native.len());
+    let mut colors = vec![0.0; rgb.len() * nc];
+    for (([r, g, b], v), out) in rgb.iter().zip(cov).zip(colors.chunks_exact_mut(nc.max(1))) {
+        if *v > 0.0 {
+            from_rgba_into(fmt, [*r, *g, *b, 1.0], &mut native);
+            out.copy_from_slice(&native[..nc]);
+        }
+    }
+    colors
 }
 
 /// A sparse tiled coverage (+ optional colour) buffer.
@@ -1415,6 +1467,16 @@ impl StrokeRenderer {
             (brush.color_dynamics.enabled || brush.csp_sub_color.is_some() || mixing.is_some() || ctx.has_tip_colors()) && !brush.erase && fmt.is_some();
         // Color mixing also keeps each dab's target alpha after the colour channels.
         let nc = if per_dab_color { fmt.map_or(0, |f| f.mode.color_channels()) + usize::from(mixing.is_some()) } else { 0 };
+        // "Apply RGB value": an adding second brush whose tips have colours (or gray) keeps them.
+        let dual = &brush.dual_brush;
+        let dual_colors = dual.csp_apply_rgb && dual.csp_add.is_some() && !brush.erase && ctx.second.as_ref().is_some_and(|s| s.has_tip_colors());
+        let dual_nc = fmt.filter(|_| dual_colors).map_or(0, |f| f.mode.color_channels());
+        let additive = fmt.is_some_and(|f| matches!(f.mode, prism_color::ColorMode::Rgb | prism_color::ColorMode::Grayscale));
+        let dual = dual.enabled.then(|| CoverageMap {
+            paint_over: brush.csp_correction && dual_nc > 0,
+            darken: dual_nc > 0 && additive && dual.csp_brush.as_ref().is_some_and(|b| b.csp_darken_tips),
+            ..CoverageMap::new(dual_nc)
+        });
         Self {
             ctx,
             generator: DabGenerator::new(brush, zoom),
@@ -1425,13 +1487,10 @@ impl StrokeRenderer {
                 // carry their own colour.
                 paint_over: mixing.is_some() || (brush.csp_correction && per_dab_color),
                 // Darken compares colour values: only where a larger value is lighter.
-                darken: brush.csp_darken_tips
-                    && per_dab_color
-                    && mixing.is_none()
-                    && fmt.is_some_and(|f| matches!(f.mode, prism_color::ColorMode::Rgb | prism_color::ColorMode::Grayscale)),
+                darken: brush.csp_darken_tips && per_dab_color && mixing.is_none() && additive,
                 ..CoverageMap::new(nc)
             },
-            dual: brush.dual_brush.enabled.then(|| CoverageMap::new(0)),
+            dual,
             fmt,
             per_dab_color,
             dabs_done: 0,
@@ -1571,25 +1630,9 @@ impl StrokeRenderer {
             };
             // Mixing dabs blend towards their own colour and alpha: they build up to full weight.
             let ceiling = if target_alpha.is_some() { 1.0 } else { d.opacity };
-            // A gray tip: its gray blends the dab colour towards the sub colour, pixel by pixel.
-            if colored && self.ctx.tip_is_gray(d) {
-                let (c, sub) = (d.color, self.ctx.brush.background);
-                for px in tip_rgb.iter_mut() {
-                    let g = px[0].clamp(0.0, 1.0);
-                    *px = std::array::from_fn(|k| c[k] + (sub[k] - c[k]) * g);
-                }
-            }
             match self.fmt.filter(|_| colored) {
                 Some(f) => {
-                    let nc = f.mode.color_channels().min(native.len());
-                    let mut colors = vec![0.0; tip_rgb.len() * nc];
-                    // Only covered pixels are read back: the rest keep zeros.
-                    for (([r, g, b], v), out) in tip_rgb.iter().zip(&self.scratch).zip(colors.chunks_exact_mut(nc.max(1))) {
-                        if *v > 0.0 {
-                            from_rgba_into(&f, [*r, *g, *b, 1.0], &mut native);
-                            out.copy_from_slice(&native[..nc]);
-                        }
-                    }
+                    let colors = tip_pixel_colors(&self.ctx, d, &mut tip_rgb, &self.scratch, &f);
                     self.cov.accumulate_pixels(rect, &self.scratch, ceiling, wet, &colors);
                 }
                 None => self.cov.accumulate(rect, &self.scratch, ceiling, wet, col),
@@ -1605,8 +1648,25 @@ impl StrokeRenderer {
         if let Some(dm) = self.dual.as_mut() {
             for d in &duals {
                 let rect = self.ctx.dab_rect(d, true);
-                self.ctx.rasterize(d, true, rect, &mut self.scratch);
-                dm.accumulate(rect, &self.scratch, 1.0, false, None);
+                let Some(second) = self.ctx.second.as_deref() else {
+                    self.ctx.rasterize(d, true, rect, &mut self.scratch);
+                    dm.accumulate(rect, &self.scratch, 1.0, false, None);
+                    continue;
+                };
+                let fmt = self.fmt.filter(|_| dm.nc > 0);
+                let (cov, rgb) = raster_dab(second, d, rect, fmt.is_some(), std::mem::take(&mut self.scratch));
+                self.scratch = cov;
+                match (fmt, rgb) {
+                    (Some(f), Some(mut rgb)) => {
+                        let colors = tip_pixel_colors(second, d, &mut rgb, &self.scratch, &f);
+                        dm.accumulate_pixels(rect, &self.scratch, d.opacity, false, &colors);
+                    }
+                    (Some(f), None) => {
+                        from_rgba_into(&f, d.color, &mut native);
+                        dm.accumulate(rect, &self.scratch, d.opacity, false, native.get(..dm.nc));
+                    }
+                    (None, _) => dm.accumulate(rect, &self.scratch, d.opacity, false, None),
+                }
             }
         }
         self.dabs_done += dabs.len();
@@ -1997,6 +2057,15 @@ impl StrokeRenderer {
                         let p = &t.col[ti * nc..(ti + 1) * nc];
                         for ch in 0..nc {
                             src[ch] = p[ch] / c;
+                        }
+                    }
+                    // The second brush's own colours lie over the first's.
+                    if let (true, Some(t)) = (dual_adds, dual)
+                        && let Some(p) = adding.and_then(|d| d.color_at(x, y)).filter(|p| nc > 0 && p.len() == nc)
+                    {
+                        let own = c * (1.0 - t);
+                        for (s, v) in src.iter_mut().zip(p) {
+                            *s = (v + *s * own) / (t + own);
                         }
                     }
                     if darkness > 0.0 && add > 0.0 && alpha > 0.0 {

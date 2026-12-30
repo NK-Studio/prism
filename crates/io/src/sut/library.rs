@@ -937,10 +937,15 @@ impl Snapshot {
     }
 
     /// `MaterialFile`-shaped rows for every tip and texture the variant references. Missing
-    /// textures are left out (the parser drops the texture with a warning); a missing tip fails.
+    /// textures and dual brush tips are left out (the parser goes on without them, with a
+    /// warning); a missing tip of the brush itself fails.
     fn materials(&self, variant: &Row) -> Result<Vec<Row>> {
         let mut rows: Vec<Row> = Vec::new();
-        for (key, required) in [("BrushPatternImageArray", int(variant, "BrushUsePatternImage") != 0), ("TextureImage", false)] {
+        let mut keys = vec![("BrushPatternImageArray", int(variant, "BrushUsePatternImage") != 0), ("TextureImage", false)];
+        if int(variant, "UseDualBrush") != 0 && int(variant, "DualUsePatternImage") != 0 {
+            keys.push(("DualPatternImageArray", false));
+        }
+        for (key, required) in keys {
             let Some(refs) = variant.get(key).and_then(Value::blob) else { continue };
             // Unreadable reference blobs are reported by the parser itself.
             let Ok(paths) = reference_paths(refs, "materials") else { continue };

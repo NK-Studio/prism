@@ -64,7 +64,21 @@ pub struct MaterialLayer {
     pub image: Option<MaterialImage>,
     /// In material canvas pixels.
     pub rulers: Option<SpecialRulers>,
+    /// The layer's Border effect, when it is on.
+    pub border: Option<MaterialBorder>,
 }
+
+/// CLIP STUDIO's Border effect: an outline around a layer's pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialBorder {
+    /// Pixels.
+    pub width: f32,
+    /// Straight RGB, 0..=1.
+    pub color: [f32; 3],
+}
+
+/// Widest border read (pixels): the limit of a stroke layer style.
+const MAX_BORDER: f64 = 250.0;
 
 /// Straight 8-bit RGBA pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -268,6 +282,36 @@ fn rgba(r: MaterialRaster) -> Option<MaterialImage> {
     Some(MaterialImage { width: r.width, height: r.height, rgba })
 }
 
+/// The Border effect of `LayerEffectInfo`, `None` when it is off. Big-endian: total length, a
+/// count or version, then the effects, each a length-prefixed UTF-16 name and its values. The
+/// border comes first: on (u32), width (f64), red, green and blue (u32, full range). See
+/// `docs/sut-analysis.md`.
+fn border(row: &Row, name: &str, warnings: &mut Vec<String>) -> Option<MaterialBorder> {
+    if int(row, "LayerEffectAttached").unwrap_or(0) == 0 {
+        return None;
+    }
+    let info = row.get("LayerEffectInfo").and_then(Value::blob)?;
+    let word = |at: usize| info.get(at..at.checked_add(4)?)?.try_into().ok().map(u32::from_be_bytes);
+    let values = || {
+        let title: Vec<u8> = "EffectEdge".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let at = 12 + title.len();
+        if word(8)? as usize * 2 != title.len() || info.get(12..at)? != title.as_slice() {
+            return None;
+        }
+        let width = f64::from_be_bytes(info.get(at + 4..at + 12)?.try_into().ok()?);
+        let channel = |i: usize| word(at + 12 + i * 4).map(|v| (f64::from(v) / f64::from(u32::MAX)) as f32);
+        Some((word(at)?, width, [channel(0)?, channel(1)?, channel(2)?]))
+    };
+    match values() {
+        Some((0, ..)) => None,
+        Some((_, width, color)) if width.is_finite() && width > 0.0 => Some(MaterialBorder { width: width.min(MAX_BORDER) as f32, color }),
+        _ => {
+            warnings.push(format!("{name}: the layer effects could not be read; the layer is added without them"));
+            None
+        }
+    }
+}
+
 /// The leaf layers below `folder` in sibling order, depth first.
 fn leaves<'a>(layers: &'a [Row], folder: &'a Row, depth: usize, seen: &mut BTreeSet<i64>, out: &mut Vec<&'a Row>) -> Result<()> {
     if depth > MAX_DEPTH {
@@ -308,6 +352,7 @@ pub fn read(bytes: &[u8], ctl: &prism_raster::Interrupt) -> Result<LayerMaterial
     leaves(&layers, root, 0, &mut BTreeSet::new(), &mut rows)?;
     let mut warnings = Vec::new();
     let mut out = Vec::new();
+    let mut left_out = false;
     for row in rows {
         ctl.check().map_err(|e| e.to_string())?;
         let name = row.get("LayerName").and_then(Value::text).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Layer").chars().take(255).collect::<String>();
@@ -327,14 +372,28 @@ pub fn read(bytes: &[u8], ctl: &prism_raster::Interrupt) -> Result<LayerMaterial
         let offset = |key: &str| int(row, key).and_then(|v| i32::try_from(v).ok()).unwrap_or(0);
         let opacity = int(row, "LayerOpacity").unwrap_or(256).clamp(0, 256) as f32 / 256.0;
         let rulers = rulers(&db, row, &name, &mut warnings);
+        let border = border(row, &name, &mut warnings);
+        // `Manager3DOd`: a 3D layer. Its scene is encrypted, so only a rendered picture is of use.
+        if int(row, "Manager3DOd").unwrap_or(0) != 0 {
+            if image.is_none() && rulers.is_none() {
+                warnings.push(format!("{name}: the 3D object was left out; its scene is encrypted and the material holds no picture of it"));
+                left_out = true;
+                continue;
+            }
+            warnings.push(format!("{name}: the 3D object is added as a flat picture; its scene is encrypted, so it cannot be turned or posed"));
+        }
         out.push(MaterialLayer {
             visible: int(row, "LayerVisibility").is_none_or(|v| v & 1 != 0),
             opacity,
             offset: [offset("LayerOffsetX"), offset("LayerOffsetY")],
             image,
             rulers,
+            border,
             name,
         });
+    }
+    if left_out && out.is_empty() {
+        return Err("the CLIP STUDIO material holds only 3D objects, whose scenes are encrypted".into());
     }
     if out.is_empty() {
         return Err("the CLIP STUDIO layer material holds no layers".into());

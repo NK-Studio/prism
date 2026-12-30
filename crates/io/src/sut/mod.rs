@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 type Row = BTreeMap<String, Value>;
 fn num(r: &Row, k: &str, default: f64) -> f32 {
-    r.get(k).and_then(Value::number).unwrap_or(default).clamp(-1e6, 1e6) as f32
+    r.get(k).and_then(Value::number).filter(|v| v.is_finite()).unwrap_or(default).clamp(-1e6, 1e6) as f32
 }
 fn enabled(r: &Row, k: &str) -> bool {
     num(r, k, 0.0) != 0.0
@@ -105,12 +105,9 @@ fn gray_alpha(blob: &[u8], max_pixels: usize, warnings: &mut Vec<String>) -> Res
     }
     Ok(Samples { width: im.width(), height: im.height(), px: data, reduced: 1.0, color: false, rgb: None, gray_plane: false })
 }
-/// A brush tip of at most `max_pixels` pixels, with its colours when its material is a colour
-/// one. A gray tip's darkness is its density; a colour tip is its shape (alpha), in its own
-/// colours, or in the brush colour when the brush changes the tip colour.
-fn tip(blob: &[u8], max_pixels: usize, warnings: &mut Vec<String>) -> Result<(GrayTile, Option<CspTipColor>), String> {
-    tip_from(gray_alpha(blob, max_pixels, warnings)?, warnings)
-}
+/// A brush tip with its colours when its material is a colour one. A gray tip's darkness is its
+/// density; a colour tip is its shape (alpha), in its own colours, or in the brush colour when the
+/// brush changes the tip colour.
 fn tip_from(samples: Samples, warnings: &mut Vec<String>) -> Result<(GrayTile, Option<CspTipColor>), String> {
     let Samples { width, height, px, color, rgb, .. } = samples;
     let density = |[g, a]: &[f32; 2]| if color { *a } else { (1.0 - g) * a };
@@ -121,6 +118,10 @@ fn tip_from(samples: Samples, warnings: &mut Vec<String>) -> Result<(GrayTile, O
         warnings.push("SUT colour brush tip colours could not be read; the tip paints in the brush colour".into());
     }
     Ok((tile, colors))
+}
+/// A brush tip of at most `max_pixels` pixels, as [`tip_from`].
+fn tip(blob: &[u8], max_pixels: usize, warnings: &mut Vec<String>) -> Result<(GrayTile, Option<CspTipColor>), String> {
+    tip_from(gray_alpha(blob, max_pixels, warnings)?, warnings)
 }
 /// A primary brush tip: as [`tip`], except a gray material with visible gray, which CLIP STUDIO
 /// draws with its alpha as coverage and its gray blending the dab colour towards the sub colour
@@ -364,44 +365,12 @@ fn read_tool(node: &Row, r: &Row, materials: &dyn Fn() -> Result<Vec<Row>, Strin
         b.transfer.enabled = true;
         b.transfer.flow = dynamic;
     }
-    rotation(r, &mut b, &mut warnings);
+    rotation(r, "Brush", &mut b, &mut warnings);
     blend::blend_mode(r, &mut b, &mut warnings);
     blend::color_jitter(r, &mut b, &mut warnings);
     blend::options(r, &mut b);
     if enabled(r, "BrushUseSpray") {
-        let count = num(r, "BrushSprayDensity", 8.0).round().max(1.0) as u32;
-        let mut spray = CspSpray {
-            size: num(r, "BrushSpraySize", 2.0).clamp(0.5, prism_paint::MAX_BRUSH_SIZE),
-            count: count.min(prism_paint::csp_spray::MAX_PARTICLES),
-            bias: (num(r, "BrushSprayBias", 0.0) / 100.0).clamp(-1.0, 1.0),
-            angle: -num(r, "BrushRotationInSpray", 0.0),
-            ..Default::default()
-        };
-        if r.get("BrushRotationEffector").and_then(Value::integer).is_some_and(|flags| flags & 1 == 0) {
-            spray.angle = 0.0;
-        }
-        if let Some(dynamic) = pressure_effector(r, "BrushSpraySizeEffector", &mut warnings) {
-            spray.size_dynamic = dynamic;
-        }
-        if let Some(dynamic) = pressure_effector(r, "BrushSprayDensityEffector", &mut warnings) {
-            spray.count_dynamic = dynamic;
-        }
-        if count > prism_paint::csp_spray::MAX_PARTICLES {
-            warnings.push("SUT spray particle count exceeds the supported per-step budget and was limited".into());
-        }
-        // Synchronized with the brush size: the stored particle size keeps its ratio to the
-        // stored brush size when the brush is resized.
-        if enabled(r, "BrushSpraySizeSyncBrushSize") && b.size > 0.0 {
-            spray.size_ratio = Some(spray.size / b.size);
-        }
-        if !pixel_unit(r, "BrushSpraySizeUnit") {
-            let unit = num(r, "BrushSpraySizeUnit", 0.0);
-            warnings.push(format!("SUT BrushSpraySizeUnit {unit} is not supported; the particle size is used in pixels"));
-        }
-        if enabled(r, "BrushSprayUseFixedPoint") {
-            warnings.push("SUT BrushSprayUseFixedPoint is not supported; spray uses a fixed particle size in pixels".into());
-        }
-        particle_angle(r, &mut spray, &mut warnings);
+        let spray = spray(r, "Brush", b.size, &mut warnings);
         b.csp_spray = Some(spray);
     }
     // Observed in shipped brushes: the tip flag set with a NULL reference column and no
@@ -448,7 +417,7 @@ fn read_tool(node: &Row, r: &Row, materials: &dyn Fn() -> Result<Vec<Row>, Strin
             }
         }
         if tips.len() > 1 {
-            b.csp_tip_order = tip_order(r, &mut warnings).filter(|o| *o != CspTipOrder::Repeat);
+            b.csp_tip_order = tip_order(r, &["BrushPatternOrderType2", "BrushPatternOrderType"], &mut warnings).filter(|o| *o != CspTipOrder::Repeat);
         }
         b.tip = if tips.len() == 1 { TipShape::Sampled(tips.remove(0)) } else { TipShape::Sequence(tips) };
     }
@@ -480,11 +449,53 @@ fn read_tool(node: &Row, r: &Row, materials: &dyn Fn() -> Result<Vec<Row>, Strin
     Ok(AbrImport { presets: vec![BrushPreset { name, group: group.into(), brush: b, builtin: false, sut: Some(metadata) }], warnings, notes, version: 0 })
 }
 
+/// Map the spraying settings of the tip whose keys start with `tip` (`Brush`, or `Dual` for the
+/// second brush); `brush_size` is the brush size a synchronized particle size follows.
+fn spray(r: &Row, tip: &str, brush_size: f32, warnings: &mut Vec<String>) -> CspSpray {
+    let key = |name: &str| format!("{tip}{name}");
+    let count = num(r, &key("SprayDensity"), 8.0).round().max(1.0) as u32;
+    let mut spray = CspSpray {
+        size: num(r, &key("SpraySize"), 2.0).clamp(0.5, prism_paint::MAX_BRUSH_SIZE),
+        count: count.min(prism_paint::csp_spray::MAX_PARTICLES),
+        bias: (num(r, &key("SprayBias"), 0.0) / 100.0).clamp(-1.0, 1.0),
+        angle: -num(r, &key("RotationInSpray"), 0.0),
+        ..Default::default()
+    };
+    if r.get(&key("RotationEffector")).and_then(Value::integer).is_some_and(|flags| flags & 1 == 0) {
+        spray.angle = 0.0;
+    }
+    if let Some(dynamic) = pressure_effector(r, &key("SpraySizeEffector"), warnings) {
+        spray.size_dynamic = dynamic;
+    }
+    if let Some(dynamic) = pressure_effector(r, &key("SprayDensityEffector"), warnings) {
+        spray.count_dynamic = dynamic;
+    }
+    if count > prism_paint::csp_spray::MAX_PARTICLES {
+        warnings.push("SUT spray particle count exceeds the supported per-step budget and was limited".into());
+    }
+    // Synchronized with the brush size: the stored particle size keeps its ratio to the
+    // stored brush size when the brush is resized.
+    if enabled(r, &key("SpraySizeSyncBrushSize")) && brush_size > 0.0 {
+        spray.size_ratio = Some(spray.size / brush_size).filter(|k| *k <= 100.0);
+    }
+    let unit_key = key("SpraySizeUnit");
+    if !pixel_unit(r, &unit_key) {
+        let unit = num(r, &unit_key, 0.0);
+        warnings.push(format!("SUT {unit_key} {unit} is not supported; the particle size is used in pixels"));
+    }
+    let fixed = key("SprayUseFixedPoint");
+    if enabled(r, &fixed) {
+        warnings.push(format!("SUT {fixed} is not supported; spray uses a fixed particle size in pixels"));
+    }
+    particle_angle(r, tip, &mut spray, warnings);
+    spray
+}
+
 /// The tip order of a multi-tip brush (`BrushPatternOrderType2`, else `BrushPatternOrderType`;
 /// property 0x42f): 0 repeat, 1 reverse, 2 do not repeat, 3 random. Evidence in
 /// docs/sut-analysis.md.
-fn tip_order(r: &Row, warnings: &mut Vec<String>) -> Option<CspTipOrder> {
-    let value = ["BrushPatternOrderType2", "BrushPatternOrderType"].iter().find_map(|k| r.get(*k).filter(|v| !matches!(v, Value::Null)))?;
+fn tip_order(r: &Row, keys: &[&str], warnings: &mut Vec<String>) -> Option<CspTipOrder> {
+    let value = keys.iter().find_map(|k| r.get(*k).filter(|v| !matches!(v, Value::Null)))?;
     let order = value.integer().and_then(CspTipOrder::from_code);
     if order.is_none() {
         warnings.push("SUT tip order is not supported; the tips repeat in order".into());
@@ -495,9 +506,10 @@ fn tip_order(r: &Row, warnings: &mut Vec<String>) -> Option<CspTipOrder> {
 /// Map the tip rotation controls (`BrushRotationEffector` flags, property 0x426): 0x01 enables
 /// the rotation; one input angle is added: 0x10 the pen's direction (where it leans), 0x20 its
 /// axis rotation, else 0x40 the line direction; 0x80 adds a random turn of
-/// `(r - 0.5) * BrushRotationRandomScale% * 360°`. Evidence in docs/sut-analysis.md.
-fn rotation(r: &Row, b: &mut BrushSettings, warnings: &mut Vec<String>) {
-    let Some(flags) = r.get("BrushRotationEffector").and_then(Value::integer) else { return };
+/// `(r - 0.5) * BrushRotationRandomScale% * 360°`. `tip` starts the keys: `Brush`, or `Dual` for
+/// the second brush. Evidence in docs/sut-analysis.md.
+fn rotation(r: &Row, tip: &str, b: &mut BrushSettings, warnings: &mut Vec<String>) {
+    let Some(flags) = r.get(&format!("{tip}RotationEffector")).and_then(Value::integer) else { return };
     if flags & 1 == 0 {
         b.angle = 0.0;
         return;
@@ -521,7 +533,7 @@ fn rotation(r: &Row, b: &mut BrushSettings, warnings: &mut Vec<String>) {
     }
     if flags & 0x80 != 0 {
         // Prism's angle jitter j spreads ±360°·j; CSP's random scale s spreads ±180°·s.
-        let scale = (num(r, "BrushRotationRandomScale", 0.0) / 100.0).clamp(0.0, 2.0);
+        let scale = (num(r, &format!("{tip}RotationRandomScale"), 0.0) / 100.0).clamp(0.0, 2.0);
         b.shape_dynamics.enabled = true;
         b.shape_dynamics.angle.jitter = scale / 2.0;
     }
@@ -532,9 +544,9 @@ fn rotation(r: &Row, b: &mut BrushSettings, warnings: &mut Vec<String>) {
 /// 0x40 line direction, 0x100 direction of the whole spray, 0x200 towards the centre; 0x80 adds
 /// a random turn of `(r − 0.5) · BrushRotationRandomInSpray% · 360°`. 0x02 is stored by local
 /// presets without visible effect. Evidence in docs/sut-analysis.md › Spray particle angle input.
-fn particle_angle(r: &Row, spray: &mut CspSpray, warnings: &mut Vec<String>) {
+fn particle_angle(r: &Row, tip: &str, spray: &mut CspSpray, warnings: &mut Vec<String>) {
     use prism_paint::csp_spray::{CspParticleAngle, PARTICLE_ANGLE_FLAGS};
-    let flags = num(r, "BrushRotationEffectorInSpray", 0.0) as u32;
+    let flags = num(r, &format!("{tip}RotationEffectorInSpray"), 0.0) as u32;
     if flags & !PARTICLE_ANGLE_FLAGS != 0 {
         warnings.push(format!("SUT particle angle input controls ({:#x}) are not supported; they are ignored", flags & !PARTICLE_ANGLE_FLAGS));
     }
@@ -549,7 +561,7 @@ fn particle_angle(r: &Row, spray: &mut CspSpray, warnings: &mut Vec<String>) {
     }
     if flags & 0x80 != 0 {
         // CSP's random scale s spreads ±180°·s, as for the tip rotation.
-        let scale = num(r, "BrushRotationRandomInSpray", 0.0) / 100.0;
+        let scale = num(r, &format!("{tip}RotationRandomInSpray"), 0.0) / 100.0;
         spray.angle_jitter = if scale.is_finite() { scale.clamp(0.0, 2.0) } else { 0.0 };
     }
 }

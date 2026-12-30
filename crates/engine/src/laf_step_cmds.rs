@@ -26,8 +26,30 @@ fn has_layer(s: &Session) -> std::result::Result<(), String> {
     s.active().and_then(|d| d.active_layer).map(|_| ()).ok_or_else(|| "no active layer".into())
 }
 
+/// A default layer name in Prism's words: CLIP STUDIO numbers new layers "レイヤー 2" / "레이어 2"
+/// and folders "フォルダー 1" / "폴더 1" / "Folder 1", and names a copy "… のコピー", so an action
+/// recorded there can find the layers its own steps just made here.
+fn default_name(name: &str) -> String {
+    let mut base = name.to_lowercase();
+    let mut copy = false;
+    for suffix in [" のコピー", " copy", " 복사", "의 복사"] {
+        if let Some(b) = base.strip_suffix(suffix) {
+            (base, copy) = (b.to_string(), true);
+            break;
+        }
+    }
+    for (word, ours) in [("レイヤー ", "layer "), ("레이어 ", "layer "), ("フォルダー ", "group "), ("폴더 ", "group "), ("folder ", "group ")] {
+        if let Some(n) = base.strip_prefix(word).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+            base = format!("{ours}{n}");
+            break;
+        }
+    }
+    if copy { base + " copy" } else { base }
+}
+
 /// The topmost layer named `name`, searching the whole tree top to bottom (inside collapsed
-/// groups too). An exact match wins; otherwise the first match ignoring case.
+/// groups too). An exact match wins, then the first match ignoring case, then a default name
+/// CLIP STUDIO words differently.
 pub(crate) fn find_by_name(doc: &Document, name: &str) -> Option<LayerId> {
     fn rec(layers: &[Layer], out: &mut Vec<(LayerId, String)>) {
         for l in layers.iter().rev() {
@@ -39,7 +61,14 @@ pub(crate) fn find_by_name(doc: &Document, name: &str) -> Option<LayerId> {
     }
     let mut all = Vec::new();
     rec(&doc.layers, &mut all);
-    all.iter().find(|(_, n)| n == name).or_else(|| all.iter().find(|(_, n)| n.to_lowercase() == name.to_lowercase())).map(|(id, _)| *id)
+    all.iter()
+        .find(|(_, n)| n == name)
+        .or_else(|| all.iter().find(|(_, n)| n.to_lowercase() == name.to_lowercase()))
+        .or_else(|| {
+            let want = default_name(name);
+            all.iter().find(|(_, n)| default_name(n) == want)
+        })
+        .map(|(id, _)| *id)
 }
 
 /// `name` from the params: a non-empty string of at most 255 characters.
@@ -57,8 +86,15 @@ fn select_by_name(s: &mut Session, p: &Value) -> Result<Value> {
         None => "replace",
         Some(v) => v.as_str().filter(|m| matches!(*m, "replace" | "add" | "range")).ok_or_else(|| bad(BY_NAME, "`mode` must be replace, add or range"))?,
     };
+    let if_found = match p.get("ifFound") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad(BY_NAME, "`ifFound` must be a boolean"))?,
+    };
     let st = s.active().ok_or(EngineError::NoDocument)?;
-    let id = find_by_name(&st.doc, &name).ok_or_else(|| bad(BY_NAME, format!("no layer named \"{name}\"")))?;
+    let Some(id) = find_by_name(&st.doc, &name) else {
+        let missing = format!("no layer named \"{name}\"");
+        return if if_found { Ok(json!({"layer": null, "skipped": missing})) } else { Err(bad(BY_NAME, missing)) };
+    };
     crate::layer_multi_cmds::select(s, &json!({"layer": id.0, "mode": mode}))?;
     Ok(json!({"layer": id.0}))
 }
@@ -241,7 +277,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Select Layer by Name",
             menu: &[],
             shortcut: None,
-            params: r#"{"name":str,"mode":"replace|add|range"="replace"} → {layer} (the topmost layer with that name, inside collapsed groups too; exact match first, then ignoring case)"#,
+            params: r#"{"name":str,"mode":"replace|add|range"="replace","ifFound":bool=false} → {layer} (the topmost layer with that name, inside collapsed groups too; exact match first, then ignoring case, then CLIP STUDIO's wording of a default name; ifFound: with no such layer keep the selection and return {layer:null, skipped})"#,
             enabled: has_doc,
             journal: true,
             run: select_by_name,
@@ -314,9 +350,41 @@ mod tests {
         s.execute(BY_NAME, json!({"name": "Ink", "mode": "add"})).unwrap();
         assert_eq!(s.active().unwrap().selected_layers().len(), 2);
         assert_ne!(low, high);
-        for p in [json!({}), json!({"name": ""}), json!({"name": 3}), json!({"name": "Missing"}), json!({"name": "Ink", "mode": "toggle"})] {
+        for p in [
+            json!({}),
+            json!({"name": ""}),
+            json!({"name": 3}),
+            json!({"name": "Missing"}),
+            json!({"name": "Ink", "mode": "toggle"}),
+            json!({"name": "Ink", "ifFound": 1}),
+        ] {
             assert!(s.execute(BY_NAME, p).is_err());
         }
+        let before = active(&s);
+        assert!(s.execute(BY_NAME, json!({"name": "Missing", "ifFound": true})).unwrap()["skipped"].is_string());
+        assert_eq!(active(&s), before, "the selection stays");
+    }
+
+    #[test]
+    fn default_names_match_across_clip_studio_languages() {
+        for (theirs, ours) in [
+            ("レイヤー 2", "Layer 2"),
+            ("레이어 2", "Layer 2"),
+            ("フォルダー 1", "Group 1"),
+            ("Folder 1", "Group 1"),
+            ("レイヤー 1 のコピー", "レイヤー 1 copy"),
+            ("レイヤー 1 のコピー", "Layer 1 copy"),
+        ] {
+            assert_eq!(default_name(theirs), default_name(ours));
+        }
+        for (a, b) in [("レイヤー 2", "Layer 3"), ("レイヤー 1", "Layer 1 copy"), ("Folder of 1", "Group of 1"), ("レイヤー", "Layer")] {
+            assert_ne!(default_name(a), default_name(b));
+        }
+        let mut s = session();
+        let two = LayerId(s.execute("layer.new.layer", json!({"name": "Layer 2"})).unwrap()["layer"].as_u64().unwrap());
+        s.execute("layer.new.layer", json!({"name": "Top"})).unwrap();
+        s.execute(BY_NAME, json!({"name": "レイヤー 2"})).unwrap();
+        assert_eq!(active(&s), two);
     }
 
     #[test]

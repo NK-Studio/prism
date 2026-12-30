@@ -254,6 +254,16 @@ As built (phase 2):
   value or a bad guide blob skips that ruler with a warning; the other seven kinds are counted
   and reported as skipped (no `RulerParallel` sample exists, so its `Rotate` unit is unknown).
   `RulerRange` ≠ 0 is reported and treated as "all layers".
+- Border effect (2026-12-31): `LayerEffectInfo` (with `LayerEffectAttached` 1) is big-endian: total
+  length, 2, then each effect as a length-prefixed UTF-16 name and its values. `EffectEdge` comes
+  first: on (u32), width (f64), red, green, blue (u32, full range). It becomes an outside stroke
+  style. The width is pixels: "ruru4_smokeee1.2" stores 1.0 on a 350 dpi canvas, and of 0, 1, 2, 3, 5,
+  8 and 13.8 px (1 mm), 1 px is closest to the material's own preview (mean alpha difference 11 of
+  255; 21 without a border, 38 at 1 mm). The other effects are off in every local material and are
+  not read.
+- 3D layers (`Manager3DOd` ≠ 0): the scene is encrypted and is not read. A rendered picture is added
+  flat with a warning; the two local "3D BASE ISO" materials store only transparent pixels there, so
+  that layer is left out with a warning and their isometric reference picture is added.
 - `icedata/layerData.xml` gives `systemtag` and `isTiling`. A tiling image becomes a pattern fill
   layer (`Fill::Pattern`, not linked, phase at the placed tile origin). Its tile drops a wholly
   transparent last column and row: the pixel blocks cover one pixel less than the stored size,

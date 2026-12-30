@@ -837,6 +837,13 @@ fn photoshop_tilt(b: &BrushSettings) -> bool {
     b.csp_anti_alias.is_none() && b.csp_tip_scale.is_none()
 }
 
+/// Make `d` the ribbon slice `slice` (its centre and radius then describe it roughly).
+fn lay_slice(d: &mut Dab, slice: crate::csp_ribbon::RibbonSlice) {
+    d.center = Point::new((slice.start.center.x + slice.end.center.x) / 2.0, (slice.start.center.y + slice.end.center.y) / 2.0);
+    d.radius = slice.start.half.max(slice.end.half).max(0.5);
+    d.ribbon = Some(slice);
+}
+
 /// Builds the primary dabs of a step (Shape Dynamics, Scattering, Transfer, Color, Texture depth).
 #[derive(Clone, Debug)]
 pub struct DabBuilder {
@@ -856,14 +863,7 @@ impl DabBuilder {
     pub fn new(brush: &BrushSettings) -> Self {
         let in_out = brush.csp_in_out.as_ref().and_then(crate::csp_in_out::InOutRuntime::live);
         // CSP draws ribbons only with tip images and without spraying.
-        let ribbon = brush.csp_ribbon.filter(|_| brush.csp_spray.is_none()).and_then(|ribbon| {
-            let tips = match &brush.tip {
-                crate::brush::TipShape::Sampled(t) if t.is_valid() => vec![(t.width, t.height)],
-                crate::brush::TipShape::Sequence(v) => v.iter().take(64).filter(|t| t.is_valid()).map(|t| (t.width, t.height)).collect(),
-                _ => Vec::new(),
-            };
-            crate::csp_ribbon::RibbonState::new(ribbon, tips)
-        });
+        let ribbon = brush.csp_ribbon.filter(|_| brush.csp_spray.is_none()).and_then(|r| crate::csp_ribbon::RibbonState::of(r, &brush.tip));
         Self { brush: Arc::new(brush.clone()), seed: brush.seed, stroke_color: None, next_index: 0, in_out, ribbon }
     }
 
@@ -889,9 +889,7 @@ impl DabBuilder {
         let scale = self.brush.csp_tip_scale.unwrap_or([1.0, 1.0]);
         let (slice, distance) = ribbon.step(center, radius, s.direction, scale);
         if let (Some(slice), Some(mut d)) = (slice, dab) {
-            d.center = Point::new((slice.start.center.x + slice.end.center.x) / 2.0, (slice.start.center.y + slice.end.center.y) / 2.0);
-            d.radius = slice.start.half.max(slice.end.half).max(0.5);
-            d.ribbon = Some(slice);
+            lay_slice(&mut d, slice);
             out.push(d);
         }
         distance
@@ -1060,7 +1058,7 @@ impl DabBuilder {
                 )
             });
             let thickness = b.csp_thickness_dynamic.as_ref().map_or(1.0, |t| scalar(&t.dynamic, s, r(stream::THICKNESS)));
-            let thickness = if thickness.is_finite() { thickness.clamp(0.0, 1.0) } else { 1.0 };
+            let thickness = if thickness.is_finite() { thickness.clamp(0.0, 10.0) } else { 1.0 };
             out.push(Dab {
                 center: c,
                 radius,
@@ -1094,11 +1092,17 @@ impl DabBuilder {
 pub struct DualBuilder {
     pub brush: Arc<BrushSettings>,
     next_index: u64,
+    /// CSP dual ribbon progress, when the second tip is laid as one.
+    ribbon: Option<crate::csp_ribbon::RibbonState>,
+    /// An imported CSP second brush builds its dabs as a brush of its own.
+    second: Option<DabBuilder>,
 }
 
 impl DualBuilder {
     pub fn new(brush: &BrushSettings) -> Self {
-        Self { brush: Arc::new(brush.clone()), next_index: 0 }
+        let d = &brush.dual_brush;
+        let ribbon = d.csp_ribbon.and_then(|r| crate::csp_ribbon::RibbonState::of(r, &d.tip));
+        Self { brush: Arc::new(brush.clone()), next_index: 0, ribbon, second: brush.csp_second_brush().map(|b| DabBuilder::new(&b)) }
     }
     /// The Dual Brush tip's fixed spacing.
     fn step(&self) -> f64 {
@@ -1107,7 +1111,21 @@ impl DualBuilder {
     }
     /// Build a step's dabs; returns the distance to the next step.
     pub fn build(&mut self, s: &StepInput, out: &mut Vec<Dab>) -> f64 {
+        if let Some(second) = self.second.as_mut() {
+            return second.build(s, out);
+        }
         let d = &self.brush.dual_brush;
+        if let Some(ribbon) = self.ribbon.as_mut() {
+            let (slice, distance) = ribbon.step(Point::new(s.point.x, s.point.y), d.size / 2.0, s.direction, [1.0; 2]);
+            if let Some(slice) = slice {
+                let mut dab = Dab::round(slice.end.center, 0.5, 1.0);
+                lay_slice(&mut dab, slice);
+                dab.index = self.next_index;
+                self.next_index += 1;
+                out.push(dab);
+            }
+            return distance;
+        }
         let seed = self.brush.seed ^ 0xD0A1;
         for _ in 0..d.count.clamp(1, 16) {
             let i = self.next_index;
@@ -1211,6 +1229,7 @@ impl DabGenerator {
         let brush = brush.bounded_for_render();
         let interval = brush.build_up.then(|| 1000.0 / f64::from(brush.build_up_rate.clamp(0.1, 1000.0)));
         let dual_on = brush.dual_brush.enabled;
+        let dual_waits = brush.csp_second_brush().map_or_else(|| brush.csp_follows_line(), |b| b.csp_follows_line());
         Self {
             zoom,
             stabilizer: crate::csp_stabilizer::Stabilizer::new(&brush.csp_stabilizer.clone().unwrap_or_default(), zoom),
@@ -1221,7 +1240,7 @@ impl DabGenerator {
             walker: if brush.spacing_enabled { PathWalker::new(interval) } else { PathWalker::new(interval).speed_spacing(SPEED_SPACING_MS) }
                 .wait_for_direction(brush.csp_follows_line())
                 .with_zoom(zoom),
-            dual_walker: dual_on.then(|| PathWalker::new(None).wait_for_direction(brush.csp_follows_line()).with_zoom(zoom)),
+            dual_walker: dual_on.then(|| PathWalker::new(None).wait_for_direction(dual_waits).with_zoom(zoom)),
             builder: DabBuilder::new(&brush),
             dual: dual_on.then(|| DualBuilder::new(&brush)),
             scratch: Vec::new(),

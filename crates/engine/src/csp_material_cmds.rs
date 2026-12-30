@@ -77,6 +77,10 @@ fn place(s: &mut Session, name: &str, material: LayerMaterial, info: &MaterialIn
         let mut layer = Layer::new(l.name.clone(), content);
         layer.visible = l.visible;
         layer.opacity = l.opacity;
+        if let Some(b) = l.border {
+            layer.effects.enabled = true;
+            layer.effects.items.push(crate::csp_layer_cmds::border_effect(b.width, b.color));
+        }
         if let Some(mut r) = l.rulers.clone() {
             r.translate([dx as f64, dy as f64]);
             r.validate().map_err(EngineError::Other)?;
@@ -150,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Add CLIP STUDIO Material",
         menu: &[],
         shortcut: None,
-        params: r#"{"uuid":layer material id from brush.cspLibrary.list "layers","root":string? | "path":".layer file or material folder","at":[x,y]?=document centre (where the material's centre lands)} → {name, layers:[id] (top first), rulers, tiling, tags, warnings}. Adds the material's layers above the active layer: special rulers stay on their layer, a tiling image becomes a pattern fill."#,
+        params: r#"{"uuid":layer material id from brush.cspLibrary.list "layers","root":string? | "path":".layer file or material folder","at":[x,y]?=document centre (where the material's centre lands)} → {name, layers:[id] (top first), rulers, tiling, tags, warnings}. Adds the material's layers above the active layer: special rulers stay on their layer, a tiling image becomes a pattern fill, a Border effect a stroke style, a 3D object a flat picture (left out with a warning when the material holds none)."#,
         enabled: has_doc,
         run: import,
         journal: true,

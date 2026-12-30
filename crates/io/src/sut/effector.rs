@@ -65,11 +65,6 @@ pub(super) fn controls(blob: &[u8]) -> Result<(u32, i32), String> {
     Ok((word(blob, 4)? & word(blob, 8)?, random_min))
 }
 
-/// Whether an effector varies its value with any input (pressure, tilt, speed, random…).
-pub(super) fn is_dynamic(blob: &[u8]) -> bool {
-    controls(blob).is_ok_and(|(active, _)| active != 0)
-}
-
 pub(super) const RANDOM_CONTROL: u32 = RANDOM;
 
 /// Header layout (big-endian u32): 0 header length, 4 supported controls, 8 active controls,

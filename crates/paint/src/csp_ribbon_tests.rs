@@ -4,7 +4,7 @@ use prism_geom::Point;
 use prism_raster::Surface;
 
 use crate::StrokePoint;
-use crate::brush::{BrushSettings, TipShape};
+use crate::brush::{BrushSettings, CspDualAdd, DualBrush, TipShape};
 use crate::csp_ribbon::{CspRibbon, RIBBON_STEP, RibbonEdge, RibbonSlice};
 use crate::render::{StrokeRenderer, render_stroke};
 use crate::tile::GrayTile;
@@ -217,4 +217,50 @@ fn a_transparent_padding_line_leaves_no_seam_between_copies() {
     // A tip that is transparent all over keeps its size and stays empty.
     let s = paint(&ribbon_brush(TipShape::Sampled(tip(9, 9, |_, _| false)), 12.0, 0), &line(10.0, 190.0));
     assert_eq!((0..200).map(|x| alpha(&s, x, 50)).fold(0.0, f32::max), 0.0);
+}
+
+/// D/Kaminari and D/Raigeki: the adding dual brush lays its own bolt as a ribbon. Stamped at the
+/// dual spacing it printed dozens of overlapping copies.
+#[test]
+fn a_dual_ribbon_is_laid_like_the_brush_s_own() {
+    // An L-shaped mark: a mirrored, turned or repeated copy would differ.
+    let mark = TipShape::Sampled(tip(20, 60, |x, y| x < 5 || y < 12));
+    let own = ribbon_brush(mark.clone(), 20.0, 0);
+    // The first brush paints nothing: only the dual brush's ribbon shows.
+    let dual = |tip: TipShape, turns: u8| BrushSettings {
+        csp_ribbon: None,
+        tip: TipShape::Sampled(self::tip(4, 4, |_, _| false)),
+        dual_brush: DualBrush {
+            enabled: true,
+            tip,
+            size: 20.0,
+            spacing: 0.08,
+            csp_add: Some(CspDualAdd::Normal),
+            csp_ribbon: Some(CspRibbon { quarter_turns: turns }),
+            ..Default::default()
+        },
+        ..own.clone()
+    };
+    let pts = line(10.0, 190.0);
+    let (a, b) = (paint(&own, &pts), paint(&dual(mark.clone(), 0), &pts));
+    let mut painted = 0;
+    for x in 0..200 {
+        for y in 30..70 {
+            assert!((alpha(&a, x, y) - alpha(&b, x, y)).abs() < 1e-5, "({x}, {y}): {} and {}", alpha(&a, x, y), alpha(&b, x, y));
+            painted += usize::from(alpha(&a, x, y) > 0.5);
+        }
+    }
+    assert!(painted > 500, "{painted}");
+    // Without a tip image there is no ribbon: the round second tip is stamped as before.
+    let stamped = |ribbon| BrushSettings { dual_brush: DualBrush { csp_ribbon: ribbon, ..dual(TipShape::Round, 0).dual_brush }, ..dual(TipShape::Round, 0) };
+    let (a, b) = (paint(&stamped(None), &pts), paint(&stamped(Some(CspRibbon::default())), &pts));
+    assert!((0..200).all(|x| alpha(&a, x, 50) == alpha(&b, x, 50)) && alpha(&a, 100, 50) > 0.9);
+    // Hostile sizes, turns and tips paint without panicking.
+    for tip in [mark, TipShape::Sequence(vec![]), TipShape::Sampled(GrayTile { width: 9, height: 9, data: vec![1u16; 3].into_iter().collect() })] {
+        for size in [f32::NAN, 0.0, 1e9] {
+            let mut b = dual(tip.clone(), 255);
+            b.dual_brush.size = size;
+            let _ = paint(&b, &line(0.0, 20.0));
+        }
+    }
 }

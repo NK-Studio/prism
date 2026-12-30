@@ -165,6 +165,8 @@ fn takes_colors(id: &str) -> bool {
         "type.setStyle",
         "layer.new",
         "layer.layerStyle.",
+        "layer.layerColor",
+        "layer.borderEffect",
         "layer.artboard.",
         "gradient.fill.",
         "select.float",

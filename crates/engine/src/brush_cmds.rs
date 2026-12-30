@@ -132,6 +132,8 @@ pub fn merge_brush(base: &BrushSettings, patch: &Value, cmd: &str) -> Result<Bru
     let mut light = base.clone();
     let tip = (!touches(&["tip"])).then(|| std::mem::take(&mut light.tip));
     let dual_tip = (!touches(&["dualBrush", "tip"])).then(|| std::mem::take(&mut light.dual_brush.tip));
+    // The imported CSP second brush holds the colours of its tips.
+    let second = (!touches(&["dualBrush", "cspBrush"])).then(|| light.dual_brush.csp_brush.take());
     let pattern = (!touches(&["texture", "pattern"])).then(|| std::mem::take(&mut light.texture.pattern));
     let mut v = serde_json::to_value(&light).map_err(|e| bad(cmd, e.to_string()))?;
     merge(&mut v, patch);
@@ -141,6 +143,9 @@ pub fn merge_brush(base: &BrushSettings, patch: &Value, cmd: &str) -> Result<Bru
     }
     if let Some(t) = dual_tip {
         out.dual_brush.tip = t;
+    }
+    if let Some(b) = second {
+        out.dual_brush.csp_brush = b;
     }
     if let Some(p) = pattern {
         out.texture.pattern = p;
@@ -163,6 +168,13 @@ pub(crate) fn validate_brush(brush: &BrushSettings, cmd: &str) -> Result<()> {
     }
     if brush.dual_brush.enabled && (!brush.dual_brush.size.is_finite() || brush.dual_brush.size > max) {
         return Err(bad(cmd, format!("dual brush size must be finite and at most {max} px")));
+    }
+    if brush.dual_brush.csp_size_ratio.is_some_and(|k| !(k.is_finite() && k > 0.0 && k <= 10_000.0)) {
+        return Err(bad(cmd, "invalid dual brush size ratio"));
+    }
+    if let Some(second) = brush.dual_brush.csp_brush.as_deref().filter(|_| brush.dual_brush.enabled) {
+        // It never has a second brush of its own.
+        validate_brush(&BrushSettings { size: brush.dual_brush.size.max(0.5), dual_brush: Default::default(), ..second.clone() }, cmd)?;
     }
     if let Some(spray) = &brush.csp_spray
         && (!(0.5..=max).contains(&spray.size)
@@ -953,7 +965,7 @@ pub(crate) fn set_brush(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The brush as JSON with the bitmaps (sampled tips, pattern tiles) that `skip` names replaced by
 /// placeholders: they can be megabytes of base64, and skipped ones are equal on both sides.
-fn light_json(b: &BrushSettings, skip: (bool, bool, bool)) -> Value {
+fn light_json(b: &BrushSettings, skip: (bool, bool, bool, bool)) -> Value {
     let mut c = b.clone();
     if skip.0 {
         c.tip = TipShape::Round;
@@ -964,13 +976,17 @@ fn light_json(b: &BrushSettings, skip: (bool, bool, bool)) -> Value {
     if skip.2 {
         c.texture.pattern = prism_paint::Pattern::default();
     }
+    if skip.3 {
+        c.dual_brush.csp_brush = None;
+    }
     serde_json::to_value(&c).unwrap_or(Value::Null)
 }
 
 /// Fields of `new` that differ from `old`, nested objects diffed key by key: the minimal
 /// `tools.setBrush` `brush` patch that turns `old` into `new` (`{}` when nothing changed).
 pub fn brush_patch(old: &BrushSettings, new: &BrushSettings) -> Value {
-    let skip = (old.tip == new.tip, old.dual_brush.tip == new.dual_brush.tip, old.texture.pattern == new.texture.pattern);
+    let (a, b) = (&old.dual_brush, &new.dual_brush);
+    let skip = (old.tip == new.tip, a.tip == b.tip, old.texture.pattern == new.texture.pattern, a.csp_brush == b.csp_brush);
     fn diff(a: &Value, b: &Value) -> Option<Value> {
         match (a, b) {
             // Another variant of an externally tagged enum is replaced whole (see `merge`).

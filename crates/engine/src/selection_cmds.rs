@@ -376,6 +376,44 @@ fn color_range(s: &mut Session, p: &Value) -> Result<Value> {
     set_selection(s, "Color Range", area, mask, mode(p))
 }
 
+/// Select every pixel of one colour, judged on the visible composite (or the active layer) as the
+/// screen shows it: CLIP STUDIO's Select Color Gamut with its error at 0 takes exactly that colour.
+fn by_color(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "select.byColor";
+    let bad = |msg: &str| EngineError::BadParams { cmd: CMD.into(), msg: msg.into() };
+    let want = match p.get("color") {
+        Some(Value::String(c)) => crate::commands::parse_hex(c),
+        Some(v @ Value::Array(a)) if (a.len() == 3 || a.len() == 4) && a.iter().all(Value::is_number) => {
+            Some(crate::commands::color_param(&json!({"color": v}), "color", [0.0; 4]))
+        }
+        _ => None,
+    }
+    .ok_or_else(|| bad("`color` must be \"#rrggbb\" or [r, g, b]"))?;
+    let tolerance = match p.get("tolerance") {
+        None => 0.0,
+        Some(v) => v.as_f64().filter(|v| (0.0..=255.0).contains(v)).ok_or_else(|| bad("`tolerance` must be a number from 0 to 255"))? as f32,
+    };
+    let all = match p.get("sampleAllLayers") {
+        None => true,
+        Some(v) => v.as_bool().ok_or_else(|| bad("`sampleAllLayers` must be a boolean"))?,
+    };
+    let (area, px) = sample_pixels(s, all)?;
+    let doc = &s.active().ok_or(EngineError::NoDocument)?.doc;
+    // Half a level more, so a value stored at any depth matches its 8-bit colour.
+    let limit = (tolerance + 0.5) / 255.0;
+    let mask: Vec<f32> = px
+        .iter()
+        .map(|c| {
+            let c4 = crate::depth_cmds::screen(doc, *c);
+            f32::from(c[3] > 0.5 && c4.iter().zip(&want).take(3).all(|(a, b)| (a - b).abs() < limit))
+        })
+        .collect();
+    if mask.iter().all(|v| *v == 0.0) {
+        return Err(EngineError::Other("no pixel has that colour, so nothing was selected".into()));
+    }
+    set_selection(s, "Select by Color", area, mask, mode(p))
+}
+
 fn modify(s: &mut Session, p: &Value, op: &str) -> Result<Value> {
     // The dialogs' ranges (Photoshop's limits); anything else is refused, never clamped silently.
     let (min, max): (f32, f32) = match op {
@@ -563,6 +601,14 @@ pub fn specs() -> Vec<CommandSpec> {
             r##"{"select":"sampledColors|reds|yellows|greens|cyans|blues|magentas|highlights|midtones|shadows|outOfGamut"="sampledColors","color":"#rrggbb"=foreground,"colors":["#rrggbb",…]?,"points":[[x,y],…]? (eyedropper samples),"subtractPoints":[[x,y],…]? (minus eyedropper),"order":["+"|"-",…]? (click order of points and subtractPoints; default all points first),"fuzziness":0..200=40 (tones: 0..100 %=20),"localized":bool=false,"range":0..100=100 (% of the longer side),"tonalRange":level|[lo,hi] (shadows 65, highlights 190, midtones [105,150]),"invert":bool=false,"sampleAllLayers":bool=true,"mode":"replace|add|subtract|intersect"="replace"}"##,
             has_doc,
             color_range
+        ),
+        spec!(
+            "select.byColor",
+            "Select by Color",
+            [],
+            r##"{"color":"#rrggbb|[r,g,b]","tolerance":0..255=0 (levels per channel; 0 selects exactly that colour),"sampleAllLayers":bool=true,"mode":"replace|add|subtract|intersect"="replace"} (every pixel of the canvas with that colour; an error when there is none)"##,
+            has_doc,
+            by_color
         ),
         spec!("select.modify.border", "Border…", ["Select", "Modify"], r##"{"radius":1..200=1}"##, has_selection, |s, p| modify(s, p, "border")),
         spec!("select.modify.smooth", "Smooth…", ["Select", "Modify"], r##"{"radius":1..500=1,"applyAtCanvasBounds":bool=false}"##, has_selection, |s, p| {

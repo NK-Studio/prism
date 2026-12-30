@@ -2287,7 +2287,7 @@ fn csp_tilt_response_scales_size_by_altitude_and_mouse_is_vertical() {
     assert!((at(90.0) - 20.0).abs() < 1e-4, "horizontal pen: input 0, response 1, 100%");
     // Unordered values are valid (the source interpolates either way); non-finite or huge ones are not.
     assert!(CspTilt::new(1.5, 0.2, curve.clone()).is_ok());
-    for (lo, hi) in [(f32::NAN, 1.0), (0.5, 6.0), (-0.1, 1.0)] {
+    for (lo, hi) in [(f32::NAN, 1.0), (0.5, 11.0), (-0.1, 1.0)] {
         assert!(CspTilt::new(lo, hi, curve.clone()).is_err());
     }
     let json = serde_json::to_string(&tilt).unwrap();

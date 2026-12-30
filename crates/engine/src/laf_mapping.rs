@@ -59,14 +59,51 @@ fn text<'a>(p: &'a Params, key: &str) -> R<&'a str> {
     p.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty() && s.chars().count() <= 255).ok_or_else(|| format!("missing or invalid `{key}`"))
 }
 
-/// A `length` value in pixels (unit 0). Other units depend on the document resolution.
-fn pixels(v: Option<&Value>, what: &str) -> R<f64> {
+/// A `length` value: unit 0 is pixels, 2 millimetres (a filter that stores its unit by name
+/// writes "mm" next to unit 2). Other units are refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Length {
+    Px(f64),
+    Mm(f64),
+}
+
+fn length(v: Option<&Value>, what: &str) -> R<Length> {
     let v = v.and_then(Value::as_object).filter(|o| o.get("typename").and_then(Value::as_str) == Some("length")).ok_or_else(|| format!("missing `{what}`"))?;
-    if v.get("unit").and_then(Value::as_i64) != Some(0) {
-        return Err(format!("`{what}` is not in pixels"));
-    }
     let n = number(v.get("value"), what)?;
-    if n.abs() > 1e6 { Err(format!("`{what}` is out of range")) } else { Ok(n) }
+    if n.abs() > 1e6 {
+        return Err(format!("`{what}` is out of range"));
+    }
+    match v.get("unit").and_then(Value::as_i64) {
+        Some(0) => Ok(Length::Px(n)),
+        Some(2) => Ok(Length::Mm(n)),
+        _ => Err(format!("`{what}` has an unknown unit")),
+    }
+}
+
+/// A length that must be in pixels, where the document resolution cannot be asked for.
+fn pixels(v: Option<&Value>, what: &str) -> R<f64> {
+    match length(v, what)? {
+        Length::Px(n) => Ok(n),
+        Length::Mm(_) => Err(format!("`{what}` is not in pixels")),
+    }
+}
+
+/// A size a command takes in pixels, `lo..=hi`: pixels must be in that range; millimetres are
+/// converted when the step runs (`step_lengths`) and kept in it.
+fn size(v: Option<&Value>, what: &str, lo: f64, hi: f64) -> R<Value> {
+    match length(v, what)? {
+        Length::Px(n) if (lo..=hi).contains(&n) => Ok(json!(n)),
+        Length::Mm(n) if n > 0.0 => Ok(json!({"mm": n, "min": lo, "max": hi})),
+        _ => Err(format!("`{what}` is out of range")),
+    }
+}
+
+/// A move in whole pixels, and whether a pixel value had to be rounded.
+fn offset(v: Option<&Value>, what: &str) -> R<(Value, bool)> {
+    Ok(match length(v, what)? {
+        Length::Px(n) => (json!(n.round() as i64), n.fract() != 0.0),
+        Length::Mm(n) => (json!({"mm": n, "whole": true}), true),
+    })
 }
 
 /// One colour channel: a 32-bit value where all ones is full intensity. Stored signed, so −1
@@ -227,6 +264,7 @@ fn gradient_map(p: &Params) -> R<Value> {
     Ok(json!({"stops": colors}))
 }
 
+const TONE_NOTE: &str = "CLIP STUDIO's Tone becomes a layer style with round dots; it follows brightness, not opacity";
 const HSV_NOTE: &str = "CLIP STUDIO's Luminosity is approximated by Photoshop's Lightness";
 
 /// The canvas anchor of a 1-based reference point (1 top left … 5 centre … 9 bottom right).
@@ -253,16 +291,39 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
                 ("select.modify.contract", "sizelength", Some("reduceatpageedge"))
             };
             only(p, &["expandtype", "reducetype", "sizelength", "reduceatpageedge"])?;
-            let radius = pixels(p.get(size), size)?;
-            if !(1.0..=500.0).contains(&radius) {
-                return Err(format!("radius {radius} px is out of range"));
-            }
-            let mut q = json!({"radius": radius.round()});
+            let radius = match self::size(p.get(size), size, 1.0, 500.0)? {
+                Value::Number(n) => json!(n.as_f64().unwrap_or(1.0).round()),
+                mm => mm,
+            };
+            let mut q = json!({"radius": radius});
             if let Some(edge) = edge {
                 q["applyAtCanvasBounds"] = json!(flag(p, edge)?);
             }
+            // 1 is the round shape: the action that rounds a selection's corners shrinks and expands
+            // with it. Prism's shape is round too; 0 keeps square corners in CLIP STUDIO.
             let shape = p.get("expandtype").or_else(|| p.get("reducetype")).and_then(Value::as_i64).unwrap_or(0);
-            if shape == 0 { one(id, q) } else { noted(id, q, "CLIP STUDIO's square expand or shrink shape is approximated by a round one") }
+            if shape == 1 { one(id, q) } else { noted(id, q, "CLIP STUDIO's square expand or shrink shape is approximated by a round one") }
+        }
+        // Select Color Gamut, one colour of the visible picture: with no error, exactly that colour.
+        "selectactionselectcolor" => {
+            only(p, &["colormargin", "parameterarray"])?;
+            let margin = number(p.get("colormargin"), "colormargin")?;
+            if !(0.0..=100.0).contains(&margin) {
+                return Err("`colormargin` is out of range".into());
+            }
+            let [c] = p.get("parameterarray").and_then(Value::as_array).map_or(&[][..], Vec::as_slice) else {
+                return Err("only one colour can be selected at a time".into());
+            };
+            let c = c.as_object().ok_or("invalid `parameterarray`")?;
+            only(c, &["alpha", "createtype", "isrefermultilayer", "referlayer", "rgbcolor", "subtractlevel"])?;
+            for (key, want) in [("alpha", 255), ("createtype", 0), ("isrefermultilayer", 1), ("referlayer", 2)] {
+                expect(c, key, want)?;
+            }
+            if c.get("subtractlevel").is_some_and(|v| v.as_f64() != Some(1.0)) {
+                return Err("`subtractlevel` is not supported".into());
+            }
+            let q = json!({"color": hex(rgb(c.get("rgbcolor"), "rgbcolor")?), "tolerance": (margin * 2.55).round()});
+            if margin == 0.0 { one("select.byColor", q) } else { noted("select.byColor", q, "CLIP STUDIO's colour margin is approximated") }
         }
         "layeractionselectfromlayerstatusnew" | "layeractionselectfromlayerstatusmultiply" => {
             only(p, &["referselected", "layername"])?;
@@ -308,18 +369,48 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
             for k in ["isrefermultilayer", "isshrink", "useflame", "vectorcenterline"] {
                 expect(p, k, 0)?;
             }
-            if pixels(p.get("expandsize"), "expandsize")? != 0.0 {
-                return Err("filling with an expanded area is not supported".into());
-            }
+            // The whole area is filled, so growing the filled part changes nothing.
+            length(p.get("expandsize"), "expandsize")?;
             let opacity = int(p, "opacity")?;
             if !(0..=100).contains(&opacity) {
                 return Err("`opacity` is out of range".into());
             }
-            let (mode, note) = blend(int(p, "compositemode")?, false)?;
+            let (mut mode, note) = blend(int(p, "compositemode")?, false)?;
             let [r, g, b] = rgb(p.get("rgbcolor"), "rgbcolor")?;
+            // Target colour 3 starts from transparency: with no colour margin it fills only the
+            // transparent part (the CMYK separation fills what dividing by black left empty), with
+            // the full margin every colour, as the channel masks of the transparency actions need.
+            // Inferred from what those actions do with the result.
+            let target = p.get("targetcolor").and_then(|t| t.get("targetcolortype")).and_then(Value::as_i64);
+            if target == Some(3) && p.get("colormargin").and_then(Value::as_f64) == Some(0.0) {
+                if mode != "Normal" {
+                    return Err("filling only transparent areas in a blending mode is not supported".into());
+                }
+                mode = "behind".into();
+            }
             let q = json!({"contents": "color", "color": [r, g, b, 1.0], "opacity": opacity, "mode": mode});
-            let fill = "CLIP STUDIO fills the whole area; its colour-margin and target-colour options do not apply";
+            let fill = "CLIP STUDIO fills the whole area; its colour-margin, area-scaling and target-colour options do not apply";
             noted("edit.fill", q, note.map_or_else(|| fill.to_string(), |n| format!("{fill}; {n}")))
+        }
+        // Outline Selection, in the drawing colour. 0 draws outside (Sticker Outline, the border of
+        // the dot action); 1 on the edge and 2 inside follow the dialog's order (inferred).
+        "editactionbordering" => {
+            only(p, &["borderexpandtype", "borderingsize", "borderingtype", "isdrawcanvasedge"])?;
+            let location = match int(p, "borderingtype")? {
+                0 => "outside",
+                1 => "center",
+                2 => "inside",
+                v => return Err(format!("`borderingtype` {v} is not supported")),
+            };
+            let q = json!({"width": size(p.get("borderingsize"), "borderingsize", 1.0, 250.0)?, "location": location});
+            let mut notes = Vec::new();
+            if int(p, "borderexpandtype")? != 1 {
+                notes.push("CLIP STUDIO's square outline corners are approximated by round ones");
+            }
+            if p.get("isdrawcanvasedge").map(|_| flag(p, "isdrawcanvasedge")).transpose()?.is_some() && location != "outside" {
+                notes.push("an outline that meets the canvas edge may differ from CLIP STUDIO's");
+            }
+            Ok(Mapped { steps: vec![("edit.stroke".into(), q)], note: (!notes.is_empty()).then(|| notes.join("; ")) })
         }
         "editactionchangecanvassize" => {
             only(p, &["basepoint", "width", "height"])?;
@@ -382,14 +473,30 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
             for k in ["inselectarea", "movegrid", "movetarget", "remainoriginal", "selectlayer"] {
                 expect(p, k, 0)?;
             }
-            let (dx, dy) = (pixels(p.get("movelayerx"), "movelayerx")?, pixels(p.get("movelayery"), "movelayery")?);
             // A recorded drag stores fractions (511.87 for 512); pixel layers move whole pixels.
-            let q = json!({"dx": dx.round() as i64, "dy": dy.round() as i64});
-            if dx.fract() == 0.0 && dy.fract() == 0.0 {
-                one("layer.translate", q)
-            } else {
-                noted("layer.translate", q, "layer moves are rounded to whole pixels")
+            let ((dx, a), (dy, b)) = (offset(p.get("movelayerx"), "movelayerx")?, offset(p.get("movelayery"), "movelayery")?);
+            let q = json!({"dx": dx, "dy": dy});
+            if a || b { noted("layer.translate", q, "layer moves are rounded to whole pixels") } else { one("layer.translate", q) }
+        }
+
+        // ---- filters, stored by the plug-in's id ----
+        // GaussBlur.dll: one strength.
+        "FFD22A25-ABB3-4fdf-A6F2-596CC0E24BEF" => {
+            only(p, &["1"])?;
+            let strength = number(p.get("1"), "blur strength")?;
+            if !(0.1..=1000.0).contains(&strength) {
+                return Err("the blur strength is out of range".into());
             }
+            noted("filter.blur.gaussianBlur", json!({"radius": strength}), "CLIP STUDIO's blur strength is taken as Gaussian Blur's radius (approximated)")
+        }
+        // Mosaic.dll: the tile size, as shown (100) and as a length (input100), and its unit's name.
+        "EAB74AE0-BE07-4805-9B28-9D66C8131A3B" => {
+            only(p, &["100", "3D7F32A9-ABE3-4404-AFC2-852A6ECD0779", "input100"])?;
+            noted(
+                "filter.pixelate.mosaic",
+                json!({"cellSize": size(p.get("input100"), "tile size", 2.0, 200.0)?}),
+                "Mosaic cells are 2 to 200 pixels; a tile outside that range is brought into it",
+            )
         }
 
         // ---- adjustments on the layer ----
@@ -427,10 +534,16 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         "layeractionconvert" => {
             only(p, &["addnumbertoname", "channelorder", "colortype", "compositemode", "copytimeline", "layerkind", "layername", "leaveoriginal"])?;
             expect(p, "copytimeline", 0)?;
+            // [expression colour, black, white]: 0 is colour (channel order 33) and 1 gray (1), as in
+            // a layer's LayerColorTypeIndex / BlackChecked / WhiteChecked. Gray with black alone
+            // draws in black at every density, which is Convert brightness to opacity (inferred).
             let color = p.get("colortype").and_then(|v| v.get(prism_io::laf::BYTES_KEY)).and_then(Value::as_str);
-            if color != Some("000000000000000100000001") || int(p, "channelorder")? != 33 {
-                return Err("only conversions that keep colour are supported".into());
-            }
+            let gray = match (color, int(p, "channelorder")?) {
+                (Some("000000000000000100000001"), 33) => None,
+                (Some("000000010000000100000000"), 1) => Some("edit.convertBrightnessToOpacity"),
+                (Some("000000010000000100000001"), 1) => Some("image.adjustments.desaturate"),
+                _ => return Err("only colour and gray conversions are supported".into()),
+            };
             let (kind, mut note) = match int(p, "layerkind")? {
                 0 => ("pixel", None),
                 2 => ("smartObject", Some("CLIP STUDIO's image material layer becomes a smart object (no tiling)".to_string())),
@@ -449,16 +562,72 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
             if let Some(b) = blend_note {
                 note = Some(note.map_or(b.clone(), |m| format!("{m}; {b}")));
             }
-            Ok(Mapped { steps: vec![("layer.convert".into(), q)], note })
+            // Pixels first: the gray step works on them, then the result becomes the smart object.
+            let mut steps = Vec::new();
+            if let Some(gray) = gray {
+                q["kind"] = json!("pixel");
+                steps.push(("layer.convert".into(), q));
+                steps.push((gray.into(), json!({})));
+                if kind != "pixel" {
+                    steps.push(("layer.convert".into(), json!({"kind": kind})));
+                }
+                let n = "CLIP STUDIO's gray conversion is approximated";
+                note = Some(note.map_or_else(|| n.to_string(), |m| format!("{m}; {n}")));
+            } else {
+                steps.push(("layer.convert".into(), q));
+            }
+            Ok(Mapped { steps, note })
         }
-        // Layer Color recolours how a layer shows; Prism layers have none, so turning it off is
-        // already true and the step has nothing to do. Turning it on is refused.
+
+        // ---- layer property effects, as live layer styles ----
         "layeractionsetuselayercolor" => {
             only(p, &["use"])?;
-            if flag(p, "use")? {
-                return Err("Layer Color is not supported".into());
+            let on = flag(p, "use")?;
+            let q = json!({"enabled": on});
+            if on { noted("layer.layerColor", q, "a layer without a layer colour starts from Prism's own blue") } else { one("layer.layerColor", q) }
+        }
+        // Sets the colour and shows it: the CMYK separation set colours its plates with this alone.
+        "layeractionsetlayermaincolor" => {
+            only(p, &["maincolor"])?;
+            one("layer.layerColor", json!({"color": hex(rgb(p.get("maincolor"), "maincolor")?)}))
+        }
+        "layeractionsetusetone" => {
+            only(p, &["use"])?;
+            noted("layer.layerTone", json!({"enabled": flag(p, "use")?}), TONE_NOTE)
+        }
+        "layeractionsettoneline" => {
+            only(p, &["line"])?;
+            let lines = number(p.get("line"), "line")?;
+            if !(1.0..=1000.0).contains(&lines) {
+                return Err("`line` is out of range".into());
             }
-            Ok(Mapped { steps: Vec::new(), note: Some("turning Layer Color off is skipped: Prism layers have no layer colour".into()) })
+            noted("layer.layerTone", json!({"lines": lines}), TONE_NOTE)
+        }
+        "layeractionsettoneangle" => {
+            only(p, &["angle"])?;
+            let angle = number(p.get("angle"), "angle")?;
+            if angle.abs() > 360.0 {
+                return Err("`angle` is out of range".into());
+            }
+            noted("layer.layerTone", json!({"angle": angle}), TONE_NOTE)
+        }
+        "layeractionsetuseedge" => {
+            only(p, &["use"])?;
+            one("layer.borderEffect", json!({"enabled": flag(p, "use")?}))
+        }
+        "layeractionsetedgecolor" => {
+            only(p, &["color"])?;
+            one("layer.borderEffect", json!({"color": hex(rgb(p.get("color"), "color")?)}))
+        }
+        "layeractionsetedgewidth" => {
+            only(p, &["width"])?;
+            one("layer.borderEffect", json!({"width": size(p.get("width"), "width", 0.0, 250.0)?}))
+        }
+        // A draft layer is left out of printing and fills; Prism has no such layers.
+        "layeractionchangedraftlayer" => {
+            only(p, &["draftlayer"])?;
+            let note = flag(p, "draftlayer")?.then(|| "marking a draft layer is skipped: Prism has none, so hide the layer before exporting".to_string());
+            Ok(Mapped { steps: Vec::new(), note })
         }
         "layeractiongradientmapnew" => {
             only(p, &["adjustment"])?;
@@ -470,6 +639,25 @@ pub(crate) fn map(kind: &str, p: &Params) -> R<Mapped> {
         // With a folder selected CLIP STUDIO creates the layer inside it, at the top: the CMY/K
         // separation actions make a folder, add a layer, then select the layer below it inside.
         "layeractionrasternew" => only(p, &[]).and_then(|_| one("layer.new.layer", json!({"into": true}))),
+        // Layer › New Raster Layer with its dialog's settings (channel order as for conversions).
+        "layeractionrasterdetailnew" => {
+            only(p, &["addnumbertoname", "channelorder", "compositemode", "layername"])?;
+            let gray = match int(p, "channelorder")? {
+                33 => None,
+                1 => Some("a gray layer becomes an ordinary layer that also holds colour".to_string()),
+                v => return Err(format!("`channelorder` {v} is not supported")),
+            };
+            let (mode, blend_note) = blend(int(p, "compositemode")?, false)?;
+            let mut q = json!({"into": true, "blend": mode});
+            if p.contains_key("layername") {
+                q["name"] = json!(text(p, "layername")?);
+            }
+            if p.get("addnumbertoname").map(|_| flag(p, "addnumbertoname")).transpose()?.unwrap_or(false) {
+                return Err("a numbered layer name is not supported".into());
+            }
+            let notes: Vec<String> = gray.into_iter().chain(blend_note).collect();
+            Ok(Mapped { steps: vec![("layer.new.layer".into(), q)], note: (!notes.is_empty()).then(|| notes.join("; ")) })
+        }
         "layeractionfoldernew" => only(p, &[]).and_then(|_| one("layer.new.group", json!({"into": true}))),
         "layeractionfoldernewandinsert" => {
             only(p, &["duplicate"])?;
@@ -715,9 +903,6 @@ mod tests {
             assert!(map("layeractionlevelnew", &params(json!({"adjustment":{"channelred":bad}}))).is_err());
         }
         assert!(map("layeractionlevelnew", &params(json!({"adjustment":{"channelalpha":ch(0, 1000, 2000)}}))).is_err());
-        let off = map("layeractionsetuselayercolor", &params(json!({"use": 0}))).unwrap();
-        assert!(off.steps.is_empty() && off.note.is_some());
-        assert!(map("layeractionsetuselayercolor", &params(json!({"use": 1}))).is_err());
 
         // Gradient Map: a four-word header, 28-byte stops, straight curves.
         let word = |v: u32| format!("{v:08x}");
@@ -757,8 +942,18 @@ mod tests {
         let material = step(2, json!({"addnumbertoname":0,"leaveoriginal":0,"layername":"RorC","compositemode":1})).unwrap();
         assert_eq!(material.steps[0].1, json!({"kind": "smartObject", "keepOriginal": false, "blend": "Darken", "name": "RorC"}));
         assert!(material.note.unwrap().contains("smart object"));
-        // Gray (the brush-material variant), vector and timeline copies are refused.
-        assert!(step(2, json!({"channelorder":1,"colortype":{"$bytes":"000000010000000100000000"}})).is_err());
+        // Gray, black only (the brush-material variant): a copy whose brightness becomes opacity.
+        let brush = step(2, json!({"channelorder":1,"colortype":{"$bytes":"000000010000000100000000"}})).unwrap();
+        assert_eq!(
+            brush.steps,
+            [
+                ("layer.convert".to_string(), json!({"kind": "pixel", "keepOriginal": true, "blend": "Normal"})),
+                ("edit.convertBrightnessToOpacity".to_string(), json!({})),
+                ("layer.convert".to_string(), json!({"kind": "smartObject"})),
+            ]
+        );
+        // Colour bytes that do not match the channel order, vector and timeline copies are refused.
+        assert!(step(2, json!({"channelorder":1})).is_err());
         assert!(step(1, json!({})).is_err());
         assert!(step(0, json!({"copytimeline":1})).is_err());
         assert!(step(0, json!({"leaveoriginal":2})).is_err());
@@ -766,8 +961,107 @@ mod tests {
     }
 
     #[test]
+    fn layer_effects_filters_and_outlines() {
+        let len = |v: f64, unit: i64| json!({"typename":"length","unit":unit,"value":v});
+        let white = json!({"typename":"rgbcolor","red":-1,"green":-1,"blue":-1});
+        for (kind, given, id, want) in [
+            ("layeractionsetuselayercolor", json!({"use": 0}), "layer.layerColor", json!({"enabled": false})),
+            ("layeractionsetuselayercolor", json!({"use": 1}), "layer.layerColor", json!({"enabled": true})),
+            ("layeractionsetlayermaincolor", json!({"maincolor": white}), "layer.layerColor", json!({"color": "#ffffff"})),
+            ("layeractionsetusetone", json!({"use": 1}), "layer.layerTone", json!({"enabled": true})),
+            ("layeractionsettoneline", json!({"line": 30.0}), "layer.layerTone", json!({"lines": 30.0})),
+            ("layeractionsettoneangle", json!({"angle": 15}), "layer.layerTone", json!({"angle": 15.0})),
+            ("layeractionsetuseedge", json!({"use": 1}), "layer.borderEffect", json!({"enabled": true})),
+            ("layeractionsetedgecolor", json!({"color": white}), "layer.borderEffect", json!({"color": "#ffffff"})),
+            ("layeractionsetedgewidth", json!({"width": len(0.6, 2)}), "layer.borderEffect", json!({"width": {"mm": 0.6, "min": 0.0, "max": 250.0}})),
+            (
+                "editactionbordering",
+                json!({"borderexpandtype": 1, "borderingsize": len(15.0, 0), "borderingtype": 0}),
+                "edit.stroke",
+                json!({"width": 15.0, "location": "outside"}),
+            ),
+            ("FFD22A25-ABB3-4fdf-A6F2-596CC0E24BEF", json!({"1": 100.0}), "filter.blur.gaussianBlur", json!({"radius": 100.0})),
+            (
+                "EAB74AE0-BE07-4805-9B28-9D66C8131A3B",
+                json!({"100": 14.1, "3D7F32A9-ABE3-4404-AFC2-852A6ECD0779": "mm", "input100": len(14.1, 2)}),
+                "filter.pixelate.mosaic",
+                json!({"cellSize": {"mm": 14.1, "min": 2.0, "max": 200.0}}),
+            ),
+            (
+                "layeractionrasterdetailnew",
+                json!({"addnumbertoname": 0, "channelorder": 33, "compositemode": 0, "layername": "Ink"}),
+                "layer.new.layer",
+                json!({"into": true, "blend": "Normal", "name": "Ink"}),
+            ),
+            (
+                "toolactionmovelayer",
+                json!({"movelayerx": len(1.4, 2), "movelayery": len(3.0, 0)}),
+                "layer.translate",
+                json!({"dx": {"mm": 1.4, "whole": true}, "dy": 3}),
+            ),
+        ] {
+            assert_eq!(mapped(kind, given), (id.to_string(), want), "{kind}");
+        }
+        let draft = map("layeractionchangedraftlayer", &params(json!({"draftlayer": 1}))).unwrap();
+        assert!(draft.steps.is_empty() && draft.note.is_some());
+        // Round corners are Prism's own; the square shape is the approximated one.
+        let expand = |t: i64| map("selectactionexpand", &params(json!({"expandtype": t, "sizelength": len(20.0, 0)}))).unwrap();
+        assert!(expand(1).note.is_none() && expand(0).note.is_some());
+        for (kind, bad) in [
+            ("editactionbordering", json!({"borderexpandtype": 1, "borderingsize": len(15.0, 0), "borderingtype": 3})),
+            ("editactionbordering", json!({"borderexpandtype": 1, "borderingsize": len(15.0, 1), "borderingtype": 0})),
+            ("editactionbordering", json!({"borderexpandtype": 1, "borderingsize": len(-1.0, 2), "borderingtype": 0})),
+            ("layeractionsettoneline", json!({"line": 0})),
+            ("layeractionrasterdetailnew", json!({"channelorder": 2, "compositemode": 0})),
+            ("FFD22A25-ABB3-4fdf-A6F2-596CC0E24BEF", json!({"1": 1e9})),
+        ] {
+            assert!(map(kind, &params(bad)).is_err(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn fill_targets_everything_or_only_what_is_transparent() {
+        let fill = |target: i64, margin: f64, mode: i64| {
+            let q = json!({
+                "antialias":0,"colormargin":margin,"compositemode":mode,"expandsize":{"typename":"length","unit":0,"value":10.0},"isrefermultilayer":0,"isshrink":0,
+                "opacity":100,"paintexpandtype":0,"rgbcolor":{"typename":"rgbcolor","red":-1,"green":-1,"blue":-1},
+                "targetcolor":{"targetcolorisshrink":0,"targetcolortype":target,"typename":""},"useflame":0,"vectorcenterline":0
+            });
+            map("editactiondetailpaint", &params(q)).map(|m| m.steps[0].1["mode"].clone())
+        };
+        assert_eq!(fill(0, 0.0, 0).unwrap(), "Normal");
+        assert_eq!(fill(3, 0.0, 0).unwrap(), "behind");
+        assert_eq!(fill(3, 100.0, 8).unwrap(), "Screen", "the full margin takes every colour");
+        assert!(fill(3, 0.0, 8).is_err());
+    }
+
+    #[test]
+    fn select_color_takes_one_colour_of_the_picture() {
+        let entry = |extra: Value| {
+            let mut e = json!({"alpha":255,"createtype":0,"isrefermultilayer":1,"referlayer":2,"rgbcolor":{"typename":"rgbcolor","red":0,"green":0,"blue":0},"subtractlevel":1.0});
+            e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            e
+        };
+        let go = |margin: f64, list: Vec<Value>| map("selectactionselectcolor", &params(json!({"colormargin": margin, "parameterarray": list})));
+        let exact = go(0.0, vec![entry(json!({}))]).unwrap();
+        assert_eq!(exact.steps, [("select.byColor".to_string(), json!({"color": "#000000", "tolerance": 0.0}))]);
+        assert!(exact.note.is_none());
+        assert!(go(10.0, vec![entry(json!({}))]).unwrap().note.is_some());
+        for bad in [
+            vec![],
+            vec![entry(json!({})), entry(json!({}))],
+            vec![entry(json!({"createtype": 1}))],
+            vec![entry(json!({"subtractlevel": 0.5}))],
+            vec![json!(1)],
+        ] {
+            assert!(go(0.0, bad).is_err());
+        }
+        assert!(go(101.0, vec![entry(json!({}))]).is_err());
+    }
+
+    #[test]
     fn unknown_kinds_and_parameters_are_refused_not_guessed() {
-        assert!(map("layeractionsettoneline", &params(json!({"line": 30.0}))).is_err());
+        assert!(map("layeractionsetsomethingnew", &params(json!({"line": 30.0}))).is_err());
         assert!(map("selectactiondeselect", &params(json!({"extra": 1}))).is_err());
         assert!(map("adjustmentactionLevel", &params(json!({"channelred": {}}))).is_err());
         assert_eq!(mapped("adjustmentactionLevel", json!({})).0, "image.adjustments.levels");
@@ -799,6 +1093,20 @@ mod tests {
             "layeractionlevelsettings",
             "layeractiongradientmapnew",
             "layeractionconvert",
+            "layeractionrasterdetailnew",
+            "layeractionsetlayermaincolor",
+            "layeractionsetuselayercolor",
+            "layeractionsetusetone",
+            "layeractionsettoneline",
+            "layeractionsettoneangle",
+            "layeractionsetuseedge",
+            "layeractionsetedgecolor",
+            "layeractionsetedgewidth",
+            "layeractionchangedraftlayer",
+            "editactionbordering",
+            "selectactionselectcolor",
+            "FFD22A25-ABB3-4fdf-A6F2-596CC0E24BEF",
+            "EAB74AE0-BE07-4805-9B28-9D66C8131A3B",
         ] {
             for v in &hostile {
                 for key in [
@@ -814,6 +1122,14 @@ mod tests {
                     "currentcolor",
                     "canvaswidth",
                     "compositemode",
+                    "maincolor",
+                    "use",
+                    "line",
+                    "angle",
+                    "borderingsize",
+                    "parameterarray",
+                    "1",
+                    "input100",
                 ] {
                     let mut m = Params::new();
                     m.insert(key.into(), v.clone());

@@ -10,8 +10,9 @@ const IMPORT: &str = "brush.cspLibrary.import";
 const DOWNLOAD_STATUS: &str = "brush.cspLibrary.downloadStatus";
 /// Materials looked up by one `downloadStatus`.
 pub const MAX_DOWNLOAD_STATUS: usize = 256;
-/// Brushes imported by one command.
-const MAX_IMPORT: usize = 64;
+/// Brushes imported by one command: more than a whole library holds, so checking every brush in
+/// the panel works. Only listed brushes are read, each once.
+const MAX_IMPORT: usize = 4096;
 
 fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
@@ -125,7 +126,9 @@ fn download_status(_s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn import(s: &mut Session, p: &Value) -> Result<Value> {
-    let uuids = uuids(IMPORT, p, MAX_IMPORT)?;
+    let mut uuids = uuids(IMPORT, p, MAX_IMPORT)?;
+    let mut seen = std::collections::HashSet::new();
+    uuids.retain(|id| seen.insert(id.clone()));
     for k in ["replace", "select"] {
         if p.get(k).is_some_and(|v| !v.is_boolean()) {
             return Err(bad(IMPORT, format!("`{k}` must be a boolean")));
@@ -212,7 +215,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Import from CLIP STUDIO…",
             menu: &[],
             shortcut: None,
-            params: r#"{"uuids":[brush id from brush.cspLibrary.list],"root":string?,"group":string?=collection name,"replace":bool=true (replace a same-named brush in its group),"select":bool=false}"#,
+            params: r#"{"uuids":[1 to 4096 brush ids from brush.cspLibrary.list],"root":string?,"group":string?=collection name,"replace":bool=true (replace a same-named brush in its group),"select":bool=false}"#,
             enabled: |_| Ok(()),
             run: import,
             journal: true,
@@ -259,6 +262,17 @@ mod tests {
         for p in [json!({"root": 3}), json!({"root": ""}), json!({"root": "/nonexistent/prism-csp-root"})] {
             assert!(s.execute(LIST, p).is_err());
         }
+    }
+
+    /// Checking every brush of a library (156 here) was refused: the limit was 64.
+    #[test]
+    fn a_whole_library_is_looked_up_in_one_import_and_each_brush_once() {
+        let mut s = Session::new();
+        let mut ids: Vec<String> = (0..300).map(|i| format!("id-{i}")).collect();
+        ids.extend_from_within(..);
+        let error = s.execute(IMPORT, json!({"uuids": ids, "root": "/nonexistent/prism-csp-root"})).unwrap_err().to_string();
+        assert!(error.contains("no CLIP STUDIO brush was imported"), "{error}");
+        assert_eq!(error.matches("folder not found").count(), 300, "a repeated id is read once");
     }
 
     #[test]

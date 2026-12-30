@@ -3,7 +3,8 @@ use super::super::material::tests::{c2f, database_sized, tar, tile_fixture_color
 use super::super::tests::reference_blob;
 use super::super::{AbrImport, Row, read_tool};
 use super::*;
-use prism_paint::{CspDualAdd, MaskMode};
+use prism_paint::csp_ribbon::CspRibbon;
+use prism_paint::{Control, CspDualAdd, MaskMode};
 
 fn row(fields: &[(&str, Value)]) -> Row {
     fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
@@ -69,55 +70,89 @@ fn unknown_modes_leave_the_dual_brush_off() {
     assert!(!import(&[("DualBrushCompositeMode", int(1))]).presets[0].brush.dual_brush.enabled, "off without UseDualBrush");
 }
 
+fn second(imported: &AbrImport) -> &BrushSettings {
+    imported.presets[0].brush.dual_brush.csp_brush.as_deref().expect("a second brush")
+}
+
 #[test]
-fn spray_thickness_and_rotation_map_onto_scatter_count_and_shape() {
+fn spray_thickness_and_rotation_map_onto_the_second_brush() {
     let imported = dual(
         1,
         &[
             ("DualSize", Value::Number(100.0)),
             ("DualUseSpray", int(1)),
             ("DualSpraySize", Value::Number(10.0)),
-            ("DualSprayDensity", int(4)),
+            ("DualSprayDensity", int(40)),
+            ("DualSprayBias", int(-50)),
+            ("DualSpraySizeSyncBrushSize", int(1)),
             ("DualThickness", int(50)),
             ("DualRotation", Value::Number(30.0)),
+            ("DualRotationInSpray", Value::Number(20.0)),
             ("DualRotationEffector", int(1)),
+            ("DualRotationEffectorInSpray", int(0xc1)),
+            ("DualRotationRandomInSpray", int(50)),
         ],
     );
-    let d = &imported.presets[0].brush.dual_brush;
-    assert_eq!((d.size, d.scatter, d.count, d.both_axes), (10.0, 10.0, 4, true));
-    // Half the width: a half-round tip turned a quarter.
-    assert_eq!((d.roundness, d.angle), (0.5, 60.0));
+    let (d, b) = (&imported.presets[0].brush.dual_brush, second(&imported));
+    assert_eq!((d.size, d.angle, b.csp_tip_scale), (100.0, -30.0, Some([0.5, 1.0])));
+    let spray = b.csp_spray.as_ref().unwrap();
+    assert_eq!((spray.size, spray.count, spray.bias, spray.angle, spray.size_ratio), (10.0, 40, -0.5, -20.0, Some(0.1)));
+    assert_eq!((spray.angle_input, spray.angle_jitter), (prism_paint::csp_spray::CspParticleAngle::Direction, 0.5));
     assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
-    // A stretched vertical tip: twice as tall.
     let tall = dual(1, &[("DualSize", Value::Number(10.0)), ("DualThickness", int(200)), ("DualVerticalThicknes", int(1))]);
-    let d = &tall.presets[0].brush.dual_brush;
-    assert_eq!((d.size, d.roundness, d.angle), (20.0, 0.5, 90.0));
+    assert_eq!((tall.presets[0].brush.dual_brush.size, second(&tall).csp_tip_scale), (10.0, Some([1.0, 2.0])));
+}
+
+/// D/Kaminari (size by pressure, flips, tip colours, darken) and Crystal sparkles (random flow and
+/// particle size, density by pressure) under their `Dual*` keys.
+#[test]
+fn pen_input_random_and_colours_map_onto_the_second_brush() {
+    use super::super::tests::curve_effector;
+    let linear = [[0.0, 0.0], [1.0, 1.0]];
+    let imported = dual(
+        0,
+        &[
+            ("DualSizeEffector", Value::Blob(curve_effector(&linear, 20))),
+            ("DualIntervalEffector", Value::Blob(curve_effector(&linear, 40))),
+            ("DualThicknessEffector", Value::Blob(curve_effector(&linear, 75))),
+            ("DualFlowEffector", Value::Blob(curve_effector(&linear, 0))),
+            ("DualFlow", int(20)),
+            ("DualRotationEffector", int(0xc3)),
+            ("DualRotationRandomScale", int(100)),
+            ("DualPatternReverseHorizontal", int(1)),
+            ("DualPatternReverseVertical", int(1)),
+            ("DualBlendPatternByDarken", int(1)),
+            ("DualAdjustFlowByInterval", int(1)),
+            ("ChangeRGBByDual", int(1)),
+        ],
+    );
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    let b = second(&imported);
+    assert!(imported.presets[0].brush.dual_brush.csp_apply_rgb);
+    assert_eq!((b.flow, b.flip_x, b.flip_y, b.csp_darken_tips, b.csp_flow_by_spacing), (0.2, true, true, true, true));
+    assert!(b.shape_dynamics.enabled && b.transfer.enabled);
+    assert_eq!((b.shape_dynamics.size.control, b.shape_dynamics.size.minimum), (Control::PenPressure, 0.2));
+    assert_eq!((b.shape_dynamics.angle.control, b.shape_dynamics.angle.jitter), (Control::Direction, 0.5));
+    assert_eq!(b.csp_spacing_dynamic.as_ref().map(|d| d.minimum), Some(0.4));
+    assert_eq!(b.csp_thickness_dynamic.as_ref().map(|t| t.dynamic.minimum), Some(0.75));
+    // The settings survive a saved preset.
+    let brush = &imported.presets[0].brush;
+    let back: BrushSettings = serde_json::from_str(&serde_json::to_string(brush).unwrap()).unwrap();
+    assert_eq!(&back, brush);
 }
 
 #[test]
 fn unsupported_dual_settings_are_named_in_one_warning() {
-    let imported = dual(
-        1,
-        &[
-            ("DualFlow", int(20)),
-            ("DualRibbon", int(1)),
-            ("DualTextureImage", Value::Blob(vec![0; 8])),
-            ("DualRotationEffector", int(0x81)),
-            ("DualUseSpray", int(1)),
-            ("DualSpraySize", Value::Number(1.0)),
-            ("DualSize", Value::Number(500.0)),
-            ("DualSprayDensity", int(400)),
-            ("DualSprayBias", int(-100)),
-            ("ChangeRGBByDual", int(1)),
-        ],
-    );
-    let d = &imported.presets[0].brush.dual_brush;
-    assert!(d.enabled);
-    assert_eq!((d.scatter, d.count), (MAX_SCATTER, MAX_COUNT));
+    let imported = dual(1, &[("DualTextureImage", Value::Blob(vec![0; 8])), ("DualContinuousPlot", int(1)), ("DualSizeUnit", int(1))]);
+    assert!(imported.presets[0].brush.dual_brush.enabled);
     let warning = imported.warnings.iter().find(|w| w.contains("dual brush settings")).expect("one warning");
-    for part in ["flow", "ribbon", "texture", "tip rotation inputs", "spray deviation", "limited", "apply RGB value"] {
+    for part in ["texture", "continuous spraying", "size units"] {
         assert!(warning.contains(part), "{part}: {warning}");
     }
+    // A density no step can lay is limited, as the first brush's.
+    let dense = dual(1, &[("DualUseSpray", int(1)), ("DualSprayDensity", int(4000))]);
+    assert_eq!(second(&dense).csp_spray.as_ref().unwrap().count, prism_paint::csp_spray::MAX_PARTICLES);
+    assert!(dense.warnings.iter().any(|w| w.contains("limited")), "{:?}", dense.warnings);
 }
 
 #[test]
@@ -197,9 +232,37 @@ fn adding_dual_brush_without_any_tip_is_left_off() {
         );
         // Settings of a dual brush that is not applied are not reported as ignored.
         assert!(!imported.warnings.iter().any(|w| w.contains("ribbon")), "{code}: {:?}", imported.warnings);
-        // With its tip present the same brush adds as before.
+        // With its tip present the same brush adds as before, its tip laid as a ribbon.
         let present = import_with(&fields, &|| Ok(vec![material("gone.layer")]));
+        assert_eq!(present.presets[0].brush.dual_brush.csp_ribbon, Some(CspRibbon::default()), "{code}");
+        assert!(!present.warnings.iter().any(|w| w.contains("ribbon")), "{code}: {:?}", present.warnings);
         assert_eq!(present.presets[0].brush.dual_brush.csp_add, Some(add), "{code}");
+    }
+}
+
+/// A dual ribbon snaps its rotation to quarter turns, and is only laid with tip images and
+/// without spraying (as the brush's own), with its thickness and flips.
+#[test]
+fn dual_ribbons_need_a_tip_image_and_no_spray() {
+    let fields = |more: &[(&'static str, Value)]| {
+        let mut f = vec![
+            ("UseDualBrush", int(1)),
+            ("DualUsePatternImage", int(1)),
+            ("DualPatternImageArray", Value::Blob(reference_blob(&["a.layer"]))),
+            ("DualSize", Value::Number(100.0)),
+            ("DualRibbon", int(1)),
+        ];
+        f.extend(more.iter().cloned());
+        import_with(&f, &|| Ok(vec![material("a.layer")]))
+    };
+    let turned = fields(&[("DualRotation", Value::Number(100.0)), ("DualThickness", int(200)), ("DualPatternReverseHorizontal", int(1))]);
+    let d = &turned.presets[0].brush.dual_brush;
+    assert_eq!((d.csp_ribbon, d.size), (Some(CspRibbon { quarter_turns: 1 }), 100.0));
+    assert_eq!((second(&turned).csp_tip_scale, second(&turned).flip_x), (Some([2.0, 1.0]), true));
+    assert!(turned.warnings.is_empty(), "{:?}", turned.warnings);
+    for off in [fields(&[("DualUseSpray", int(1))]), fields(&[("DualUsePatternImage", int(0))])] {
+        assert_eq!(off.presets[0].brush.dual_brush.csp_ribbon, None);
+        assert!(off.warnings.is_empty(), "{:?}", off.warnings);
     }
 }
 
@@ -224,10 +287,21 @@ fn hostile_dual_values_stay_bounded() {
         let imported = dual(1, &fields);
         let d = &imported.presets[0].brush.dual_brush;
         assert!(d.size.is_finite() && (0.5..=MAX_BRUSH_SIZE).contains(&d.size), "{value:?}: {}", d.size);
-        assert!(d.scatter.is_finite() && (0.0..=MAX_SCATTER).contains(&d.scatter));
-        assert!((1..=MAX_COUNT).contains(&d.count));
-        assert!(d.roundness.is_finite() && d.roundness > 0.0 && d.roundness <= 1.0);
+        let spray = second(&imported).csp_spray.as_ref().unwrap();
+        assert!((0.5..=MAX_BRUSH_SIZE).contains(&spray.size) && (1..=prism_paint::csp_spray::MAX_PARTICLES).contains(&spray.count), "{value:?}");
+        assert!(second(&imported).csp_tip_scale.unwrap().iter().all(|s| (0.01..=10.0).contains(s)), "{value:?}");
         assert!(d.spacing.is_finite() && d.spacing > 0.0);
         assert!(d.angle.is_finite());
     }
+}
+
+/// Crystal sparkles synchronizes its second brush with the brush size; D/Kaminari does not.
+#[test]
+fn a_synchronized_second_brush_follows_the_brush_size() {
+    let resized = |sync: i64| {
+        let imported = dual(1, &[("BrushSize", Value::Number(50.0)), ("DualSize", Value::Number(20.0)), ("SyncDualBrushSize", int(sync))]);
+        let b = BrushSettings { size: 100.0, ..imported.presets[0].brush.clone() };
+        (b.csp_second_brush().unwrap().size, b.bounded_for_render().dual_brush.size)
+    };
+    assert_eq!((resized(1), resized(0)), ((40.0, 40.0), (20.0, 20.0)));
 }

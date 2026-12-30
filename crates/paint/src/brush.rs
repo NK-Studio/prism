@@ -68,10 +68,13 @@ impl TryFrom<CspTiltValues> for CspTilt {
 }
 
 impl CspTilt {
-    /// Five times the base value is Prism's bounded work policy, not a CSP UI limit.
+    const MAX: f32 = 10.0;
+
+    /// Ten times the base value is Prism's bounded work policy, not a CSP UI limit (a local brush
+    /// stores a thickness of 557 %).
     pub fn new(minimum: f32, maximum: f32, curve: PressureCurve) -> Result<Self, String> {
-        if !(0.0..=5.0).contains(&minimum) || !(0.0..=5.0).contains(&maximum) {
-            return Err("CSP tilt limits must be finite and within 0..=5".into());
+        if !(0.0..=Self::MAX).contains(&minimum) || !(0.0..=Self::MAX).contains(&maximum) {
+            return Err("CSP tilt limits must be finite and within 0..=10".into());
         }
         Ok(Self { minimum, maximum, curve })
     }
@@ -80,8 +83,8 @@ impl CspTilt {
         let tilt = if tilt_x.is_finite() && tilt_y.is_finite() { tilt_x.hypot(tilt_y).clamp(0.0, 90.0) } else { 0.0 };
         let response = self.curve.sample(1.0 - tilt / 90.0);
         // Direct Rust callers can construct the public fields without deserializing.
-        let minimum = if self.minimum.is_finite() { self.minimum.clamp(0.0, 5.0) } else { 1.0 };
-        let maximum = if self.maximum.is_finite() { self.maximum.clamp(0.0, 5.0) } else { minimum };
+        let minimum = if self.minimum.is_finite() { self.minimum.clamp(0.0, Self::MAX) } else { 1.0 };
+        let maximum = if self.maximum.is_finite() { self.maximum.clamp(0.0, Self::MAX) } else { minimum };
         minimum + (maximum - minimum) * response
     }
 }
@@ -410,6 +413,30 @@ pub struct DualBrush {
     /// masking it (`mode` is then unused).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub csp_add: Option<CspDualAdd>,
+    /// Imported CSP dual ribbon: the second tip is laid continuously along the stroke instead of
+    /// stamped (needs a tip image; `spacing`, `scatter`, `count`, `angle` and `flip` are then unused).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csp_ribbon: Option<crate::csp_ribbon::CspRibbon>,
+    /// Imported CSP second brush: everything Photoshop's Dual Brush has no setting for (flow,
+    /// thickness, fixed flips, spraying, rotation inputs, pen and random dynamics, tip order and
+    /// colours), run by the brush's own code. `tip`, `size`, `hardness`, `spacing`, `angle` and
+    /// `csp_ribbon` above stay in charge of theirs; `roundness`, `scatter`, `both_axes`, `count`
+    /// and `flip` are then unused. See [`BrushSettings::csp_second_brush`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csp_brush: Option<Box<BrushSettings>>,
+    /// CSP: the second brush's size follows the first's, as this fraction of it, replacing `size`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csp_size_ratio: Option<f32>,
+    /// CSP "Apply RGB value": an adding second brush also lays the colours of its own tips.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub csp_apply_rgb: bool,
+}
+
+impl DualBrush {
+    /// The second tip's size with a first brush of `brush_size`.
+    pub fn size_for(&self, brush_size: f32) -> f32 {
+        self.csp_size_ratio.filter(|k| k.is_finite() && *k > 0.0).map_or(self.size, |k| k * brush_size)
+    }
 }
 
 impl Default for DualBrush {
@@ -428,6 +455,10 @@ impl Default for DualBrush {
             count: 1,
             flip: false,
             csp_add: None,
+            csp_ribbon: None,
+            csp_brush: None,
+            csp_size_ratio: None,
+            csp_apply_rgb: false,
         }
     }
 }
@@ -819,7 +850,37 @@ impl BrushSettings {
             .chain(self.csp_sub_color_dynamic.as_ref())
             .chain(self.csp_spacing_dynamic.as_ref())
             .chain(self.csp_thickness_dynamic.as_ref().map(|t| &t.dynamic))
+            .chain(self.csp_spray.as_ref().map(|s| &s.size_dynamic))
+            .chain(self.csp_spray.as_ref().map(|s| &s.count_dynamic))
             .any(|d| d.csp_speed.is_some())
+            || self.csp_second_brush().is_some_and(|b| b.reads_speed())
+    }
+
+    /// The imported CSP second brush as a brush of its own, in this brush's colours; `None` for a
+    /// Photoshop Dual Brush. It never has a second brush itself. How the stroke is laid (blending,
+    /// smoothing, colour mixing, start and end) belongs to the first brush.
+    pub fn csp_second_brush(&self) -> Option<Self> {
+        let d = &self.dual_brush;
+        let second = d.csp_brush.as_deref().filter(|_| d.enabled)?;
+        let brush = Self {
+            tip: d.tip.clone(),
+            size: d.size_for(self.size),
+            hardness: d.hardness,
+            spacing: d.spacing,
+            angle: d.angle,
+            csp_ribbon: d.csp_ribbon,
+            color: self.color,
+            background: self.background,
+            erase: self.erase,
+            seed: self.seed ^ 0xD0A1,
+            csp_correction: self.csp_correction,
+            dual_brush: DualBrush::default(),
+            csp_mixing: None,
+            csp_in_out: None,
+            csp_stabilizer: None,
+            ..second.clone()
+        };
+        Some(brush.bounded_for_render())
     }
 
     /// Photoshop's options-bar pressure buttons (`usePressureOverridesSize` / `…Opacity`)
@@ -866,7 +927,7 @@ impl BrushSettings {
         brush.flow = photoshop_level(brush.flow);
         brush.opacity = photoshop_level(brush.opacity);
         brush.size = safe_size(brush.size);
-        brush.dual_brush.size = safe_size(brush.dual_brush.size);
+        brush.dual_brush.size = safe_size(brush.dual_brush.size_for(brush.size));
         // A particle size synchronized with the brush size follows it.
         if let Some(spray) = &mut brush.csp_spray
             && let Some(k) = spray.size_ratio.filter(|k| k.is_finite() && *k > 0.0)

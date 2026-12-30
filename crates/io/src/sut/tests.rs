@@ -451,7 +451,7 @@ fn pressure_effectors_reject_missing_truncated_and_invalid_headers() {
     assert!(pressure_effector(&row, "effector", &mut Vec::new()).is_some());
 }
 
-fn curve_effector(points: &[[f64; 2]], minimum: u32) -> Vec<u8> {
+pub(super) fn curve_effector(points: &[[f64; 2]], minimum: u32) -> Vec<u8> {
     let mut blob = effector_blob(0x1f0, 0x10);
     blob[12..16].copy_from_slice(&minimum.to_be_bytes());
     let length = 12 + points.len() as u32 * 16;
@@ -517,8 +517,13 @@ fn tilt_effector_control_maps_to_an_independent_csp_tilt_response() {
     assert_eq!(dynamics.size.control, Control::Off);
     let response = dynamics.size.csp_tilt.unwrap();
     assert_eq!((response.minimum, response.maximum), (1.5, 0.2), "the source does not order the two values");
+    // R4_SPARKS 2 stretches its thickness to 557 %.
+    let (dynamics, warnings) = size(tilt_effector(0x20, None, Some(&tilt), 52, 557));
+    let response = dynamics.size.csp_tilt.unwrap();
+    assert_eq!((response.minimum, response.maximum), (0.52, 5.57));
+    assert!(warnings.iter().all(|w| !w.contains("tilt")), "{warnings:?}");
     // Out-of-range values warn and drop only the tilt; no tilt block means no tilt response.
-    let (dynamics, warnings) = size(tilt_effector(0x30, Some(&pressure), Some(&tilt), 900, 100));
+    let (dynamics, warnings) = size(tilt_effector(0x30, Some(&pressure), Some(&tilt), 1100, 100));
     assert!(dynamics.size.csp_tilt.is_none() && dynamics.size.control == Control::PenPressure);
     assert!(warnings.iter().any(|w| w.contains("tilt response could not be read")), "{warnings:?}");
     let (dynamics, _) = size(tilt_effector(0x30, Some(&pressure), None, 40, 100));
@@ -1233,7 +1238,7 @@ fn length_unit_2_is_pixels_without_a_warning() {
     assert!(b.dual_brush.enabled);
     assert!(!pixels.warnings.iter().any(|w| w.contains("Unit") || w.contains("units")), "{:?}", pixels.warnings);
     let untraced = read(1);
-    for key in ["BrushSpraySizeUnit 1", "BrushWaterEdgeRadiusUnit 1", "BrushWaterEdgeBlurUnit 1", "size units", "particle size units"] {
+    for key in ["BrushSpraySizeUnit 1", "BrushWaterEdgeRadiusUnit 1", "BrushWaterEdgeBlurUnit 1", "size units", "DualSpraySizeUnit 1"] {
         assert!(untraced.warnings.iter().any(|w| w.contains(key)), "{key}: {:?}", untraced.warnings);
     }
 }

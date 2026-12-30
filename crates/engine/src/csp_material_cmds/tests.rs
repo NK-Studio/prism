@@ -9,7 +9,7 @@ fn session() -> Session {
 }
 
 fn layer(name: &str) -> MaterialLayer {
-    MaterialLayer { name: name.into(), visible: true, opacity: 1.0, offset: [0, 0], image: None, rulers: None }
+    MaterialLayer { name: name.into(), visible: true, opacity: 1.0, offset: [0, 0], image: None, rulers: None, border: None }
 }
 
 /// The "Isometric ruler" material's shape: a 1280 × 720 canvas, three parallel points.
@@ -111,6 +111,23 @@ fn images_become_pixels_or_a_tiling_pattern_fill() {
     assert_eq!(*phase, (60.0, 30.0));
     let pattern = doc.patterns.iter().find(|p| &p.id == pid).unwrap();
     assert_eq!((pattern.width, pattern.height), (4, 2));
+}
+
+#[test]
+fn a_border_effect_becomes_a_stroke_around_the_pixels() {
+    let mut s = session();
+    let border = Some(prism_io::sut::layer_material::MaterialBorder { width: 3.0, color: [0.0, 0.0, 1.0] });
+    let m = LayerMaterial { width: 20, height: 20, layers: vec![MaterialLayer { image: Some(image(20, 20)), border, ..layer("Smoke") }], warnings: vec![] };
+    let r = place(&mut s, "Smoke", m, &MaterialInfo::default(), None).unwrap();
+    let st = s.active().unwrap();
+    let l = st.doc.layer(LayerId(r["layers"][0].as_u64().unwrap())).unwrap();
+    assert!(l.effects.enabled && l.effects.items == [crate::csp_layer_cmds::border_effect(3.0, [0.0, 0.0, 1.0])]);
+    // The square covers x 90..110: red inside, blue up to 3 px outside.
+    let flat = prism_compose::flatten(&st.doc).px;
+    let at = |x: usize| flat[50 * 200 + x];
+    assert_eq!(at(95), [1.0, 0.0, 0.0, 1.0]);
+    assert!(at(88)[2] > 0.95 && at(88)[0] < 0.05, "{:?}", at(88));
+    assert_ne!(at(84), at(88));
 }
 
 #[test]

@@ -60,7 +60,7 @@ impl CspTipOrder {
 
 /// CSP thickness by pen input (`BrushThicknessEffector`): each dab scales the thickness axis of
 /// `BrushSettings::csp_tip_scale` (its height when `vertical`, else its width) by the response
-/// (at most 1).
+/// (at most 1 by pressure; the tilt response can stretch it).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CspThickness {

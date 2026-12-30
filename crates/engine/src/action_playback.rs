@@ -85,7 +85,9 @@ pub fn run(host: &mut impl Host, p: &Value, resume: bool) -> Result<Value> {
     }
     host.session().actions.authorizers = authorizers.clone();
     let mut budget = 100_000usize;
-    let result = loop {
+    // Steps that found nothing to act on and said so, for the caller to show.
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut result = loop {
         let Some(frame) = frames.last() else { break json!({"action":root.name,"ran":0}) };
         let Some(step) = frame.action.steps.get(frame.next).cloned() else {
             let count = frame.ran;
@@ -109,6 +111,10 @@ pub fn run(host: &mut impl Host, p: &Value, resume: bool) -> Result<Value> {
             continue;
         }
         let params = if accepted_dialog { override_params.take().unwrap_or_else(|| step.params.clone()) } else { step.params.clone() };
+        let params = match crate::step_lengths::in_pixels(host.session(), params) {
+            Ok(params) => params,
+            Err(e) => break failure(&root, &frames, index, &step.id, &e.to_string()),
+        };
         if let Err(e) = authorize_step(host.session(), &step.id, &params) {
             break failure(&root, &frames, index, &step.id, &e.to_string());
         }
@@ -158,6 +164,9 @@ pub fn run(host: &mut impl Host, p: &Value, resume: bool) -> Result<Value> {
                 if let Some(e) = actions_cmds::nested_failure(&step.id, &value) {
                     break failure(&root, &frames, index, &step.id, &e);
                 }
+                if let Some(why) = value.get("skipped").filter(|v| v.is_string() && skipped.len() < 100) {
+                    skipped.push(json!({"action": name, "step": index, "reason": why}));
+                }
                 if let Some(frame) = frames.last_mut() {
                     frame.next = frame.next.saturating_add(1);
                     frame.ran = frame.ran.saturating_add(1);
@@ -168,6 +177,9 @@ pub fn run(host: &mut impl Host, p: &Value, resume: bool) -> Result<Value> {
     };
     actions_cmds::finish_playback(host.session(), recording, &root, from);
     host.session().actions.authorizers.clear();
+    if !skipped.is_empty() {
+        result["skipped"] = Value::Array(skipped);
+    }
     Ok(result)
 }
 fn failure(root: &Action, frames: &[Frame], step: usize, id: &str, error: &str) -> Value {

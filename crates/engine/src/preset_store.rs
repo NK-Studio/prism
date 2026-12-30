@@ -301,11 +301,15 @@ struct TipRefs {
     /// CSP colour tips: the red, green and blue planes of each tip, stored as 8-bit tips.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tip_colors: Vec<Option<[String; 3]>>,
+    /// The same for the tips of an imported CSP second brush.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    dual_tip_colors: Vec<Option<[String; 3]>>,
 }
 
 impl TipRefs {
     fn hashes(&self) -> impl Iterator<Item = &String> {
-        [&self.tip, &self.dual_tip, &self.texture].into_iter().flatten().chain(&self.sequence).chain(self.tip_colors.iter().flatten().flatten())
+        let colors = self.tip_colors.iter().chain(&self.dual_tip_colors);
+        [&self.tip, &self.dual_tip, &self.texture].into_iter().flatten().chain(&self.sequence).chain(colors.flatten().flatten())
     }
 }
 
@@ -410,9 +414,12 @@ fn split_tips(mut b: BrushSettings) -> (BrushSettings, [Option<GrayTile>; 3]) {
     (b, [tip, dual, texture])
 }
 
-/// Take a multi-tip brush's tips and its colour tips (as red, green and blue planes; colours that
+/// A colour tip as red, green and blue planes; `None` for a tip without colours of its own.
+type ColorPlanes = Option<[GrayTile; 3]>;
+
+/// Take a multi-tip brush's tips and colour tips, and its second brush's (as red, green and blue planes; colours that
 /// do not fit their size are dropped) out of its settings: they are stored as tip files too.
-fn split_tip_sets(b: &mut BrushSettings) -> (Vec<GrayTile>, Vec<Option<[GrayTile; 3]>>) {
+fn split_tip_sets(b: &mut BrushSettings) -> (Vec<GrayTile>, [Vec<ColorPlanes>; 2]) {
     let sequence = match &mut b.tip {
         TipShape::Sequence(tips) => std::mem::take(tips),
         _ => Vec::new(),
@@ -423,8 +430,9 @@ fn split_tip_sets(b: &mut BrushSettings) -> (Vec<GrayTile>, Vec<Option<[GrayTile
             [0, 1, 2].map(|k| GrayTile { width: c.width, height: c.height, data: c.rgb.iter().skip(k).step_by(3).map(|v| u16::from(*v) * 257).collect() })
         })
     };
-    let colors = std::mem::take(&mut b.csp_tip_colors).iter().map(|c| c.as_ref().and_then(planes)).collect();
-    (sequence, colors)
+    let split = |colors: &mut Vec<Option<CspTipColor>>| std::mem::take(colors).iter().map(|c| c.as_ref().and_then(planes)).collect();
+    let dual = b.dual_brush.csp_brush.as_deref_mut().map_or_else(Vec::new, |second| split(&mut second.csp_tip_colors));
+    (sequence, [split(&mut b.csp_tip_colors), dual])
 }
 
 /// The opposite of [`split_tips`] and [`split_tip_sets`]: `None` when a referenced tip is missing.
@@ -441,17 +449,21 @@ fn join_tips(mut b: BrushSettings, refs: &TipRefs, tips: &HashMap<String, GrayTi
     if !refs.sequence.is_empty() {
         b.tip = TipShape::Sequence(refs.sequence.iter().map(|h| tips.get(h).cloned()).collect::<Option<_>>()?);
     }
+    let color = |hashes: &[String; 3]| {
+        let [r, g, bl] = [tips.get(&hashes[0])?, tips.get(&hashes[1])?, tips.get(&hashes[2])?];
+        let same = [g, bl].iter().all(|p| (p.width, p.height, p.data.len()) == (r.width, r.height, r.data.len()));
+        same.then(|| CspTipColor {
+            width: r.width,
+            height: r.height,
+            rgb: r.data.iter().zip(&g.data).zip(&bl.data).flat_map(|((r, g), b)| [*r, *g, *b].map(|v| ((u32::from(v) + 128) / 257) as u8)).collect(),
+        })
+    };
+    let join = |refs: &[Option<[String; 3]>]| refs.iter().map(|c| c.as_ref().map(color).map_or(Some(None), |c| c.map(Some))).collect::<Option<Vec<_>>>();
     if !refs.tip_colors.is_empty() {
-        let color = |hashes: &[String; 3]| {
-            let [r, g, bl] = [tips.get(&hashes[0])?, tips.get(&hashes[1])?, tips.get(&hashes[2])?];
-            let same = [g, bl].iter().all(|p| (p.width, p.height, p.data.len()) == (r.width, r.height, r.data.len()));
-            same.then(|| CspTipColor {
-                width: r.width,
-                height: r.height,
-                rgb: r.data.iter().zip(&g.data).zip(&bl.data).flat_map(|((r, g), b)| [*r, *g, *b].map(|v| ((u32::from(v) + 128) / 257) as u8)).collect(),
-            })
-        };
-        b.csp_tip_colors = refs.tip_colors.iter().map(|c| c.as_ref().map(color).map_or(Some(None), |c| c.map(Some))).collect::<Option<_>>()?;
+        b.csp_tip_colors = join(&refs.tip_colors)?;
+    }
+    if let Some(second) = b.dual_brush.csp_brush.as_deref_mut().filter(|_| !refs.dual_tip_colors.is_empty()) {
+        second.csp_tip_colors = join(&refs.dual_tip_colors)?;
     }
     Some(b)
 }
@@ -779,16 +791,19 @@ impl PresetStore {
                 }
             }
             let sequence = tip_set.iter().map(&mut store).collect::<Result<_, _>>()?;
-            let mut tip_colors = Vec::with_capacity(colors.len());
-            for c in &colors {
-                tip_colors.push(match c {
-                    Some([r, g, b]) => Some([store(r)?, store(g)?, store(b)?]),
-                    None => None,
-                });
+            let mut planes = [Vec::new(), Vec::new()];
+            for (out, colors) in planes.iter_mut().zip(&colors) {
+                for c in colors {
+                    out.push(match c {
+                        Some([r, g, b]) => Some([store(r)?, store(g)?, store(b)?]),
+                        None => None,
+                    });
+                }
             }
+            let [tip_colors, dual_tip_colors] = planes;
             let [tip, dual_tip, texture] = refs;
             let sut = p.sut.as_ref().map(serde_json::to_value).transpose().map_err(|e| e.to_string())?;
-            stored.push(StoredPreset { name: p.name.clone(), brush, sut, tips: TipRefs { tip, dual_tip, texture, sequence, tip_colors } });
+            stored.push(StoredPreset { name: p.name.clone(), brush, sut, tips: TipRefs { tip, dual_tip, texture, sequence, tip_colors, dual_tip_colors } });
         }
         let gf = GroupFile { format: GROUP_FORMAT.into(), version: 1, group: group.to_string(), presets: stored };
         let bytes = serde_json::to_vec(&gf).map_err(|e| e.to_string())?;

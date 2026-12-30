@@ -515,12 +515,13 @@ fn texture(ui: &mut egui::Ui, b: &mut BrushSettings) {
 }
 
 fn dual_brush(ui: &mut egui::Ui, b: &mut BrushSettings, presets: &[BrushPreset]) {
+    let brush_size = b.size;
     let d = &mut b.dual_brush;
     ui.horizontal(|ui| {
         dim(ui, tl!("Mode:"));
         widgets::dropdown(ui, "brush-dual-mode", &mut d.mode, &MASK_MODES, 120.0);
         ui.add_space(8.0);
-        widgets::checkbox(ui, &mut d.flip, tl!("Flip"));
+        ui.add_enabled_ui(d.csp_brush.is_none(), |ui| widgets::checkbox(ui, &mut d.flip, tl!("Flip")));
     });
     ui.add_space(4.0);
     let (tip, size, hardness) = (d.tip.clone(), d.size, d.hardness);
@@ -532,21 +533,34 @@ fn dual_brush(ui: &mut egui::Ui, b: &mut BrushSettings, presets: &[BrushPreset])
         d.angle = pa;
         d.roundness = pr;
         d.spacing = psp;
+        // Another tip is a Photoshop dual brush: an imported second brush's settings go.
+        (d.csp_brush, d.csp_ribbon, d.csp_size_ratio, d.csp_apply_rgb) = (None, None, None, false);
     }
+    // Scatter, count and flip belong to Photoshop's dual brush; an imported one has its own.
+    let photoshop = d.csp_brush.is_none();
     let orig = match &d.tip {
         TipShape::Sampled(g) => Some(g.width.max(g.height) as f32),
         TipShape::Sequence(tips) => tips.iter().map(|g| g.width.max(g.height) as f32).max_by(f32::total_cmp),
         TipShape::Round => None,
     };
-    size_row(ui, tl!("Size"), &mut d.size, 2500.0, orig);
-    signed_pct(ui, tl!("Spacing"), &mut d.spacing, 0.01, 10.0);
-    pct(ui, tl!("Scatter"), &mut d.scatter, 10.0);
-    widgets::checkbox(ui, &mut d.both_axes, tl!("Both Axes"));
-    ui.add_space(4.0);
-    let mut c = d.count as f32;
-    if num(ui, tl!("Count"), &mut c, 1.0..=16.0, "") {
-        d.count = c as u32;
+    // An imported size synchronized with the brush size is shown as it paints and keeps a new ratio.
+    let synced = d.size_for(brush_size);
+    let mut px = synced;
+    size_row(ui, tl!("Size"), &mut px, 2500.0, orig);
+    if px != synced {
+        d.size = px;
+        d.csp_size_ratio = d.csp_size_ratio.filter(|_| brush_size > 0.0).map(|_| px / brush_size);
     }
+    signed_pct(ui, tl!("Spacing"), &mut d.spacing, 0.01, 10.0);
+    ui.add_enabled_ui(photoshop, |ui| {
+        pct(ui, tl!("Scatter"), &mut d.scatter, 10.0);
+        widgets::checkbox(ui, &mut d.both_axes, tl!("Both Axes"));
+        ui.add_space(4.0);
+        let mut c = d.count as f32;
+        if num(ui, tl!("Count"), &mut c, 1.0..=16.0, "") {
+            d.count = c as u32;
+        }
+    });
 }
 
 fn color_dynamics(ui: &mut egui::Ui, b: &mut BrushSettings) {
