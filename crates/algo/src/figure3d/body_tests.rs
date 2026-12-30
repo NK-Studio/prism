@@ -1,5 +1,5 @@
 use super::*;
-use crate::figure3d::math::axis_angle;
+use crate::figure3d::math::{add, axis_angle, between, cross, dot, normalize_or, qmul};
 use crate::figure3d::mesh::skin;
 
 #[test]
@@ -152,4 +152,91 @@ fn the_body_shape_scales_the_skin_with_the_skeleton() {
     let mut odd = plain.clone();
     odd.shape.height = f64::NAN;
     assert_eq!(extent(&odd), e);
+}
+
+/// The light follows the posed surface. At rest the skin between thumb and palm lies folded
+/// (every digit straight along the hand), and normals carried over from there turned the web of an
+/// opened thumb away from the light: it showed as a dark dent.
+#[test]
+fn an_opened_hands_normals_face_out_of_its_skin() {
+    let body = builtin().unwrap();
+    for (what, wide) in [("at ease", 0.0), ("thumb out", 35.0f64)] {
+        let mut f = relaxed_figure();
+        for side in ["left", "right"] {
+            let thumb = f.root.find_mut(&format!("{side}handthumb1_bb_")).unwrap();
+            thumb.rotation = qmul(axis_angle([1.0, 0.0, 0.0], -wide.to_radians()), thumb.rotation);
+        }
+        let (at, normals) = skin(&body, &f);
+        let thumbs: Vec<bool> = body.joints.iter().map(|n| n.contains("handthumb")).collect();
+        let (mut seen, mut away) = (0, 0);
+        for t in &body.triangles {
+            let [a, b, c] = t.map(|i| i as usize);
+            if !t.iter().any(|i| body.influences[*i as usize].iter().any(|(j, w)| thumbs[usize::from(*j)] && *w > 0.05)) {
+                continue;
+            }
+            let face = cross(sub(at[b], at[a]), sub(at[c], at[a]));
+            if len(face) < 1e-3 {
+                continue;
+            }
+            seen += 1;
+            let light = add(add(normals[a], normals[b]), normals[c]);
+            if dot(face, light) <= 0.0 {
+                away += 1;
+            }
+        }
+        // A few triangles at ease lie in a real fold (14 before, 30 with the thumb out).
+        assert!(seen > 400 && away <= 4, "{what}: {away} of {seen} thumb triangles are lit from behind");
+    }
+}
+
+/// From the wrist to the thumb's second joint an open hand's outline runs straight or a little
+/// full, as on a drawing figure. Skinning leaves the skin behind the thumb's first joint where it
+/// rests, which made a hollow there (1.3 cm short of the line) until the body was filled out.
+#[test]
+fn the_hand_widens_straight_from_the_wrist_to_the_thumb() {
+    let body = builtin().unwrap();
+    for side in ["left", "right"] {
+        let mut f = standing_figure();
+        let rest = pose(&f);
+        let at = |list: &[crate::figure3d::skeleton::Posed], n: &str| list.iter().find(|p| p.name == format!("{side}hand{n}_bb_")).unwrap().pos;
+        let hand = at(&rest, "");
+        let along = normalize_or(sub(at(&rest, "middle1"), hand), [0.0; 3]);
+        let knuckles = sub(at(&rest, "pinky1"), at(&rest, "index1"));
+        // Towards the thumb's side, and out of the palm.
+        let out = normalize_or(sub(scale(along, dot(knuckles, along)), knuckles), [0.0; 3]);
+        let palm = cross(along, out);
+        let palm = if dot(sub(at(&rest, "thumb1"), hand), palm) < 0.0 { scale(palm, -1.0) } else { palm };
+        // The thumb out as an open hand holds it: 31° from the index, 19° towards the palm.
+        let (spread, curl) = (31.0f64.to_radians(), 19.0f64.to_radians());
+        let aim = add(add(scale(along, curl.cos() * spread.cos()), scale(out, curl.cos() * spread.sin())), scale(palm, curl.sin()));
+        let bone = normalize_or(sub(at(&rest, "thumb2"), at(&rest, "thumb1")), [0.0; 3]);
+        f.root.find_mut(&format!("{side}handthumb1_bb_")).unwrap().rotation = between(bone, aim);
+        let knuckle = dot(sub(at(&pose(&f), "thumb2"), hand), along);
+        let (skinned, _) = skin(&body, &f);
+        let flat: Vec<(f64, f64)> = skinned.iter().map(|p| (dot(sub(*p, hand), along), dot(sub(*p, hand), out))).collect();
+        // The hand and the forearm's end, not the thigh beside them.
+        let arm: Vec<bool> = body.joints.iter().map(|n| n.starts_with(&format!("{side}hand")) || n.starts_with(&format!("{side}forearm"))).collect();
+        let near: Vec<bool> = body.influences.iter().map(|inf| inf.iter().filter(|(_, w)| *w > 0.0).all(|(j, _)| arm[usize::from(*j)])).collect();
+        // How far the skin reaches towards the thumb's side at `x` along the hand.
+        let reach = |x: f64| {
+            let mut far = f64::NEG_INFINITY;
+            for t in body.triangles.iter().filter(|t| t.iter().all(|i| near[*i as usize])) {
+                for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                    let (a, b) = (flat[t[i] as usize], flat[t[j] as usize]);
+                    if (a.0 - x) * (b.0 - x) < 0.0 {
+                        far = far.max(a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0));
+                    }
+                }
+            }
+            far
+        };
+        let (from, to) = (-0.5, knuckle);
+        let (a, b) = (reach(from), reach(to));
+        assert!(b > a + 1.0, "{side}: the thumb is not out ({a} to {b})");
+        for k in 1..10 {
+            let t = f64::from(k) / 10.0;
+            let short = a + (b - a) * t - reach(from + (to - from) * t);
+            assert!(short < 0.2, "{side}: {t} of the way the outline is {short} cm inside the line");
+        }
+    }
 }

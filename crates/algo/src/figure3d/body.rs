@@ -12,8 +12,8 @@
 //! count (`u32` each); the joint names (`u8` length + UTF-8); positions (`[f32; 3]`, centimetres,
 //! Y up, facing +Z); four influences per vertex (`u8` joint, `u8` weight out of 255); triangles
 //! (`[u16; 3]`).
-use super::math::{V3, add, cross, len, normalize_or, scale, sub};
-use super::mesh::{Material, Model};
+use super::math::{V3, len, scale, sub};
+use super::mesh::{Material, Model, smooth_normals};
 use super::retarget;
 use super::skeleton::pose;
 use prism_doc::figure::{Figure, Joint, standing_figure};
@@ -95,19 +95,7 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
     if names.iter().any(|n| rest.find(n).is_none()) {
         return Err("the body is bound to a joint the standing figure lacks".into());
     }
-    // Smooth normals: every vertex takes its faces' normals, weighted by their area.
-    let mut normals = vec![[0.0f64; 3]; vertices];
-    for t in &tris {
-        let corner = |k: usize| t.get(k).and_then(|i| positions.get(*i as usize)).copied();
-        let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else { continue };
-        let n = cross(sub(b, a), sub(c, a));
-        for i in t {
-            if let Some(slot) = normals.get_mut(*i as usize) {
-                *slot = add(*slot, n);
-            }
-        }
-    }
-    let normals: Vec<V3> = normals.into_iter().map(|n| normalize_or(n, [0.0, 1.0, 0.0])).collect();
+    let normals = smooth_normals(&positions, &tris);
     let guide = super::guide::Guide::of_body(&positions, &influences, &names, &rest);
     let model = Model {
         guide,

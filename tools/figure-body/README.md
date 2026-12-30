@@ -21,8 +21,14 @@ Blender 5.1, without running the file's own scripts:
 blender -b --disable-autoexec human_base_meshes_bundle.blend --python tools/figure-body/build_body.py -- OUT_DIR
 ```
 
-Then copy `OUT_DIR/body.bin` to `crates/algo/assets/figure/body.bin` and replace the rows of
-`STANDING` in `crates/doc/src/figure_standing.rs` with `OUT_DIR/standing.rs`. Look at the result:
+Then replace the rows of `STANDING` in `crates/doc/src/figure_standing.rs` with
+`OUT_DIR/standing.rs`, and fill out the thumb's side of the hands (Python 3 with numpy; once):
+
+```sh
+python tools/figure-body/fill_thumb.py OUT_DIR/body.bin crates/doc/src/figure_standing.rs crates/algo/assets/figure/body.bin
+```
+
+Look at the result:
 
 ```sh
 cargo run --release -p prism-algo --example figure_preview -- SHOTS_DIR
@@ -43,6 +49,11 @@ cargo run --release -p prism-algo --example figure_preview -- SHOTS_DIR
 4. Makes a drawing mannequin of it: no eyeballs, a plain egg-shaped head with a small nose and
    the ears, smoothed muscles.
 5. Sets the proportions from `shape.json`.
+
+`fill_thumb.py` then moves the skin between the wrist and the thumb's second joint out to a
+straight, slightly full line (4% of its length, read off the outline of CLIP STUDIO PAINT's
+drawing figure). The realistic hand has a hollow there once the thumb swings out. It works on the
+posed hand and carries the change back onto the resting mesh; the joints stay where they are.
 
 ## `shape.json`
 

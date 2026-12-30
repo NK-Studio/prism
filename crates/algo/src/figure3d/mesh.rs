@@ -6,7 +6,7 @@
 //! same tree a figure is posed with. Skinning therefore needs only each joint's rigid change from
 //! its rest place to its posed place (`posed · rest⁻¹`), matched by joint name, whatever the
 //! original file's bind matrices and scales were (the reader bakes those in).
-use super::math::{IDENTITY, Q, V3, add, axis_angle, dot, len, normalize_or, qconj, qmul, rotate, scale, sub};
+use super::math::{IDENTITY, Q, V3, add, axis_angle, cross, dot, len, normalize_or, qconj, qmul, rotate, scale, sub};
 use super::skeleton::{Posed, pose};
 use prism_doc::figure::{Figure, Joint};
 use rayon::prelude::*;
@@ -307,11 +307,31 @@ fn deltas(model: &Model, figure: &Figure) -> Vec<Delta> {
     out
 }
 
+/// Smooth normals of a surface: every vertex takes its faces' normals, weighted by their area
+/// (a vertex without any faces up).
+pub(super) fn smooth_normals(positions: &[V3], triangles: &[[u32; 3]]) -> Vec<V3> {
+    let mut normals = vec![[0.0f64; 3]; positions.len()];
+    for t in triangles {
+        let corner = |k: usize| t.get(k).and_then(|i| positions.get(*i as usize)).copied();
+        let (Some(a), Some(b), Some(c)) = (corner(0), corner(1), corner(2)) else { continue };
+        let n = cross(sub(b, a), sub(c, a));
+        for i in t {
+            if let Some(slot) = normals.get_mut(*i as usize) {
+                *slot = add(*slot, n);
+            }
+        }
+    }
+    normals.into_iter().map(|n| normalize_or(n, [0.0, 1.0, 0.0])).collect()
+}
+
 /// The model's vertices and normals posed like `figure` (whose joints carry the model's joint
-/// names; joints it lacks leave their vertices at rest).
+/// names; joints it lacks leave their vertices at rest). A matte model's normals are those of its
+/// posed surface: the built-in body rests with folds (between thumb and palm, every digit
+/// straight along the hand) that a pose opens, and the fold's own normals would leave a dark dent
+/// there. A character keeps the normals its file gives it, turned with its bones.
 pub fn skin(model: &Model, figure: &Figure) -> (Vec<V3>, Vec<V3>) {
     let d = deltas(model, figure);
-    model
+    let (positions, normals): (Vec<V3>, Vec<V3>) = model
         .positions
         .par_iter()
         .zip(model.normals.par_iter())
@@ -357,7 +377,9 @@ pub fn skin(model: &Model, figure: &Figure) -> (Vec<V3>, Vec<V3>) {
             }
             (scale(pos, 1.0 / total), normalize_or(nor, *n))
         })
-        .unzip()
+        .unzip();
+    let normals = if model.matte { smooth_normals(&positions, &model.triangles) } else { normals };
+    (positions, normals)
 }
 
 /// The axis-aligned box (min, max) of the model posed like `figure`.
