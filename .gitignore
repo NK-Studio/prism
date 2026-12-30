@@ -6,6 +6,7 @@ target/
 /corpus
 /log
 /secrets
+/.private
 /temp
 /book/output
 /craft-fonts
